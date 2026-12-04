@@ -1,0 +1,193 @@
+{
+  "base": {
+    "launcher_background_img": "https://launcher-pkg-mj-jp.yo-star.com/prod/MajSoul_JP/launcher_background_img/087a892bfbbe6842da5e6f0f44a66ca9.png"
+  },
+  "game": {
+    "game_latest_version": "1.0.6"
+  },
+  "cover": "cover.png",
+  "news": {
+    "operations_resource_open": true,
+    "banner_loop": true,
+    "time_interval": 5,
+    "operations_banner_list": [
+      {
+        "banner_img": "https://launcher-pkg-mj-jp.yo-star.com/prod/MajSoul_JP/banner/cee87cd12e3f130e1bca0f464f3d0e7c.png",
+        "jump_url": "https://mahjongsoul.com/news/399",
+        "local": "banner-0.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-mj-jp.yo-star.com/prod/MajSoul_JP/banner/677df3570e8a1624f8ace7bcef8c227e.png",
+        "jump_url": "https://mahjongsoul.com/news/400",
+        "local": "banner-1.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-mj-jp.yo-star.com/prod/MajSoul_JP/banner/c87f31c5acb57b380d3dcdba0940d53b.png",
+        "jump_url": "https://mahjongsoul.com/news/401",
+        "local": "banner-2.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-mj-jp.yo-star.com/prod/MajSoul_JP/banner/50ac1602b1f73e0645fe4bff2f9ff2d9.png",
+        "jump_url": "https://mahjongsoul.com/news/345",
+        "local": "banner-3.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-mj-jp.yo-star.com/prod/MajSoul_JP/banner/19a10440e59b0038bd343848c22d186b.png",
+        "jump_url": "https://mahjongsoul.com/faq",
+        "local": "banner-4.png"
+      }
+    ],
+    "news_list": {
+      "code": 0,
+      "data": {
+        "news": [
+          {
+            "typeLabel": "すべて",
+            "rows": [
+              {
+                "title": "【第73局目】にじたま　2026年11月19日（木）20時配信！",
+                "publishTime": 1795086000000,
+                "link": "https://mahjongsoul.com/news/403"
+              },
+              {
+                "title": "☆ピックアップ☆コラボ雀士「フリーレン」「フェルン」「シュタルク」「ユーベル」（2026年11月18日(水)アップデート後 ～ 12月9日(水) 5:59）",
+                "publishTime": 1794798000000,
+                "link": "https://mahjongsoul.com/news/400"
+              },
+              {
+                "title": "☆期間限定コラボ着せ替え☆「遠き地にて」（2026年11月18日(水)アップデート後 ～ 12月9日(水) 5:59）",
+                "publishTime": 1794798000000,
+                "link": "https://mahjongsoul.com/news/401"
+              }
+            ]
+          },
+          {
+            "typeLabel": "お知らせ",
+            "rows": [
+              {
+                "title": "★参加無料★リアルイベント「雀魂パーク」がイオンモール幕張新都心にて9/12(土)・13(日)開催決定！ プロ雀士のゲストも登場！",
+                "publishTime": 1788237440630,
+                "link": "https://mahjongsoul.com/news/383"
+              },
+              {
+                "title": "決済キャンペーンのお知らせ（7月30日(木)0:00 ～9月8日(日)23:59）",
+                "publishTime": 1785337200000,
+                "link": "https://mahjongsoul.com/news/375"
+              },
+              {
+                "title": "★参加無料★リアルイベント「雀魂パーク」がイオンレイクタウンkazeにて 8/1(土)・2(日)開催決定！ プロ雀士のゲストも登場！",
+                "publishTime": 1785308718432,
+                "link": "https://mahjongsoul.com/news/376"
+              }
+            ]
+          },
+          {
+            "typeLabel": "イベント",
+            "rows": [
+              {
+                "title": "☆ピックアップ☆コラボ雀士「フリーレン」「フェルン」「シュタルク」「ユーベル」（2026年11月18日(水)アップデート後 ～ 12月9日(水) 5:59）",
+                "publishTime": 1794798000000,
+                "link": "https://mahjongsoul.com/news/400"
+              },
+              {
+                "title": "☆期間限定コラボ着せ替え☆「遠き地にて」（2026年11月18日(水)アップデート後 ～ 12月9日(水) 5:59）",
+                "publishTime": 1794798000000,
+                "link": "https://mahjongsoul.com/news/401"
+              },
+              {
+                "title": "☆ピックアップ☆新雀士「レイセイ」特定雀士「篠原 ミア」「サラ」「ゆず」「嵐星」「かぐや姫」「ヒーリ」「ムーサ」「滝川 夏彦」（2026年10月21日(水) ～2026年11月4日(水) 5:59）",
+                "publishTime": 1792378800000,
+                "link": "https://mahjongsoul.com/news/395"
+              }
+            ]
+          },
+          {
+            "typeLabel": "メディア",
+            "rows": [
+              {
+                "title": "【第73局目】にじたま　2026年11月19日（木）20時配信！",
+                "publishTime": 1795086000000,
+                "link": "https://mahjongsoul.com/news/403"
+              },
+              {
+                "title": "【第65回】社務所通信 2026年11月13日(金)20時配信！",
+                "publishTime": 1794567600000,
+                "link": "https://mahjongsoul.com/news/402"
+              },
+              {
+                "title": "【第72局目】にじたま　2026年10月20日（火）20時配信！",
+                "publishTime": 1792494000000,
+                "link": "https://mahjongsoul.com/news/397"
+              }
+            ]
+          },
+          {
+            "typeLabel": "メンテナンス",
+            "rows": [
+              {
+                "title": "アップデートのお知らせ　雀魂 × 葬送のフリーレン　コラボ開催（11月18日(水)  12:00）",
+                "publishTime": 1794796200000,
+                "link": "https://mahjongsoul.com/news/399"
+              },
+              {
+                "title": "アップデートのお知らせ コラボ記念ログインボーナス開催（11月9日(月) 12:00）",
+                "publishTime": 1793957400000,
+                "link": "https://mahjongsoul.com/news/398"
+              },
+              {
+                "title": "アップデートのお知らせ　イベント「夢を紡ぐピアノ教室」開催（10月21日(水)  12:00）",
+                "publishTime": 1792377000000,
+                "link": "https://mahjongsoul.com/news/394"
+              }
+            ]
+          },
+          {
+            "typeLabel": "その他",
+            "rows": [
+              {
+                "title": "【重要】『雀魂-じゃんたま-』アカウント紛失防止用 引継コード",
+                "publishTime": 1772247600000,
+                "link": "https://mahjongsoul.com/news/343"
+              },
+              {
+                "title": "年末年始のサポート対応",
+                "publishTime": 1766574000000,
+                "link": "https://mahjongsoul.com/news/329"
+              },
+              {
+                "title": "年末年始のサポート対応",
+                "publishTime": 1735286400000,
+                "link": "https://mahjongsoul.com/news/241"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "social": {
+    "social_media_resource_open": true,
+    "social_media_resource_list": [
+      {
+        "social_media_channel": "官网",
+        "jump_url": "https://mahjongsoul.com/"
+      },
+      {
+        "social_media_channel": "X",
+        "jump_url": "https://twitter.com/MahjongSoul_JP"
+      },
+      {
+        "social_media_channel": "Discord",
+        "jump_url": "https://discord.gg/mahjongsoul"
+      },
+      {
+        "social_media_channel": "YouTube",
+        "jump_url": "https://www.youtube.com/channel/UC8Wn_3U-fssptm6US_nsoOA"
+      },
+      {
+        "social_media_channel": "Twitch",
+        "jump_url": "https://www.twitch.tv/mahjongsoul_jp"
+      }
+    ]
+  }
+}

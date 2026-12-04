@@ -1,0 +1,150 @@
+{
+  "base": {
+    "launcher_background_img": "https://launcher-pkg-ark-jp.yo-star.com/prod/Arknights_JP/launcher_background_img/230f0aaccfa605c825662ca7e81269f6.png"
+  },
+  "game": {
+    "game_latest_version": "37.7.41"
+  },
+  "cover": "cover.png",
+  "news": {
+    "operations_resource_open": true,
+    "banner_loop": true,
+    "time_interval": 10,
+    "operations_banner_list": [
+      {
+        "banner_img": "https://launcher-pkg-ark-jp.yo-star.com/prod/Arknights_JP/banner/d584b27a7e0b18f46e3ebdd1d001a8ba.png",
+        "jump_url": "https://www.arknights.jp/news/5160",
+        "local": "banner-0.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-ark-jp.yo-star.com/prod/Arknights_JP/banner/d2e7f2363e68158016a9fcaa16c5afce.png",
+        "jump_url": "https://www.arknights.jp/news/5221",
+        "local": "banner-1.png"
+      }
+    ],
+    "news_list": {
+      "code": 0,
+      "data": {
+        "news": [
+          {
+            "typeLabel": "LATEST",
+            "rows": [
+              {
+                "title": "キャリア決済キャンペーン",
+                "publishTime": 1796094000260,
+                "link": "https://arknights.jp/news/5242"
+              },
+              {
+                "title": "データ更新のお知らせ",
+                "publishTime": 1795921200035,
+                "link": "https://arknights.jp/news/5236"
+              },
+              {
+                "title": "アークナイツ × モンスターハンター 復刻開催！",
+                "publishTime": 1795748400487,
+                "link": "https://arknights.jp/news/5221"
+              }
+            ]
+          },
+          {
+            "typeLabel": "イベント",
+            "rows": [
+              {
+                "title": "アークナイツ × モンスターハンター 復刻開催！",
+                "publishTime": 1795748400487,
+                "link": "https://arknights.jp/news/5221"
+              },
+              {
+                "title": "「ポジションサッカー選手権」",
+                "publishTime": 1795143600515,
+                "link": "https://arknights.jp/news/5160"
+              },
+              {
+                "title": "アークナイツ × モンスターハンター コラボ開催！",
+                "publishTime": 1794452400564,
+                "link": "https://arknights.jp/news/5088"
+              }
+            ]
+          },
+          {
+            "typeLabel": "お知らせ",
+            "rows": [
+              {
+                "title": "キャリア決済キャンペーン",
+                "publishTime": 1796094000260,
+                "link": "https://arknights.jp/news/5242"
+              },
+              {
+                "title": "公式生放送「2026秋の大感謝祭スペシャル」",
+                "publishTime": 1790758800760,
+                "link": "https://arknights.jp/news/4750"
+              },
+              {
+                "title": "PC版『アークナイツ』リリース決定",
+                "publishTime": 1786071600573,
+                "link": "https://arknights.jp/news/4153"
+              }
+            ]
+          },
+          {
+            "typeLabel": "メンテナンス",
+            "rows": [
+              {
+                "title": "データ更新のお知らせ",
+                "publishTime": 1795921200035,
+                "link": "https://arknights.jp/news/5236"
+              },
+              {
+                "title": "データ更新のお知らせ",
+                "publishTime": 1795316400318,
+                "link": "https://arknights.jp/news/5161"
+              },
+              {
+                "title": "データ更新のお知らせ",
+                "publishTime": 1794711600521,
+                "link": "https://arknights.jp/news/5100"
+              }
+            ]
+          },
+          {
+            "typeLabel": "アップデート",
+            "rows": [
+              {
+                "title": "メンテナンスおよびアプリ更新のお知らせ",
+                "publishTime": 1791432000450,
+                "link": "https://arknights.jp/news/4795"
+              },
+              {
+                "title": "メンテナンスおよびアプリ更新のお知らせ",
+                "publishTime": 1786071600238,
+                "link": "https://arknights.jp/news/4152"
+              },
+              {
+                "title": "メンテナンスおよびアプリ更新のお知らせ",
+                "publishTime": 1781578800681,
+                "link": "https://arknights.jp/news/3700"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "social": {
+    "social_media_resource_open": true,
+    "social_media_resource_list": [
+      {
+        "social_media_channel": "官网",
+        "jump_url": "https://arknights.jp/"
+      },
+      {
+        "social_media_channel": "X",
+        "jump_url": "https://x.com/ArknightsStaff"
+      },
+      {
+        "social_media_channel": "YouTube",
+        "jump_url": "https://www.youtube.com/@ArknightsStaff_JP"
+      }
+    ]
+  }
+}

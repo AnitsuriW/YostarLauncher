@@ -1,0 +1,10 @@
+/data/
+/providers/
+/runtime/
+/work/
+/YostarLauncher.zip
+__pycache__/
+*.pyc
+*.tmp
+*.log
+*.dmp

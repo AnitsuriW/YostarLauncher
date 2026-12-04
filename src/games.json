@@ -1,0 +1,7 @@
+[
+  {"id":"Arknights_JP","name":"明日方舟","jp":"アークナイツ","en":"ARKNIGHTS","site":"https://arknights.jp/","news":"https://arknights.jp/news","cdn":"ark","exe":"Arknights.exe","args":[]},
+  {"id":"BlueArchive_JP","name":"蔚蓝档案","jp":"ブルーアーカイブ","en":"BLUE ARCHIVE","site":"https://bluearchive.jp/","news":"https://bluearchive.jp/news","cdn":"ba","exe":"xldr_BlueArchiveOnline_JP_loader_x64.exe","args":["BlueArchive.exe"],"process":"BlueArchive.exe"},
+  {"id":"StellaSora_JP","name":"星塔旅人","jp":"ステラソラ","en":"STELLA SORA","site":"https://stellasora.jp/","news":"https://stellasora.jp/news","cdn":"ss","exe":"StellaSora.exe","args":[]},
+  {"id":"MajSoul_JP","name":"雀魂","jp":"雀魂 -じゃんたま-","en":"MAHJONG SOUL","site":"https://mahjongsoul.com/","news":"https://mahjongsoul.com/news","cdn":"mj","exe":"Jantama_MahjongSoul.exe","args":[]},
+  {"id":"AZUPRO_JP","name":"蓝色星原","jp":"アズールプロミリア","en":"AZUR PROMILIA","site":"https://azurpromilia.jp/","news":"https://azurpromilia.jp/news","cdn":"azupro","exe":"AzurPromiliaJP.exe","args":["-start=azurpromilia_launcher"]}
+]
