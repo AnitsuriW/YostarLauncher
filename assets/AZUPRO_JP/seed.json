@@ -1,0 +1,80 @@
+{
+  "base": {
+    "launcher_background_img": "https://launcher-pkg-azupro-jp.yo-star.com/prod/AZUPRO_JP/launcher_background_img/794bc729cf5682f946a4e1b8d5c0e8c8.png"
+  },
+  "game": {
+    "game_latest_version": "1.0.2"
+  },
+  "cover": "cover.png",
+  "news": {
+    "operations_resource_open": false,
+    "banner_loop": false,
+    "time_interval": 5,
+    "operations_banner_list": [],
+    "news_list": {
+      "code": 0,
+      "data": {
+        "news": [
+          {
+            "typeLabel": "最新情報",
+            "rows": [
+              {
+                "title": "『アズールプロミリア』正式サービス開始！ 豪華報酬がもらえるリリース記念キャンペーンを多数実施！ ",
+                "publishTime": 1795684722244,
+                "link": "https://azurpromilia.jp/news/5225"
+              },
+              {
+                "title": "『アズールプロミリア』事前ダウンロード開始のご案内",
+                "publishTime": 1795500000684,
+                "link": "https://azurpromilia.jp/news/5191"
+              },
+              {
+                "title": "『アズールプロミリア』正式サービス開始に関するよくあるご質問",
+                "publishTime": 1795494600270,
+                "link": "https://azurpromilia.jp/news/5190"
+              }
+            ]
+          },
+          {
+            "typeLabel": "お知らせ",
+            "rows": [
+              {
+                "title": "『アズールプロミリア』事前ダウンロード開始のご案内",
+                "publishTime": 1795500000684,
+                "link": "https://azurpromilia.jp/news/5191"
+              },
+              {
+                "title": "『アズールプロミリア』正式サービス開始に関するよくあるご質問",
+                "publishTime": 1795494600270,
+                "link": "https://azurpromilia.jp/news/5190"
+              }
+            ]
+          },
+          {
+            "typeLabel": "ニュース",
+            "rows": [
+              {
+                "title": "『アズールプロミリア』正式サービス開始！ 豪華報酬がもらえるリリース記念キャンペーンを多数実施！ ",
+                "publishTime": 1795684722244,
+                "link": "https://azurpromilia.jp/news/5225"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "social": {
+    "social_media_resource_open": true,
+    "social_media_resource_list": [
+      {
+        "social_media_channel": "X",
+        "jump_url": "https://x.com/AzurPromilia_JP"
+      },
+      {
+        "social_media_channel": "YouTube",
+        "jump_url": "https://www.youtube.com/@AzurPromilia_JP"
+      }
+    ]
+  }
+}

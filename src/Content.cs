@@ -1,0 +1,271 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows.Media.Imaging;
+
+namespace YostarDesktop {
+ public sealed class Game {
+    public string id, name, jp, en, site, news, cdn, exe, process;
+    public string[] args;
+    public string Assets { get {return Path.Combine(Store.Root,"assets",id);} }
+    public string LocalFile { get {return Path.Combine(Store.Profile,id+".json");} }
+    public string Folder {
+        get {string dir; return Store.Config.folders.TryGetValue(id,out dir)?dir:Path.Combine(Directory.GetParent(Store.Root).FullName,id);}
+    }
+    public Install Inspect(string dir) {
+        var info=Store.Read<Install>(Path.Combine(dir,"game-launcher-config.json"));
+        if(info==null || info.tag!=id || String.IsNullOrEmpty(info.name)) return null;
+        string file=info.name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase)?info.name:info.name+".exe";
+        if(!String.Equals(file,exe,StringComparison.OrdinalIgnoreCase) ||
+           !(info.@params??new string[0]).SequenceEqual(args) || !File.Exists(Path.Combine(dir,exe)) ||
+           (process!=null && !File.Exists(Path.Combine(dir,process)))) return null;
+        return info;
+    }
+    public ProcessStartInfo StartInfo() {
+        if(Inspect(Folder)==null) throw new InvalidOperationException("游戏目录或启动配置已变化，请重新选择安装目录。");
+        var start=new ProcessStartInfo(Path.Combine(Folder,exe),String.Join(" ",args));
+        start.WorkingDirectory=Folder;
+        start.UseShellExecute=true;
+        // The publisher's Blue Archive run.bat requests elevation for this loader.
+        if(id=="BlueArchive_JP") start.Verb="runas";
+        return start;
+    }
+    public bool Running() {
+        foreach(string name in new[]{exe,process}.Where(x=>x!=null)) {
+            var found=Process.GetProcessesByName(Path.GetFileNameWithoutExtension(name));
+            foreach(var p in found) p.Dispose();
+            if(found.Length>0) return true;
+        }
+        return false;
+    }
+    public string ImageUrl(string value) {
+        if(String.IsNullOrWhiteSpace(value)) return null;
+        Uri uri;
+        if(!Uri.TryCreate(new Uri("https://launcher-pkg-"+cdn+"-jp.yo-star.com/"),value,out uri)) return null;
+        if(!Store.Web(uri.AbsoluteUri)) return null;
+        return uri.Host.EndsWith(".yo-star.com",StringComparison.OrdinalIgnoreCase) ||
+               uri.Host.EndsWith(".yostar.co.jp",StringComparison.OrdinalIgnoreCase)?uri.AbsoluteUri:null;
+    }
+    public Content Seed, Current;
+    public string Status="本地缓存";
+    public string LauncherStatus="",LauncherLatest;
+    public bool? GameChecked;
+    public Transfer Transfer;
+    public bool Installing {get{return Transfer!=null;}}
+    public bool Pending {get{return File.Exists(Path.Combine(Folder,".yostar-install","owner.json"));}}
+    public string LauncherFolder {get{return Path.Combine(Directory.GetParent(Store.Root).FullName,id+"_Gamelauncher");}}
+    public string LauncherExe {get{return Path.Combine(LauncherFolder,id+"_Gamelauncher.exe");}}
+    public bool Busy;
+    public DateTime Checked;
+    public string WallpaperUrl(Base config) {
+        string url=ImageUrl(config.launcher_background_img);
+        if(id=="BlueArchive_JP" && url!=null &&
+            new Uri(url).AbsolutePath.EndsWith("/82f20f8436deddb6bcdceddfa3b1955b.jpg",StringComparison.OrdinalIgnoreCase))
+            return null;
+        return url;
+    }
+    public string Cover() {
+        string url=WallpaperUrl(Current.@base);
+        if(id=="BlueArchive_JP" && url==null)return Path.Combine(Assets,"default.png");
+        string fallback=Path.Combine(Assets,Seed.cover??"default.png");
+        return Store.ImageFile(url,fallback);
+    }
+    public string BannerImage(Banner b) {
+        var saved=Seed.news.operations_banner_list.FirstOrDefault(x=>x.banner_img==b.banner_img);
+        string fallback=(saved==null || String.IsNullOrEmpty(saved.local))?null:Path.Combine(Assets,saved.local);
+        return Store.ImageFile(ImageUrl(b.banner_img),fallback);
+    }
+    public List<Group> Groups() {
+        var n=Current.news;
+        var groups=new List<Group>();
+        if(n.news_list!=null && n.news_list.code==0 && n.news_list.data!=null)
+            groups.AddRange(n.news_list.data.news??new Group[0]);
+        if(groups.Count==0) foreach(var t in n.notice_list??new Notice[0])
+            groups.Add(new Group{typeLabel=t.notice_type,rows=(t.notice_detail_list??new NoticeRow[0])
+                .Select(x=>new Article{title=x.notice_title,link=x.jump_url,publishTime=x.notice_time}).ToArray()});
+        return groups.Where(t=>t!=null && t.rows!=null && t.rows.Any(r=>r!=null && Store.Web(r.link))).ToList();
+    }
+    public List<SocialLink> Links() {
+        var links=new List<SocialLink>{new SocialLink{social_media_channel="官网",jump_url=site}};
+        if(Current.social.social_media_resource_open!=false)
+            foreach(var s in Current.social.social_media_resource_list??new SocialLink[0]) {
+                if(s==null || !Store.Web(s.jump_url)) continue;
+                if(s.social_media_channel=="官网") links[0]=s;
+                else links.Add(s);
+            }
+        return links;
+    }
+    public void Load() {
+        Seed=Store.Read<Content>(Path.Combine(Assets,"seed.json"));
+        if(Seed==null) throw new IOException("找不到官方内容缓存："+name);
+        Current=Store.Read<Content>(LocalFile)??new Content();
+        Current.MergeDefaults(Seed);
+    }
+ }
+ public sealed class Install { public string tag,name,version; public string[] @params; }
+ public sealed class Settings {
+    public string selected="Arknights_JP";
+    public bool online=true,minimize=true;
+    public Dictionary<string,string> folders=new Dictionary<string,string>();
+ }
+ public sealed class Content {
+    public string cover,updated;
+    public Base @base;
+    public News news;
+    public Social social;
+    public VersionData game;
+    public Dictionary<string,string> status;
+    public void MergeDefaults(Content old) {
+        @base=@base??old.@base;news=news??old.news;social=social??old.social;game=game??old.game;
+        updated=updated??old.updated;
+    }
+ }
+ public sealed class Base {public string launcher_background_img;}
+ public sealed class VersionData {public string game_latest_version,game_lowest_version,decompression_size;}
+ public sealed class Social {public bool? social_media_resource_open;public SocialLink[] social_media_resource_list;}
+ public sealed class SocialLink {public string social_media_channel,jump_url;}
+ public sealed class News {
+    public bool? operations_resource_open,banner_loop;
+    public int? time_interval;
+    public Banner[] operations_banner_list=new Banner[0];
+    public NewsList news_list;
+    public Notice[] notice_list;
+ }
+ public sealed class Banner {public string banner_img,jump_url,local;}
+ public sealed class NewsList {public int? code;public GroupsData data;}
+ public sealed class GroupsData {public Group[] news;}
+ public sealed class Group {public string typeLabel;public Article[] rows;}
+ public sealed class Article {public string title,link;public object publishTime;}
+ public sealed class Notice {public string notice_type;public NoticeRow[] notice_detail_list;}
+ public sealed class NoticeRow {public string notice_time,jump_url,notice_title;}
+
+ internal static partial class Store {
+    public const string Payment="https://payment.yostar.co.jp";
+    public static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+    public static string Profile=Path.Combine(Root,"data");
+    public static Settings Config;
+    public static string SettingsFile {get{return Path.Combine(Profile,"settings.json");}}
+    public static T Read<T>(string path) where T:class {
+        try{
+            using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+            using(var reader=new StreamReader(stream,Encoding.UTF8))
+                return new JavaScriptSerializer().Deserialize<T>(reader.ReadToEnd());
+        }
+        catch(IOException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
+    }
+    public static void Save(string path,object data) {
+        string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try {
+            File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(data),new UTF8Encoding(false));
+            if(File.Exists(path)) File.Replace(tmp,path,null);
+            else File.Move(tmp,path);
+        } finally {if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    public static bool Web(string value) {
+        Uri u;
+        return Uri.TryCreate(value,UriKind.Absolute,out u) && u.Scheme==Uri.UriSchemeHttps &&
+               u.UserInfo.Length==0 && !String.IsNullOrEmpty(u.Host);
+    }
+    public static void Open(string url) {
+        if(Web(url)) Process.Start(new ProcessStartInfo(new Uri(url).AbsoluteUri){UseShellExecute=true});
+    }
+    public static BitmapImage Image(string path) {
+        var image=new BitmapImage();
+        using(var stream=File.OpenRead(path)) {
+            image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=stream;
+            image.EndInit();image.Freeze();
+        }
+        return image;
+    }
+    static string MediaPath(string url) {
+        using(var hash=SHA256.Create()) {
+            var digest=BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(url))).Replace("-","");
+            return Path.Combine(Profile,"images",digest+".img");
+        }
+    }
+    public static string ImageFile(string url,string fallback) {
+        return url!=null && File.Exists(MediaPath(url))?MediaPath(url):fallback;
+    }
+    static readonly HttpClient Client=new HttpClient(new HttpClientHandler{UseCookies=false,AllowAutoRedirect=false}){
+        Timeout=TimeSpan.FromSeconds(16),MaxResponseContentBufferSize=25000000
+    };
+    public static async Task<bool> Download(string url) {
+        if(url==null) return false;
+        var path=MediaPath(url);
+        if(File.Exists(path)) return true;
+        string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try {
+            byte[] bytes=await Client.GetByteArrayAsync(url).ConfigureAwait(false);
+            File.WriteAllBytes(tmp,bytes);
+            Image(tmp);
+            if(!File.Exists(path))File.Move(tmp,path);
+            return true;
+        } catch(Exception){return false;}
+        finally {if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    static ProcessStartInfo Provider(Game g,string profile,string output) {
+        var dir=Path.Combine(Root,"providers",g.id);
+        Directory.CreateDirectory(profile);
+        var start=new ProcessStartInfo(Path.Combine(dir,"Content.exe"),"--in-process-gpu --user-data-dir=\""+profile+"\"");
+        start.UseShellExecute=false;start.CreateNoWindow=true;start.WindowStyle=ProcessWindowStyle.Hidden;
+        start.WorkingDirectory=dir;
+        start.EnvironmentVariables.Remove("ELECTRON_RUN_AS_NODE");
+        start.EnvironmentVariables.Remove("NODE_OPTIONS");
+        start.EnvironmentVariables.Remove("YOSTAR_INSTALL");
+        start.EnvironmentVariables.Remove("YOSTAR_VERSION_ONLY");
+        start.EnvironmentVariables["YOSTAR_PUBLIC_RESULT"]=output;
+        return start;
+    }
+    public static async Task<Content> Fetch(Game g,bool versionsOnly) {
+        var profile=Path.Combine(Profile,"content",g.id);
+        var output=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json");
+        var start=Provider(g,profile,output);
+        if(versionsOnly)start.EnvironmentVariables["YOSTAR_VERSION_ONLY"]="1";
+        return await Task.Run(()=>{
+            try {
+                using(var proc=Process.Start(start)) {
+                    if(!proc.WaitForExit(23000)) {proc.Kill();proc.WaitForExit(2000);}
+                }
+                return Read<Content>(output);
+            } finally {
+                foreach(var file in new[]{output,output+".tmp"}) if(File.Exists(file))File.Delete(file);
+            }
+        });
+    }
+    public static async Task Refresh(Game g,bool versionsOnly,Action versionChanged) {
+        Content value=await Fetch(g,versionsOnly);
+        g.GameChecked=value!=null && value.game!=null && VersionNumber(value.game.game_latest_version)!=null;
+        if(g.GameChecked==true){
+            g.Current.game=value.game;
+            Save(g.LocalFile,g.Current);
+        } else if(value!=null){
+            value.game=null;
+        }
+        versionChanged();
+        if(versionsOnly)return;
+        if(value==null || value.status==null || !value.status.Values.Contains("ok")) {
+            g.Status=value!=null && value.status!=null && value.status.Values.Contains("ENOTFOUND")?
+                "域名解析失败 · 显示缓存":"暂时无法获取官方内容 · 显示缓存";
+            return;
+        }
+        bool complete=value.status.Count==4 && value.status.Values.All(s=>s=="ok");
+        if(value.news!=null) value.updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        value.MergeDefaults(g.Current);
+        value.status=null;
+        var urls=value.news.operations_banner_list.Select(b=>g.ImageUrl(b.banner_img))
+            .Concat(new[]{g.WallpaperUrl(value.@base)}).Where(u=>u!=null).Distinct().ToList();
+        var results=await Task.WhenAll(urls.Select(Download));
+        Save(g.LocalFile,value);
+        g.Current=value;
+        g.Status=complete && results.All(ok=>ok)?"已同步官方内容":"部分内容使用缓存";
+    }
+ }
+}

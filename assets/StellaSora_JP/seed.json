@@ -1,0 +1,145 @@
+{
+  "base": {
+    "launcher_background_img": "https://launcher-pkg-ss-jp.yo-star.com/prod/StellaSora_JP/launcher_background_img/b33cc2301aa15b9944cf8863f7fb9864.jpg"
+  },
+  "game": {
+    "game_latest_version": "2.0.0"
+  },
+  "cover": "cover.jpeg",
+  "news": {
+    "operations_resource_open": true,
+    "banner_loop": true,
+    "time_interval": 5,
+    "operations_banner_list": [
+      {
+        "banner_img": "https://launcher-pkg-ss-jp.yo-star.com/prod/StellaSora_JP/banner/574b2379589e1e4ee342193ebfcec671.png",
+        "jump_url": "https://x.com/StellaSoraJP",
+        "local": "banner-0.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-ss-jp.yo-star.com/prod/StellaSora_JP/banner/880c6b15cdb89142e8fdeb2d8c186130.png",
+        "jump_url": "https://stellasora.jp/news/5071",
+        "local": "banner-1.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-ss-jp.yo-star.com/prod/StellaSora_JP/banner/e089535b40735d9c9dda80fa633d56f2.png",
+        "jump_url": "https://stellasora.jp/news/5073",
+        "local": "banner-2.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-ss-jp.yo-star.com/prod/StellaSora_JP/banner/664b44db08b88a0dd9b2c1caccc93cbf.png",
+        "jump_url": "",
+        "local": "banner-3.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-ss-jp.yo-star.com/prod/StellaSora_JP/banner/f6806fa481f2f57c980562698b2a469a.png",
+        "jump_url": "",
+        "local": "banner-4.png"
+      }
+    ],
+    "news_list": {
+      "code": 0,
+      "data": {
+        "news": [
+          {
+            "typeLabel": "すべて",
+            "rows": [
+              {
+                "title": "ロスレコピックアップガチャ【アイウィルロックユー】(復刻開催)",
+                "publishTime": 1796267100042,
+                "link": "https://stellasora.jp/news/5240"
+              },
+              {
+                "title": "巡遊者ピックアップガチャ【スナイピングキャット】(復刻開催)",
+                "publishTime": 1796266800231,
+                "link": "https://stellasora.jp/news/5239"
+              },
+              {
+                "title": "ロスレコピックアップガチャ【これが私のタカラモノ】",
+                "publishTime": 1796202300719,
+                "link": "https://stellasora.jp/news/5238"
+              }
+            ]
+          },
+          {
+            "typeLabel": "お知らせ",
+            "rows": [
+              {
+                "title": "ロスレコピックアップガチャ【アイウィルロックユー】(復刻開催)",
+                "publishTime": 1796267100042,
+                "link": "https://stellasora.jp/news/5240"
+              },
+              {
+                "title": "巡遊者ピックアップガチャ【スナイピングキャット】(復刻開催)",
+                "publishTime": 1796266800231,
+                "link": "https://stellasora.jp/news/5239"
+              },
+              {
+                "title": "ロスレコピックアップガチャ【これが私のタカラモノ】",
+                "publishTime": 1796202300719,
+                "link": "https://stellasora.jp/news/5238"
+              }
+            ]
+          },
+          {
+            "typeLabel": "イベント",
+            "rows": [
+              {
+                "title": "イベント【百花繚乱チューニャン村物語】",
+                "publishTime": 1796182200427,
+                "link": "https://stellasora.jp/news/5241"
+              },
+              {
+                "title": "イベント【地図の空白を追い求めて】",
+                "publishTime": 1794283200245,
+                "link": "https://stellasora.jp/news/5074"
+              },
+              {
+                "title": "イベント【頂上決戦 フラヴィオからきた悪魔】",
+                "publishTime": 1792382400305,
+                "link": "https://stellasora.jp/news/4880"
+              }
+            ]
+          },
+          {
+            "typeLabel": "メンテナンス",
+            "rows": [
+              {
+                "title": "メンテナンスのお知らせ(11/13 12:00～)",
+                "publishTime": 1794477600835,
+                "link": "https://stellasora.jp/news/5089"
+              },
+              {
+                "title": "メンテナンスのお知らせ(10/20 12:00～)",
+                "publishTime": 1792404000749,
+                "link": "https://stellasora.jp/news/4894"
+              },
+              {
+                "title": "メンテナンスのお知らせ(9/29 12:00～)",
+                "publishTime": 1790589600257,
+                "link": "https://stellasora.jp/news/4735"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "social": {
+    "social_media_resource_open": true,
+    "social_media_resource_list": [
+      {
+        "social_media_channel": "X",
+        "jump_url": "https://x.com/StellaSoraJP"
+      },
+      {
+        "social_media_channel": "YouTube",
+        "jump_url": "https://www.youtube.com/@StellaSoraJP"
+      },
+      {
+        "social_media_channel": "官网",
+        "jump_url": "https://stellasora.jp/"
+      }
+    ]
+  }
+}

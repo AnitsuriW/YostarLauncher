@@ -1,0 +1,125 @@
+{
+  "base": {
+    "launcher_background_img": "/prod/BlueArchive_JP/launcher_background_img/82f20f8436deddb6bcdceddfa3b1955b.jpg"
+  },
+  "game": {
+    "game_latest_version": "1.75.0"
+  },
+  "news": {
+    "operations_resource_open": true,
+    "banner_loop": true,
+    "time_interval": 5,
+    "operations_banner_list": [
+      {
+        "banner_img": "https://launcher-pkg-ba-jp.yo-star.com/prod/BlueArchive_JP/banner/91117f78c9f1d3e5775e0c981504862d.png",
+        "jump_url": "https://bluearchive.jp/news/newsJump/716",
+        "local": "banner-0.png"
+      },
+      {
+        "banner_img": "https://launcher-pkg-ba-jp.yo-star.com/prod/BlueArchive_JP/banner/4ac82d3ef5045a620dfe1801b4ef54e4.png",
+        "jump_url": "https://bluearchive.jp/news/newsJump/716",
+        "local": "banner-1.png"
+      }
+    ],
+    "news_list": {
+      "code": 0,
+      "data": {
+        "news": [
+          {
+            "typeLabel": "すべて",
+            "rows": [
+              {
+                "title": "【イベント】「踊らされし芸術～象牙の塔と招かれざる客～」紹介",
+                "publishTime": 1795499700000,
+                "link": "https://bluearchive.jp/news/newsJump/718"
+              },
+              {
+                "title": "メンテナンスのお知らせ（11/25 11:00 - 19:00予定）",
+                "publishTime": 1795499700000,
+                "link": "https://bluearchive.jp/news/newsJump/717"
+              },
+              {
+                "title": "ピックアップ募集紹介：★3「マナミ」、★3「ウララ」",
+                "publishTime": 1795496100000,
+                "link": "https://bluearchive.jp/news/newsJump/716"
+              }
+            ]
+          },
+          {
+            "typeLabel": "メンテナンス",
+            "rows": [
+              {
+                "title": "メンテナンスのお知らせ（11/25 11:00 - 19:00予定）",
+                "publishTime": 1795499700000,
+                "link": "https://bluearchive.jp/news/newsJump/717"
+              },
+              {
+                "title": "メンテナンスのお知らせ（11/11 11:00 - 17:00予定）",
+                "publishTime": 1794290100000,
+                "link": "https://bluearchive.jp/news/newsJump/709"
+              },
+              {
+                "title": "メンテナンスのお知らせ（10/28 11:00 - 19:00予定）",
+                "publishTime": 1793080500000,
+                "link": "https://bluearchive.jp/news/newsJump/705"
+              }
+            ]
+          },
+          {
+            "typeLabel": "お知らせ",
+            "rows": [
+              {
+                "title": "ピックアップ募集紹介：★3「マナミ」、★3「ウララ」",
+                "publishTime": 1795496100000,
+                "link": "https://bluearchive.jp/news/newsJump/716"
+              },
+              {
+                "title": "ピックアップ募集紹介：★3「キサキ」、★3「レイジョ」、★3「シロコ(水着)」",
+                "publishTime": 1794884100000,
+                "link": "https://bluearchive.jp/news/newsJump/715"
+              },
+              {
+                "title": "アカウント引き継ぎ申請受付開始のお知らせ",
+                "publishTime": 1794390725614,
+                "link": "https://bluearchive.jp/news/newsJump/712"
+              }
+            ]
+          },
+          {
+            "typeLabel": "イベント",
+            "rows": [
+              {
+                "title": "【イベント】「踊らされし芸術～象牙の塔と招かれざる客～」紹介",
+                "publishTime": 1795499700000,
+                "link": "https://bluearchive.jp/news/newsJump/718"
+              },
+              {
+                "title": "【復刻イベント】「誰が為の芸術～偽飾の絵画と美学の行方～」紹介",
+                "publishTime": 1794290100000,
+                "link": "https://bluearchive.jp/news/newsJump/710"
+              },
+              {
+                "title": "【イベント】「Start Your Engines！ ～183号よ永遠に！～」紹介",
+                "publishTime": 1793080500000,
+                "link": "https://bluearchive.jp/news/newsJump/706"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "social": {
+    "social_media_resource_open": true,
+    "social_media_resource_list": [
+      {
+        "social_media_channel": "X",
+        "jump_url": "https://x.com/Blue_ArchiveJP"
+      },
+      {
+        "social_media_channel": "YouTube",
+        "jump_url": "https://www.youtube.com/@BlueArchive_JP"
+      }
+    ]
+  }
+}
