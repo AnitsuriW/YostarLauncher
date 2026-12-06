@@ -6,9 +6,34 @@ Windows 11 个人版 · 1.2.2
 
 ![蔚蓝档案界面](Preview.png)
 
+## 公告字体试用分支
+
+本分支保留 1.2.2 正式程序。试用版在本机打包，第三方字体文件和内嵌这些字体的程序不随仓库分发。
+
+![五款游戏的公告栏](NewsPreview.png)
+
+| 游戏 | 栏目 | 标题 | 日期 |
+| --- | --- | --- | --- |
+| 明日方舟 | Source Han Sans JP Bold | Source Han Sans JP Medium | Bender |
+| 蔚蓝档案 | 1.2.2 原字体 | Noto Sans JP | Noto Sans JP |
+| 星塔旅人 | 1.2.2 原字体 | 1.2.2 原字体 | Outfit Medium |
+| 雀魂 | FOT-Greco Std | FOT-Greco Std | FTT-KswGokubutokaisho |
+| 蓝色星原 | Yu Gothic | Yu Gothic | Yu Gothic |
+
+选中栏目显示白色粗体和青色下划线。日期保留月/日格式。星塔旅人的日期字体根据官网首页截图与官网字体样本比对选取。
+
+先按下方首次使用步骤准备运行环境。打包还需要 Windows 的 Noto Sans JP、Yu Gothic，以及 Python 的 FontTools 和 Brotli。请确认所用字体允许你的使用方式。
+
+```powershell
+python -m pip install fonttools brotli
+.\src\font-preview\build.ps1
+```
+
+打开 `悠星启动器-字体试用.exe`，按 F8 对比原版。悬停在公告右上角箭头可查看字体。试用程序从本地加载字体。重新采集时运行 `读取官网字体.cmd`。已安装全部五款游戏时，可加 `-Verify` 运行窗口自测。
+
 ## 首次使用
 
-1. 点击 [下载完整 ZIP](https://github.com/AnitsuriW/YostarLauncher/archive/refs/heads/main.zip)，或在仓库首页选择 **Code → Download ZIP**。
+1. 点击 [下载完整 ZIP](https://github.com/AnitsuriW/YostarLauncher/archive/refs/heads/preview/news-fonts.zip)，或在仓库首页选择 **Code → Download ZIP**。
 2. 解压后，将包含 `悠星启动器.exe` 的文件夹改名为 `YostarLauncher`，放到五个原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件需要读取这些原版启动器的本地文件。
 3. 安装 Python 3 和 PowerShell 7，确保系统已启用 .NET Framework 4.x。
 4. 在 `YostarLauncher` 目录打开 PowerShell 7，运行下方命令生成本机组件。
