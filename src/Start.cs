@@ -18,7 +18,7 @@ using DrawingPath=System.Windows.Shapes.Path;
 
 [assembly:AssemblyTitle("悠星启动器")]
 [assembly:AssemblyProduct("悠星启动器 · 个人版")]
-[assembly:AssemblyVersion("1.2.2.0")]
+[assembly:AssemblyVersion("1.2.3.0")]
 
 namespace YostarDesktop {
  internal sealed partial class Desktop {
@@ -151,7 +151,7 @@ namespace YostarDesktop {
         Store.Config.selected=g.id;if(!check)Save();
         foreach(Button b in Stack("Games").Children)
             ((Border)b.Content).BorderBrush=b.Tag==g?cyan:Brushes.Transparent;
-        window.Title="悠星启动器 · "+(faces==null?"":"字体试用 · ")+g.name;
+        window.Title="悠星启动器 · "+g.name;
         startArt=Store.Image(Path.Combine(g.Assets,"start.png"));
         string hover=Path.Combine(g.Assets,"start-hover.png");
         hoverArt=File.Exists(hover)?Store.Image(hover):startArt;

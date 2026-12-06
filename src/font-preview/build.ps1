@@ -24,15 +24,15 @@ try {
     if($LASTEXITCODE){throw 'Font packaging failed'}
     $resources=@("/resource:$native/map.json,map.json")
     foreach($f in (Get-Content "$native/resources.txt")){$resources+="/resource:$native/embedded/$f,$f"}
-    $temp=Join-Path $root '字体测试构建.exe'
+    $temp=Join-Path $root 'YostarLauncher.build.exe'
     & "$root/src/compile.ps1" -Target $temp -Resources $resources
     if($Verify){
         $proc=Start-Process $temp -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
         if($proc.ExitCode){throw "Check $work/preview/error.txt"}
     }
-    $target=Join-Path $root '悠星启动器-字体试用.exe'
+    $target=Join-Path $root '悠星启动器.exe'
     if(Test-Path $target){
-        [IO.File]::Replace($temp,$target,(Join-Path $work ("trial-"+[guid]::NewGuid()+'.exe')))
+        [IO.File]::Replace($temp,$target,(Join-Path $work ("backup-"+[guid]::NewGuid()+'.exe')))
     }else{[IO.File]::Move($temp,$target)}
     Write-Host $target
 }finally{Pop-Location}
