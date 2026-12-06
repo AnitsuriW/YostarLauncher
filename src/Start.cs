@@ -21,7 +21,7 @@ using DrawingPath=System.Windows.Shapes.Path;
 [assembly:AssemblyVersion("1.2.2.0")]
 
 namespace YostarDesktop {
- internal sealed class Desktop {
+ internal sealed partial class Desktop {
     readonly Window window;
     readonly Game[] games;
     readonly Dictionary<string,string> icons;
@@ -123,6 +123,7 @@ namespace YostarDesktop {
                 return;
             }
             if(e.Key==Key.Escape&&immersive)ToggleImmersive();
+            if(faces!=null&&e.Key==Key.F8)ToggleFonts();
             if(e.Key==Key.F5)Refresh(active);
             if(e.Key==Key.F11)ToggleImmersive();
             int index=(int)e.Key-(int)Key.D1;
@@ -150,7 +151,7 @@ namespace YostarDesktop {
         Store.Config.selected=g.id;if(!check)Save();
         foreach(Button b in Stack("Games").Children)
             ((Border)b.Content).BorderBrush=b.Tag==g?cyan:Brushes.Transparent;
-        window.Title="悠星启动器 · "+g.name;
+        window.Title="悠星启动器 · "+(faces==null?"":"字体试用 · ")+g.name;
         startArt=Store.Image(Path.Combine(g.Assets,"start.png"));
         string hover=Path.Combine(g.Assets,"start-hover.png");
         hoverArt=File.Exists(hover)?Store.Image(hover):startArt;
@@ -222,13 +223,15 @@ namespace YostarDesktop {
             var b=ButtonFor(glyph,active.name+" · "+key,()=>Store.Open(s.jump_url));
             b.Width=40;b.Height=43;social.Add(b);
         }
+        if(faces!=null)Btn("More").ToolTip="查看全部公告\n"+FontSummary()+"\nF8 切换原版字体";
         groups=active.Groups();
         var tabs=Stack("Tabs").Children;tabs.Clear();
         foreach(var g in groups){
             int i=tabs.Count;
             var caption=new TextBlock{Text=g.typeLabel,FontFamily=japanese,Language=japan,FontSize=14,VerticalAlignment=VerticalAlignment.Center};
-            var underline=new Border{Child=caption,BorderThickness=new Thickness(0,0,0,3),Padding=new Thickness(0,3,0,0),Height=36};
+            var underline=new Border{Child=StyleNews(caption,"tab"),BorderThickness=new Thickness(0,0,0,3),Padding=new Thickness(0,3,0,0),Height=36};
             var b=ButtonFor(underline,g.typeLabel,()=>ShowTab(i));
+            if(siteFonts)b.ToolTip=StyleNews(new TextBlock{Text=g.typeLabel,FontFamily=japanese,Language=japan},"tab");
             double spacing=groups.Count>5?4:8;
             b.Padding=new Thickness(spacing,0,spacing,0);tabs.Add(b);
         }
@@ -255,7 +258,10 @@ namespace YostarDesktop {
         for(int i=0;i<tabs.Count;i++){
             var b=(Button)tabs[i];b.Foreground=i==tab?Brushes.White:BrushOf("#C4FFFFFF");
             ((Border)b.Content).BorderBrush=i==tab?cyan:Brushes.Transparent;
-            b.FontWeight=i==tab?FontWeights.Bold:FontWeights.Normal;
+            var caption=(TextBlock)((Border)b.Content).Child;
+            var normal=siteFonts&&!Original("tab")?FontWeight.FromOpenTypeWeight(Face("tab").weight):FontWeights.Normal;
+            caption.FontWeight=i==tab&&normal.ToOpenTypeWeight()<700?FontWeights.Bold:normal;
+            b.FontWeight=caption.FontWeight;
             if(i==tab)b.BringIntoView();
         }
         var list=Stack("Articles").Children;list.Clear();
@@ -265,11 +271,12 @@ namespace YostarDesktop {
             var row=new DockPanel();
             var date=new TextBlock{Text=DateLabel(article.publishTime),Foreground=BrushOf("#C9FFFFFF"),FontSize=13,
                 FontFamily=new FontFamily("Segoe UI"),Margin=new Thickness(12,0,0,0),VerticalAlignment=VerticalAlignment.Center};
+            StyleNews(date,"date");
             DockPanel.SetDock(date,Dock.Right);row.Children.Add(date);
-            row.Children.Add(new TextBlock{Text=article.title,TextTrimming=TextTrimming.CharacterEllipsis,
-                FontFamily=japanese,Language=japan,FontSize=15,VerticalAlignment=VerticalAlignment.Center});
+            row.Children.Add(StyleNews(new TextBlock{Text=article.title,TextTrimming=TextTrimming.CharacterEllipsis,
+                FontFamily=japanese,Language=japan,FontSize=15,VerticalAlignment=VerticalAlignment.Center},"title"));
             var b=ButtonFor(row,article.title,()=>Store.Open(article.link));
-            b.ToolTip=new TextBlock{Text=article.title,FontFamily=japanese,Language=japan,MaxWidth=440,TextWrapping=TextWrapping.Wrap};
+            b.ToolTip=StyleNews(new TextBlock{Text=article.title,FontFamily=japanese,Language=japan,MaxWidth=440,TextWrapping=TextWrapping.Wrap},"title");
             b.HorizontalContentAlignment=HorizontalAlignment.Stretch;b.Height=31;b.Padding=new Thickness(4,0,4,0);
             list.Add(b);
         }
@@ -289,6 +296,7 @@ namespace YostarDesktop {
         Get<Border>("BannerFill").Background=new ImageBrush(image){Stretch=Stretch.UniformToFill};
         b.Background=new ImageBrush(image){Stretch=Stretch.Uniform};
         b.ToolTip=item.articleTitle??(Store.Web(item.jump_url)?"查看活动详情":"活动图片");
+        if(siteFonts&&item.articleTitle!=null)b.ToolTip=StyleNews(new TextBlock{Text=item.articleTitle,MaxWidth=440,TextWrapping=TextWrapping.Wrap},"title");
         b.Click-=OpenBanner;b.Click+=OpenBanner;
         var dots=Stack("Dots").Children;dots.Clear();
         if(banners.Count==1)return;
@@ -296,6 +304,7 @@ namespace YostarDesktop {
             int pos=i;
             var point=new Border{Background=i==page?cyan:Brushes.White,Height=5,Width=i==page?14:5,CornerRadius=new CornerRadius(3)};
             var button=ButtonFor(point,banners[i].articleTitle??"活动 "+(i+1),()=>ShowBanner(pos));
+            if(siteFonts&&banners[i].articleTitle!=null)button.ToolTip=StyleNews(new TextBlock{Text=banners[i].articleTitle,MaxWidth=440,TextWrapping=TextWrapping.Wrap},"title");
             button.Padding=new Thickness(4,7,4,7);dots.Add(button);
         }
         if((item.articleTitle!=null || active.Current.news.banner_loop==true)&&!check){
@@ -424,6 +433,7 @@ namespace YostarDesktop {
             if(!panel.IsAncestorOf(Get<FrameworkElement>(name)))throw new Exception("Expected in settings: "+name);
         foreach(var g in games){
             Select(g);
+            if(faces!=null)VerifyFonts(g);
             var entry=g.StartInfo();
             if(!File.Exists(entry.FileName)||groups.Count<1||g.Links().Count<3)throw new Exception("Missing game data: "+g.id);
             if(Get<Image>("PlayArt").Visibility!=Visibility.Visible || startArt==null || hoverArt==null)
@@ -433,6 +443,13 @@ namespace YostarDesktop {
                 throw new Exception("Incorrect settings for "+g.id);
             for(int i=0;i<groups.Count;i++){
                 ShowTab(i);
+                for(int j=0;j<groups.Count;j++){
+                    var t=(Button)Stack("Tabs").Children[j];
+                    var border=(Border)t.Content;
+                    if(border.BorderBrush!=(j==i?cyan:Brushes.Transparent) ||
+                       (j==i && (t.Foreground!=Brushes.White || ((TextBlock)border.Child).FontWeight.ToOpenTypeWeight()<700)))
+                        throw new Exception("Tab highlight failed: "+g.id);
+                }
                 var button=(Button)Stack("Tabs").Children[i];
                 if(((TextBlock)((Border)button.Content).Child).Text!=groups[i].typeLabel)
                     throw new Exception("Wrong news label: "+g.id);
@@ -465,11 +482,15 @@ namespace YostarDesktop {
     [STAThread]
     static int Main(string[] args){
         bool testing=args.Contains("--self-test");
-        if(testing)Store.Profile=Path.Combine(Store.Root,"work","preview");
+        if(testing)Store.Profile=Assembly.GetExecutingAssembly().GetManifestResourceInfo("map.json")==null?
+            Path.Combine(Store.Root,"work","preview"):Path.Combine(Store.Root,"work","font-trial","preview");
+        AppDomain.CurrentDomain.UnhandledException+=(s,e)=>{
+            try{File.AppendAllText(Path.Combine(Store.Root,"work","font-trial","crash.log"),DateTime.Now+" "+e.ExceptionObject+Environment.NewLine);}catch{}
+        };
         try{
             bool owner;
             using(var mutex=new Mutex(true,testing?"YostarPersonalLauncherCheck":"YostarPersonalLauncher",out owner)){
-                if(!owner)return 0;
+                if(!owner){MessageBox.Show("请先退出正在运行的悠星启动器。");return 0;}
                 var app=new Application();
                 app.DispatcherUnhandledException+=(s,e)=>{if(!testing){MessageBox.Show(e.Exception.Message,"悠星启动器");e.Handled=true;}};
                 var desktop=new Desktop(testing);
