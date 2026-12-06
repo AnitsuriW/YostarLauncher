@@ -40,7 +40,9 @@
       banner_loop:data.banner_loop,time_interval:data.time_interval,
       operations_banner_list:(data.operations_banner_list||[]).map(({banner_img,jump_url})=>({banner_img,jump_url})),
       news_list:{code:data.news_list?.code,data:{news:(data.news_list?.data?.news||[]).map(t=>({
-        typeLabel:t.typeLabel,rows:(t.rows||[]).map(({title,link,publishTime})=>({title,link,publishTime}))
+        typeLabel:t.typeLabel,rows:(t.rows||[]).map(({title,link,publishTime,thumbnail})=>({
+          title,link,publishTime,thumbnail:[].concat(thumbnail||[]).find(v=>typeof v==='string' && v.trim())||null
+        }))
       }))}},
       notice_list:(data.notice_list||[]).map(t=>({notice_type:t.notice_type,
         notice_detail_list:(t.notice_detail_list||[]).map(({notice_time,jump_url,notice_title})=>

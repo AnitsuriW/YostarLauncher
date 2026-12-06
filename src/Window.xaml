@@ -137,9 +137,9 @@
        <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <DockPanel Background="#C512151D">
         <Button DockPanel.Dock="Right" Name="More" Style="{StaticResource Tool}" Margin="0,0,9,0" FontSize="14" Content="&#xE8A7;" ToolTip="查看全部公告" AutomationProperties.Name="查看全部公告"/>
-        <ScrollViewer Name="TabScroll" Margin="12,0,0,0" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+        <Viewbox Name="TabFit" Margin="12,0,0,0" StretchDirection="DownOnly" HorizontalAlignment="Left">
          <StackPanel Name="Tabs" Orientation="Horizontal"/>
-        </ScrollViewer>
+        </Viewbox>
        </DockPanel>
        <Border Grid.Row="1" Background="#9410141C" IsHitTestVisible="False"/>
        <ScrollViewer Name="ArticleScroll" Grid.Row="1" Margin="14,7,15,8" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
@@ -214,7 +214,7 @@
      <CheckBox Name="Minimize" Content="游戏启动后最小化" Margin="2,9" FontSize="14"/>
      <DockPanel Margin="0,19,0,0">
       <Image Name="Wordmark" DockPanel.Dock="Left" Width="92" Height="28" Stretch="Uniform"/>
-      <TextBlock Foreground="#526375" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right">悠星启动器 1.2.1</TextBlock>
+      <TextBlock Foreground="#526375" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right">悠星启动器 1.2.2</TextBlock>
      </DockPanel>
     </StackPanel>
    </Border>
