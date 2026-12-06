@@ -1,17 +1,18 @@
-﻿悠星启动器 · Windows 个人版 1.2.2
+﻿悠星启动器 · Windows 个人版 1.2.3
 
 本机已配置好时，双击 YostarLauncher 文件夹里的「悠星启动器.exe」即可。
 左侧切换游戏，右上角进入充值中心。F5 刷新官方内容，F11 切换沉浸模式，Ctrl + 1 至 5 切换游戏。
 右下角使用各游戏原版「スタート」按钮。左下角的四格按钮可管理游戏目录、切换沉浸模式和最大化窗口。
 右上角依次为充值、设置、最小化和关闭。设置中可查看当前游戏版本、同步状态和公告同步时间，也可点击「检查更新」或切换离线模式。
-双击顶部空白处可最大化或还原。公告正文优先使用 Noto Sans JP，缺少该字体时使用 Meiryo 或游ゴシック。
+双击顶部空白处可最大化或还原。公告默认使用各游戏的专属字体，按 F8 可临时切换回统一字体。
 
 从备份恢复
 
 将 YostarLauncher 文件夹解压到五个日服游戏目录的同级目录，例如 D:\YostarGames。
 保留五个原版 *_JP_Gamelauncher 目录。联网组件依赖其中的本地程序包。
+首次构建需要 Windows 的 Noto Sans JP、Yu Gothic 和 Python 依赖，先运行 python -m pip install fonttools brotli。
 在 YostarLauncher 目录用 PowerShell 7 执行 .\src\setup.ps1，使用已安装的 Python 3 和 Windows .NET Framework 重新构建本机内容组件。
-完成后双击「悠星启动器.exe」。程序设置和图片缓存在 data 目录。
+首次构建会联网获取官网字体并在本机封装。完成后双击「悠星启动器.exe」。程序设置和图片缓存在 data 目录。
 
 内容与隐私
 

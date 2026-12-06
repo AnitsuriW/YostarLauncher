@@ -2,5 +2,5 @@
 setlocal
 cd /d "%~dp0"
 pwsh -NoProfile -File ".\src\font-preview\build.ps1" -Refresh
-if errorlevel 1 (echo FAILED) else (echo DONE - local preview rebuilt.)
+if errorlevel 1 (echo FAILED) else (echo DONE - launcher rebuilt.)
 pause
