@@ -121,6 +121,11 @@ def export_game(tag):
     tabs = []
     for tab in (news.get('news_list') or {}).get('data',{}).get('news',[]):
         rows = [{k:r.get(k,'') for k in ('title','publishTime','link')} for r in tab['rows']]
+        if tag == 'AZUPRO_JP':
+            for row, article in zip(rows, tab['rows']):
+                images = article.get('thumbnail') or []
+                row['thumbnail'] = next((v for v in (images if isinstance(images,list) else [images])
+                                         if isinstance(v,str) and v.strip()), None)
         tabs.append({'typeLabel':tab['typeLabel'],'rows':rows})
     seed['news']['news_list'] = {'code':0,'data':{'news':tabs}}
     social = data.get('social',{})

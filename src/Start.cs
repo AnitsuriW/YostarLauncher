@@ -18,7 +18,7 @@ using DrawingPath=System.Windows.Shapes.Path;
 
 [assembly:AssemblyTitle("悠星启动器")]
 [assembly:AssemblyProduct("悠星启动器 · 个人版")]
-[assembly:AssemblyVersion("1.2.1.0")]
+[assembly:AssemblyVersion("1.2.2.0")]
 
 namespace YostarDesktop {
  internal sealed class Desktop {
@@ -37,10 +37,6 @@ namespace YostarDesktop {
     List<Banner> banners;
     int tab, page;
     bool immersive,closing;
-    static readonly Dictionary<string,string> Labels=new Dictionary<string,string>{
-        {"LATEST","最新"},{"すべて","最新"},{"最新情報","最新"},{"お知らせ","公告"},{"イベント","活动"},
-        {"メンテナンス","维护"},{"アップデート","更新"},{"ニュース","新闻"},{"メディア","媒体"},{"その他","其他"}
-    };
     static string Data(string file){return Path.Combine(Store.Root,"assets",file);}
     static string Src(string file){return Path.Combine(Store.Root,"src",file);}
     static Brush BrushOf(string color){return (Brush)new BrushConverter().ConvertFromString(color);}
@@ -103,9 +99,6 @@ namespace YostarDesktop {
         Bind("Locate",Locate);
         Bind("Options",Options);
         Get<Grid>("DragZone").MouseLeftButtonDown+=(s,e)=>{if(e.ClickCount==2)Maximize();else window.DragMove();};
-        Get<ScrollViewer>("TabScroll").PreviewMouseWheel+=(s,e)=>{
-            var view=(ScrollViewer)s;view.ScrollToHorizontalOffset(view.HorizontalOffset-e.Delta);e.Handled=true;
-        };
         var online=Get<CheckBox>("Online");
         var minimize=Get<CheckBox>("Minimize");
         online.IsChecked=Store.Config.online;minimize.IsChecked=Store.Config.minimize;
@@ -233,17 +226,14 @@ namespace YostarDesktop {
         var tabs=Stack("Tabs").Children;tabs.Clear();
         foreach(var g in groups){
             int i=tabs.Count;
-            string label;
-            if(!Labels.TryGetValue(g.typeLabel??"",out label))label=g.typeLabel;
-            var caption=new TextBlock{Text=label,FontSize=14,VerticalAlignment=VerticalAlignment.Center};
+            var caption=new TextBlock{Text=g.typeLabel,FontFamily=japanese,Language=japan,FontSize=14,VerticalAlignment=VerticalAlignment.Center};
             var underline=new Border{Child=caption,BorderThickness=new Thickness(0,0,0,3),Padding=new Thickness(0,3,0,0),Height=36};
             var b=ButtonFor(underline,g.typeLabel,()=>ShowTab(i));
             double spacing=groups.Count>5?4:8;
             b.Padding=new Thickness(spacing,0,spacing,0);tabs.Add(b);
         }
         ShowTab(tab<groups.Count?tab:0);
-        var n=active.Current.news;
-        banners=n.operations_resource_open==false?new List<Banner>():n.operations_banner_list.Where(b=>active.BannerImage(b)!=null).ToList();
+        banners=active.Banners(active.Current.news);
         if(active.id=="BlueArchive_JP" && banners.Count==2 &&
            banners[0].banner_img.Contains("91117f78c9f1d3e5775e") && banners[1].banner_img.Contains("4ac82d3ef5045a620dfe"))
             banners.Reverse();
@@ -298,17 +288,17 @@ namespace YostarDesktop {
         var image=Store.Image(active.BannerImage(item));
         Get<Border>("BannerFill").Background=new ImageBrush(image){Stretch=Stretch.UniformToFill};
         b.Background=new ImageBrush(image){Stretch=Stretch.Uniform};
-        b.ToolTip=Store.Web(item.jump_url)?"查看活动详情":"活动图片";
+        b.ToolTip=item.articleTitle??(Store.Web(item.jump_url)?"查看活动详情":"活动图片");
         b.Click-=OpenBanner;b.Click+=OpenBanner;
         var dots=Stack("Dots").Children;dots.Clear();
         if(banners.Count==1)return;
         for(int i=0;i<banners.Count;i++){
             int pos=i;
             var point=new Border{Background=i==page?cyan:Brushes.White,Height=5,Width=i==page?14:5,CornerRadius=new CornerRadius(3)};
-            var button=ButtonFor(point,"活动 "+(i+1),()=>ShowBanner(pos));
+            var button=ButtonFor(point,banners[i].articleTitle??"活动 "+(i+1),()=>ShowBanner(pos));
             button.Padding=new Thickness(4,7,4,7);dots.Add(button);
         }
-        if(active.Current.news.banner_loop==true&&!check){
+        if((item.articleTitle!=null || active.Current.news.banner_loop==true)&&!check){
             slide.Interval=TimeSpan.FromSeconds(Math.Max(4,Math.Min(90,active.Current.news.time_interval??7)));slide.Start();
         }
     }
@@ -441,8 +431,17 @@ namespace YostarDesktop {
             if(!Text("Version").Text.Contains(g.Inspect(g.Folder).version) ||
                (!String.IsNullOrEmpty(g.Current.updated)&&!Text("Updated").Text.Contains(g.Current.updated)))
                 throw new Exception("Incorrect settings for "+g.id);
-            for(int i=0;i<groups.Count;i++)ShowTab(i);
-            for(int i=0;i<banners.Count;i++)ShowBanner(i);
+            for(int i=0;i<groups.Count;i++){
+                ShowTab(i);
+                var button=(Button)Stack("Tabs").Children[i];
+                if(((TextBlock)((Border)button.Content).Child).Text!=groups[i].typeLabel)
+                    throw new Exception("Wrong news label: "+g.id);
+            }
+            for(int i=0;i<banners.Count;i++){
+                ShowBanner(i);
+                if(((ImageBrush)Btn("Banner").Background).Stretch!=Stretch.Uniform)
+                    throw new Exception("Distorted banner: "+g.id);
+            }
             ShowTab(0);ShowBanner(0);
             Snapshot(g.id+".png",1392,758);
             var cover=Get<Image>("Cover");
@@ -451,7 +450,7 @@ namespace YostarDesktop {
                (cover.ActualWidth!=1280 || cover.ActualHeight!=734))
                 throw new Exception("Unexpected wallpaper size: "+g.id+" "+cover.RenderSize);
             Snapshot(g.id+"-compact.png",1000,620);
-            if(Get<ScrollViewer>("TabScroll").ScrollableWidth>1)throw new Exception("Clipped tabs: "+g.id);
+            if(Get<Viewbox>("TabFit").ActualWidth<=0)throw new Exception("Clipped tabs: "+g.id);
             Btn("Settings").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             if(panel.Visibility!=Visibility.Visible)throw new Exception("Cannot open settings");
             Btn("Done").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

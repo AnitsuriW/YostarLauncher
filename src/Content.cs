@@ -83,8 +83,34 @@ namespace YostarDesktop {
         string fallback=(saved==null || String.IsNullOrEmpty(saved.local))?null:Path.Combine(Assets,saved.local);
         return Store.ImageFile(ImageUrl(b.banner_img),fallback);
     }
-    public List<Group> Groups() {
-        var n=Current.news;
+    IEnumerable<Banner> OfficialBanners(News n) {
+        return (n.operations_banner_list??new Banner[0])
+            .Where(b=>n.operations_resource_open!=false && b!=null && BannerImage(b)!=null);
+    }
+    public List<Banner> Banners(News n) {
+        var official=OfficialBanners(n).ToList();
+        if(official.Count!=0 || id!="AZUPRO_JP")return official;
+        return NewsPictures(n).Where(b=>BannerImage(b)!=null).ToList();
+    }
+    IEnumerable<Banner> NewsPictures(News n) {
+        var saved=Groups(Seed.news).SelectMany(t=>t.rows).ToList();
+        var seen=new HashSet<string>();
+        foreach(var a in Groups(n).SelectMany(t=>t.rows)) {
+            if(a==null || !Store.Web(a.link) || new Uri(a.link).Host!="azurpromilia.jp")continue;
+            var original=saved.FirstOrDefault(x=>x.link==a.link);
+            string url=a.thumbnail??(original==null?null:original.thumbnail);
+            if(!Store.Web(url) || ImageUrl(url)==null || !seen.Add(a.link))continue;
+            yield return new Banner{banner_img=url,jump_url=a.link,articleTitle=a.title??a.link};
+        }
+    }
+    public async Task<bool> CacheNewsPictures(News n) {
+        if(id!="AZUPRO_JP" || OfficialBanners(n).Any())return true;
+        var urls=NewsPictures(n).Select(b=>ImageUrl(b.banner_img)).Distinct().Take(6);
+        var results=await Task.WhenAll(urls.Select(Store.Download));
+        return results.All(ok=>ok);
+    }
+    public List<Group> Groups() {return Groups(Current.news);}
+    static List<Group> Groups(News n) {
         var groups=new List<Group>();
         if(n.news_list!=null && n.news_list.code==0 && n.news_list.data!=null)
             groups.AddRange(n.news_list.data.news??new Group[0]);
@@ -139,11 +165,11 @@ namespace YostarDesktop {
     public NewsList news_list;
     public Notice[] notice_list;
  }
- public sealed class Banner {public string banner_img,jump_url,local;}
+ public sealed class Banner {public string banner_img,jump_url,local,articleTitle;}
  public sealed class NewsList {public int? code;public GroupsData data;}
  public sealed class GroupsData {public Group[] news;}
  public sealed class Group {public string typeLabel;public Article[] rows;}
- public sealed class Article {public string title,link;public object publishTime;}
+ public sealed class Article {public string title,link,thumbnail;public object publishTime;}
  public sealed class Notice {public string notice_type;public NoticeRow[] notice_detail_list;}
  public sealed class NoticeRow {public string notice_time,jump_url,notice_title;}
 
@@ -252,6 +278,7 @@ namespace YostarDesktop {
         versionChanged();
         if(versionsOnly)return;
         if(value==null || value.status==null || !value.status.Values.Contains("ok")) {
+            await g.CacheNewsPictures(g.Current.news);
             g.Status=value!=null && value.status!=null && value.status.Values.Contains("ENOTFOUND")?
                 "域名解析失败 · 显示缓存":"暂时无法获取官方内容 · 显示缓存";
             return;
@@ -260,9 +287,10 @@ namespace YostarDesktop {
         if(value.news!=null) value.updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
         value.MergeDefaults(g.Current);
         value.status=null;
-        var urls=value.news.operations_banner_list.Select(b=>g.ImageUrl(b.banner_img))
+        var urls=(value.news.operations_banner_list??new Banner[0]).Where(b=>b!=null).Select(b=>g.ImageUrl(b.banner_img))
             .Concat(new[]{g.WallpaperUrl(value.@base)}).Where(u=>u!=null).Distinct().ToList();
         var results=await Task.WhenAll(urls.Select(Download));
+        complete &= await g.CacheNewsPictures(value.news);
         Save(g.LocalFile,value);
         g.Current=value;
         g.Status=complete && results.All(ok=>ok)?"已同步官方内容":"部分内容使用缓存";
