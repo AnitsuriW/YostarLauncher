@@ -4,6 +4,7 @@ $source = Join-Path (Split-Path $root) 'Arknights_JP_Gamelauncher'
 $runtime = Join-Path $root 'runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 & (Join-Path $PSScriptRoot 'icon.ps1')
+& (Join-Path $PSScriptRoot 'compile.ps1') -Target (Join-Path $runtime 'brand.tmp.exe')
 foreach ($item in Get-ChildItem -LiteralPath $source -File) {
     if ($item.Extension -in '.dll','.pak','.dat','.bin','.json','.txt','.html') {
         Copy-Item -LiteralPath $item.FullName -Destination $runtime -Force

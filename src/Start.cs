@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -54,6 +55,40 @@ namespace YostarDesktop {
     void Bind(string name,Action action){Btn(name).Click+=(s,e)=>action();}
     void Save(){Store.Save(Store.SettingsFile,Store.Config);}
     void Warn(string message){MessageBox.Show(window,message,"悠星启动器",MessageBoxButton.OK,MessageBoxImage.Information);}
+    readonly BitmapSource lightIcon=Store.Image(Data("mark.png"));
+    readonly BitmapSource sidebarLogo=Store.Image(Data("Yostar-logo2.png"));
+    readonly BitmapSource darkIcon;
+    static BitmapSource DarkWindowIcon(BitmapSource logo){
+        var visual=new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual,BitmapScalingMode.HighQuality);
+        // Match the visible bounds of mark.png on its 256 px canvas.
+        using(var dc=visual.RenderOpen())dc.DrawImage(logo,new Rect(21,20,218,218));
+        var icon=new RenderTargetBitmap(256,256,96,96,PixelFormats.Pbgra32);
+        icon.Render(visual);
+        icon.Freeze();
+        return icon;
+    }
+    static bool DarkSystem(){
+        try{
+            using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")){
+                if(key==null)return false;
+                object mode=key.GetValue("SystemUsesLightTheme")??key.GetValue("AppsUseLightTheme");
+                return Object.Equals(mode,0);
+            }
+        }catch(System.Security.SecurityException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+        catch(IOException){return false;}
+    }
+    void ApplyIcon(bool dark){
+        var icon=dark?darkIcon:lightIcon;
+        if(window.Icon!=icon)window.Icon=icon;
+    }
+    IntPtr ThemeChanged(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled){
+        const int WM_SETTINGCHANGE=0x001A,WM_THEMECHANGED=0x031A;
+        if(message==WM_SETTINGCHANGE||message==WM_THEMECHANGED)
+            window.Dispatcher.InvokeAsync(()=>ApplyIcon(DarkSystem()));
+        return IntPtr.Zero;
+    }
     public Desktop(bool testing) {
         check=testing;
         Directory.CreateDirectory(Path.Combine(Store.Profile,"images"));
@@ -66,8 +101,14 @@ namespace YostarDesktop {
         Artwork.RoundCorners(Get<Grid>("Scene"),22);
         window.Width=Math.Min(window.Width,SystemParameters.WorkArea.Width);
         window.Height=Math.Min(window.Height,SystemParameters.WorkArea.Height);
-        window.Icon=Store.Image(Data("mark.png"));
-        Get<Border>("Emblem").Background=new ImageBrush(Store.Image(Data("yostar-icon-write.jpg")));
+        darkIcon=DarkWindowIcon(sidebarLogo);
+        ApplyIcon(DarkSystem());
+        window.SourceInitialized+=(s,e)=>{
+            var source=HwndSource.FromHwnd(new WindowInteropHelper(window).Handle);
+            source.AddHook(ThemeChanged);
+            window.Closed+=(sender,args)=>source.RemoveHook(ThemeChanged);
+        };
+        Get<Border>("Emblem").Background=new ImageBrush(sidebarLogo){Stretch=Stretch.Uniform};
         Get<Image>("Wordmark").Source=Store.Image(Data("yostar-sdk.png"));
         Artwork.RoundCorners(Get<Grid>("Stage"),18);
         Artwork.RoundCorners(Get<Grid>("NewsCard"),15);
@@ -109,7 +150,7 @@ namespace YostarDesktop {
         minimize.Click+=(s,e)=>{Store.Config.minimize=minimize.IsChecked==true;Save();};
         slide.Tick+=(s,e)=>{if(!Get<Grid>("BannerBox").IsMouseOver)ShowBanner(page+1);};
         running.Interval=TimeSpan.FromSeconds(6);running.Tick+=(s,e)=>PlayState();
-        window.Activated+=(s,e)=>{if(active!=null)PlayState();};
+        window.Activated+=(s,e)=>{ApplyIcon(DarkSystem());if(active!=null)PlayState();};
         window.Closing+=(s,e)=>{
             var jobs=games.Where(g=>g.Installing).ToArray();
             if(jobs.Length==0)return;
@@ -428,6 +469,15 @@ namespace YostarDesktop {
         using(var stream=File.Create(Path.Combine(Store.Profile,file)))enc.Save(stream);
     }
     void Check(){
+        foreach(bool dark in new[]{false,true,false}){
+            ApplyIcon(dark);
+            if(window.Icon!=(dark?darkIcon:lightIcon) || ((ImageBrush)Get<Border>("Emblem").Background).ImageSource!=sidebarLogo)
+                throw new Exception("Incorrect launcher icon");
+        }
+        var enc=new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(darkIcon));
+        using(var stream=File.Create(Path.Combine(Store.Profile,"dark-icon.png")))enc.Save(stream);
+        ApplyIcon(DarkSystem());
         var panel=Get<Grid>("Panel");
         foreach(string name in new[]{"Status","Updated","Version","Refresh"})
             if(!panel.IsAncestorOf(Get<FrameworkElement>(name)))throw new Exception("Expected in settings: "+name);

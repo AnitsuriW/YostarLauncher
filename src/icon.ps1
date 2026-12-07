@@ -1,8 +1,9 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore,WindowsBase
 $assets = Join-Path (Split-Path $PSScriptRoot) 'assets'
-$avatar = Join-Path $assets 'yostar-icon-write.jpg'
+$avatar = Join-Path $assets 'yostar-logo-write.png'
 $visual = [Windows.Media.DrawingVisual]::new()
+[Windows.Media.RenderOptions]::SetBitmapScalingMode($visual,[Windows.Media.BitmapScalingMode]::HighQuality)
 $draw = $visual.RenderOpen()
 $draw.DrawImage([Windows.Media.Imaging.BitmapImage]::new([Uri]$avatar),[Windows.Rect]::new(0,0,256,256))
 $draw.Close()
