@@ -77,7 +77,7 @@
   <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
   <Border Name="Rail" Margin="12,12,8,12" CornerRadius="17" Background="#F51B202A" BorderBrush="#30FFFFFF" BorderThickness="1" Effect="{StaticResource Lift}">
    <Grid>
-    <Border Name="Emblem" Width="48" Height="48" CornerRadius="13" VerticalAlignment="Top" Margin="0,21,0,0"
+    <Border Name="Emblem" Width="38" Height="38" VerticalAlignment="Top" Margin="0,26,0,0"
      RenderOptions.BitmapScalingMode="HighQuality" ToolTip="悠星启动器 · 个人版"/>
     <StackPanel Name="Games" VerticalAlignment="Center"/>
     <Button Name="Options" Style="{StaticResource Tool}" VerticalAlignment="Bottom" Margin="0,0,0,20" ToolTip="游戏管理和显示选项" AutomationProperties.Name="游戏管理">
