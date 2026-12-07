@@ -7,7 +7,7 @@ import struct
 root = Path(__file__).resolve().parents[1]
 target = root/'runtime/Desktop.exe'
 source = root/'runtime/source.tmp'
-brand = root/'悠星启动器.exe'
+brand = root/'runtime/brand.tmp.exe'
 kernel = c.WinDLL('kernel32',use_last_error=True)
 def api(name, result, *args):
     fn = getattr(kernel,name)
@@ -76,4 +76,5 @@ except Exception:
 if not end(update,False): raise c.WinError(c.get_last_error())
 temp.replace(target)
 source.unlink()
+brand.unlink()
 
