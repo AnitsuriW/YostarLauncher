@@ -1,5 +1,7 @@
+param([switch]$UseBundledLauncher)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+if ($UseBundledLauncher -and !(Test-Path -LiteralPath (Join-Path $root '悠星启动器.exe') -PathType Leaf)) { throw 'Missing bundled launcher. Extract the release ZIP first.' }
 $source = Join-Path (Split-Path $root) 'Arknights_JP_Gamelauncher'
 $runtime = Join-Path $root 'runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
@@ -16,4 +18,4 @@ Copy-Item -LiteralPath (Join-Path $source 'Arknights_JP_Gamelauncher.exe') -Dest
 if ($LASTEXITCODE -ne 0) { throw 'Runtime packaging failed' }
 & python -X utf8 (Join-Path $PSScriptRoot 'prepare.py')
 if ($LASTEXITCODE -ne 0) { throw 'Content client preparation failed' }
-& (Join-Path $PSScriptRoot 'font-preview/build.ps1')
+if (!$UseBundledLauncher) { & (Join-Path $PSScriptRoot 'font-preview/build.ps1') }

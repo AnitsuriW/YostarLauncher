@@ -12,5 +12,5 @@ foreach ($dll in 'PresentationCore','PresentationFramework','WindowsBase','UIAut
     $refs += Join-Path $framework ('WPF\' + $dll + '.dll')
 }
 $refArgs = $refs | ForEach-Object { '/reference:' + $_ }
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /nowarn:0649 "/out:$target" "/win32icon:$root\assets\app.ico" $refArgs $Resources (Join-Path $PSScriptRoot 'Fonts.cs') (Join-Path $PSScriptRoot 'Start.cs') (Join-Path $PSScriptRoot 'Content.cs') (Join-Path $PSScriptRoot 'Artwork.cs') (Join-Path $PSScriptRoot 'Updates.cs')
+& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /nowarn:0649 "/out:$target" "/win32icon:$root\assets\app.ico" $refArgs $Resources (Join-Path $PSScriptRoot 'Fonts.cs') (Join-Path $PSScriptRoot 'Start.cs') (Join-Path $PSScriptRoot 'Content.cs') (Join-Path $PSScriptRoot 'Artwork.cs') (Join-Path $PSScriptRoot 'Logos.cs') (Join-Path $PSScriptRoot 'Updates.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }

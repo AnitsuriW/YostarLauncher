@@ -138,6 +138,7 @@ namespace YostarDesktop {
  }
  public sealed class Install { public string tag,name,version; public string[] @params; }
  public sealed class Settings {
+    public Dictionary<string,string> logoModes=new Dictionary<string,string>();
     public string selected="Arknights_JP";
     public bool online=true,minimize=true;
     public Dictionary<string,string> folders=new Dictionary<string,string>();
