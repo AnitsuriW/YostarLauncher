@@ -1,0 +1,9 @@
+{
+  "source": "AZUPRO_JP_Gamelauncher/resources/app.asar",
+  "entry": "out/renderer/assets/bg-5ee58334.png",
+  "background_sha256": "5ee58334dc10beb28b0c1d1b3a121e59d75de3fe9ed9f1245d476d6e70057f73",
+  "method": "Blue and white title isolated from the original launcher background",
+  "width": 330,
+  "height": 97,
+  "sha256": "fa02e3bbb4cef284f14c6ac0d3a22de24ce4affda5f9651946f1a3f3fa72a206"
+}

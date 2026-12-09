@@ -59,8 +59,8 @@
    </Setter>
   </Style>
   <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-   <Setter Property="Foreground" Value="#104662"/><Setter Property="Background" Value="#DDEFF8"/>
-   <Setter Property="Padding" Value="14,8"/>
+   <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#454547"/>
+   <Setter Property="Padding" Value="10,5"/>
   </Style>
  </Window.Resources>
  <Grid Name="Scene">
@@ -172,51 +172,216 @@
    </Grid>
   </Grid>
   </Grid>
-  <Grid Name="Panel" Background="#AC061020" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
-   <Border Width="470" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="18" Padding="27,22,27,24" Background="#F7FAFC" TextElement.Foreground="#162637">
-    <StackPanel>
-     <DockPanel>
-      <Button DockPanel.Dock="Right" Name="Done" Style="{StaticResource Tool}" Foreground="#263647" Content="&#xE8BB;" ToolTip="关闭设置" AutomationProperties.Name="关闭设置"/>
-      <TextBlock FontSize="21" FontWeight="Bold" VerticalAlignment="Center">启动器设置</TextBlock>
-     </DockPanel>
-     <Border Background="#EAF1F7" CornerRadius="12" Padding="17,15" Margin="0,16,0,12">
-      <StackPanel>
-       <DockPanel>
-        <TextBlock Name="Version" DockPanel.Dock="Right" VerticalAlignment="Center" Foreground="#365369"/>
-        <TextBlock Name="FolderLabel" FontSize="17" FontWeight="Bold"/>
-       </DockPanel>
-       <DockPanel Margin="0,17,0,0">
-        <Button DockPanel.Dock="Right" Name="Refresh" Style="{StaticResource Action}" Content="检查更新" ToolTip="F5"/>
-        <StackPanel>
-         <TextBlock Name="Status"/>
-         <TextBlock Name="Updated" Margin="0,4,0,0" FontSize="12" Foreground="#465F71"/>
-        </StackPanel>
-       </DockPanel>
-       <Border Height="1" Background="#CFDCE6" Margin="0,15"/>
-       <DockPanel MinHeight="36">
-        <Button DockPanel.Dock="Right" Name="UpdateGame" Style="{StaticResource Action}" Visibility="Collapsed"/>
-        <TextBlock DockPanel.Dock="Left" Width="88" Text="游戏" VerticalAlignment="Center"/>
-        <TextBlock Name="GameUpdateState" VerticalAlignment="Center" Foreground="#365369"/>
-       </DockPanel>
-       <DockPanel MinHeight="36" Margin="0,4,0,0">
-        <Button DockPanel.Dock="Right" Name="UpdateLauncher" Style="{StaticResource Action}" Content="打开原版更新" Visibility="Collapsed"/>
-        <TextBlock DockPanel.Dock="Left" Width="88" Text="官方启动器" VerticalAlignment="Center"/>
-        <TextBlock Name="LauncherVersion" VerticalAlignment="Center" Foreground="#365369"/>
-       </DockPanel>
-       <Border Height="1" Background="#CFDCE6" Margin="0,15"/>
-       <DockPanel>
-        <Button DockPanel.Dock="Right" Name="Locate" Style="{StaticResource Action}" Content="选择目录"/>
-        <TextBlock Name="DirectoryLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,9,0" Foreground="#425665"/>
-       </DockPanel>
+  <Grid Name="Panel" Background="#62000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+   <Border Name="SettingsCard" Width="770" Height="432" HorizontalAlignment="Center" VerticalAlignment="Center"
+           Background="#171719" CornerRadius="16" BorderThickness="1" BorderBrush="#39393C">
+    <Grid TextElement.FontSize="13" TextElement.Foreground="#D5D5D7">
+     <Grid.Resources>
+      <Style x:Key="Navigation" TargetType="RadioButton">
+       <Setter Property="Cursor" Value="Hand"/>
+       <Setter Property="Foreground" Value="#909094"/>
+       <Setter Property="FontSize" Value="14"/>
+       <Setter Property="Template">
+        <Setter.Value>
+         <ControlTemplate TargetType="RadioButton">
+          <Border Name="Row" Background="Transparent" Height="40" CornerRadius="8" Padding="16,0">
+           <ContentPresenter VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#2D2D30"/></Trigger>
+           <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="Row" Property="Background" Value="#454547"/>
+            <Setter Property="Foreground" Value="White"/>
+           </Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </Setter.Value>
+       </Setter>
+      </Style>
+      <Style TargetType="GroupBox">
+       <Setter Property="Margin" Value="0,0,0,13"/>
+       <Setter Property="Foreground" Value="#D5D5D7"/>
+       <Setter Property="Template">
+        <Setter.Value>
+         <ControlTemplate TargetType="GroupBox">
+          <Border CornerRadius="8" Background="#242426">
+           <DockPanel>
+            <Border DockPanel.Dock="Top" Height="51" BorderThickness="0,0,0,0.67" BorderBrush="#3C3C3F" Padding="16,0">
+             <ContentPresenter ContentSource="Header" VerticalAlignment="Center" TextElement.FontSize="14" TextElement.Foreground="White"/>
+            </Border>
+            <ContentPresenter Margin="16,17,16,16"/>
+           </DockPanel>
+          </Border>
+         </ControlTemplate>
+        </Setter.Value>
+       </Setter>
+      </Style>
+      <Style x:Key="Hint" TargetType="TextBlock">
+       <Setter Property="Foreground" Value="#A1A1A6"/>
+       <Setter Property="FontSize" Value="11"/>
+       <Setter Property="TextWrapping" Value="Wrap"/>
+       <Setter Property="Margin" Value="24,7,0,0"/>
+      </Style>
+      <Style TargetType="CheckBox">
+       <Setter Property="Cursor" Value="Hand"/>
+       <Setter Property="Foreground" Value="#D5D5D7"/>
+       <Setter Property="HorizontalAlignment" Value="Left"/>
+       <Setter Property="Template">
+        <Setter.Value>
+         <ControlTemplate TargetType="CheckBox">
+          <StackPanel Orientation="Horizontal" Background="Transparent">
+           <Border Name="Box" Width="16" Height="16" Background="#59595C" CornerRadius="4">
+            <Path Name="Tick" Visibility="Hidden" Data="M3,8 L7,11.5 L13,4.5" Stroke="#202022" StrokeThickness="2" StrokeLineJoin="Round"/>
+           </Border>
+           <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsChecked" Value="True">
+            <Setter TargetName="Box" Property="Background" Value="#E4E4E6"/>
+            <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+           </Trigger>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".8"/></Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </Setter.Value>
+       </Setter>
+      </Style>
+      <Style x:Key="Choice" TargetType="ListBoxItem">
+       <Setter Property="Cursor" Value="Hand"/>
+       <Setter Property="Foreground" Value="#C4C4C8"/>
+       <Setter Property="Template">
+        <Setter.Value>
+         <ControlTemplate TargetType="ListBoxItem">
+          <StackPanel Orientation="Horizontal" Background="Transparent" Height="29">
+           <Border Name="Ring" Width="16" Height="16" CornerRadius="8" BorderThickness="1" BorderBrush="#838387">
+            <Ellipse Name="Dot" Width="8" Height="8" Fill="White" Visibility="Hidden"/>
+           </Border>
+           <ContentPresenter Margin="7,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+          <ControlTemplate.Triggers>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="White"/></Trigger>
+           <Trigger Property="IsSelected" Value="True">
+            <Setter TargetName="Dot" Property="Visibility" Value="Visible"/>
+            <Setter TargetName="Ring" Property="BorderBrush" Value="White"/>
+            <Setter Property="Foreground" Value="White"/>
+           </Trigger>
+          </ControlTemplate.Triggers>
+         </ControlTemplate>
+        </Setter.Value>
+       </Setter>
+      </Style>
+      <Style x:Key="PageButton" TargetType="RepeatButton">
+       <Setter Property="Focusable" Value="False"/>
+       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+      </Style>
+      <Style TargetType="ScrollBar">
+       <Setter Property="Width" Value="20"/>
+       <Setter Property="Template">
+        <Setter.Value>
+         <ControlTemplate TargetType="ScrollBar">
+          <Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+           <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource PageButton}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+           <Track.Thumb>
+            <Thumb MinHeight="21">
+             <Thumb.Template>
+              <ControlTemplate TargetType="Thumb">
+               <Border Background="Transparent"><Border Name="Grip" Width="4" CornerRadius="2" Background="#525256"/></Border>
+               <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#87878B"/></Trigger>
+               </ControlTemplate.Triggers>
+              </ControlTemplate>
+             </Thumb.Template>
+            </Thumb>
+           </Track.Thumb>
+           <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource PageButton}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+          </Track>
+         </ControlTemplate>
+        </Setter.Value>
+       </Setter>
+      </Style>
+     </Grid.Resources>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="185"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Border BorderBrush="#363639" BorderThickness="0,0,0.67,0">
+      <StackPanel Margin="11,0,8,0">
+       <StackPanel Orientation="Horizontal" Height="45" Margin="6,0,0,0" TextElement.Foreground="White">
+        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center" Text="&#xE713;"/>
+        <TextBlock FontSize="16" Margin="9,0,0,0" VerticalAlignment="Center" Text="设置"/>
+       </StackPanel>
+       <RadioButton Name="GeneralTab" Style="{StaticResource Navigation}" Content="启动器设置" IsChecked="True"/>
+       <RadioButton Name="AboutTab" Style="{StaticResource Navigation}" Content="关于" Margin="0,4,0,0"/>
       </StackPanel>
      </Border>
-     <CheckBox Name="Online" Content="联网同步与检查更新" Margin="2,9" FontSize="14"/>
-     <CheckBox Name="Minimize" Content="游戏启动后最小化" Margin="2,9" FontSize="14"/>
-     <DockPanel Margin="0,19,0,0">
-      <Image Name="Wordmark" DockPanel.Dock="Left" Width="92" Height="28" Stretch="Uniform"/>
-      <TextBlock Foreground="#526375" FontSize="12" VerticalAlignment="Center" HorizontalAlignment="Right">悠星启动器 1.2.3</TextBlock>
-     </DockPanel>
-    </StackPanel>
+     <Grid Name="SettingsDrag" Grid.ColumnSpan="2" Height="39" VerticalAlignment="Top" Background="Transparent"/>
+     <Button Grid.Column="1" Name="Done" Style="{StaticResource Tool}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,8,0" Width="28" Height="28" ToolTip="关闭设置 (Esc)" AutomationProperties.Name="关闭设置">
+      <Path Stroke="White" StrokeThickness="2" Data="M0,0 L3.5,3.5 M8,8 L11.5,11.5 M0,11.5 L3.5,8 M8,3.5 L11.5,0" HorizontalAlignment="Center"/>
+     </Button>
+     <ScrollViewer Grid.Column="1" Name="SettingsScroll" Margin="15,40,0,15" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible">
+      <StackPanel Name="GeneralPage">
+       <GroupBox Header="启动设置">
+        <StackPanel>
+         <CheckBox Name="Minimize" Content="游戏启动后最小化"/>
+         <TextBlock Style="{StaticResource Hint}" Text="启动游戏后，自动最小化启动器窗口"/>
+        </StackPanel>
+       </GroupBox>
+       <GroupBox Header="更新设置">
+        <StackPanel>
+         <CheckBox Name="Online" Content="联网同步与检查更新"/>
+         <TextBlock Style="{StaticResource Hint}" Text="自动同步官方公告和活动图片，检查游戏及官方启动器版本"/>
+        </StackPanel>
+       </GroupBox>
+       <GroupBox Header="游戏 Logo">
+        <StackPanel>
+
+         <ListBox Margin="0,-3,0,0" Name="LogoMode" AutomationProperties.Name="游戏 Logo" ItemContainerStyle="{StaticResource Choice}" Background="Transparent" BorderThickness="0" Padding="0" Focusable="False" ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.Template><ControlTemplate TargetType="ListBox"><ItemsPresenter/></ControlTemplate></ListBox.Template>
+          <ListBoxItem>自动识别</ListBoxItem>
+          <ListBoxItem>始终显示 Logo</ListBoxItem>
+          <ListBoxItem>仅使用官方背景</ListBoxItem>
+         </ListBox>
+         <TextBlock Style="{StaticResource Hint}" Text="{Binding ElementName=FolderLabel, Path=Text, StringFormat='仅对《{0}》生效'}"/>
+        </StackPanel>
+       </GroupBox>
+       <GroupBox Header="游戏管理" Margin="0">
+        <StackPanel>
+         <DockPanel>
+          <Button DockPanel.Dock="Right" Name="Refresh" Style="{StaticResource Action}" Content="检查更新" ToolTip="F5"/>
+          <StackPanel>
+           <TextBlock Name="FolderLabel" Foreground="White"/>
+           <TextBlock Name="Version" Style="{StaticResource Hint}" Margin="0,3,0,0"/>
+          </StackPanel>
+         </DockPanel>
+         <TextBlock Name="Status" TextWrapping="Wrap" Margin="0,13,0,0"/>
+         <TextBlock Name="Updated" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+         <Border Height="1" Background="#3C3C3F" Margin="0,13,0,7"/>
+         <DockPanel MinHeight="35">
+          <Button DockPanel.Dock="Right" Name="UpdateGame" Style="{StaticResource Action}" Visibility="Collapsed"/>
+          <TextBlock Width="93" VerticalAlignment="Center" Text="游戏更新"/>
+          <TextBlock Name="GameUpdateState" VerticalAlignment="Center" TextWrapping="Wrap"/>
+         </DockPanel>
+         <DockPanel MinHeight="35">
+          <Button DockPanel.Dock="Right" Name="UpdateLauncher" Style="{StaticResource Action}" Content="打开原版更新" Visibility="Collapsed"/>
+          <TextBlock Width="93" VerticalAlignment="Center" Text="官方启动器"/>
+          <TextBlock Name="LauncherVersion" VerticalAlignment="Center" TextWrapping="Wrap"/>
+         </DockPanel>
+         <DockPanel MinHeight="35">
+          <Button DockPanel.Dock="Right" Name="Locate" Style="{StaticResource Action}" Content="选择目录"/>
+          <TextBlock Width="93" VerticalAlignment="Center" Text="游戏目录"/>
+          <TextBlock Name="DirectoryLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+         </DockPanel>
+        </StackPanel>
+       </GroupBox>
+      </StackPanel>
+     </ScrollViewer>
+     <GroupBox Grid.Column="1" Name="AboutPage" Header="关于" Margin="15,40,20,0" VerticalAlignment="Top" Visibility="Collapsed">
+      <StackPanel Orientation="Horizontal">
+       <Image Name="Wordmark" Width="49" Height="49" Stretch="Uniform"/>
+       <StackPanel Margin="15,0,0,0" VerticalAlignment="Center">
+        <TextBlock Text="悠星启动器" FontSize="15" Foreground="White"/>
+        <TextBlock Name="AppVersion" Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+       </StackPanel>
+      </StackPanel>
+     </GroupBox>
+    </Grid>
    </Border>
   </Grid>
  </Grid>

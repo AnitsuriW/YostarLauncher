@@ -19,7 +19,7 @@ using DrawingPath=System.Windows.Shapes.Path;
 
 [assembly:AssemblyTitle("悠星启动器")]
 [assembly:AssemblyProduct("悠星启动器 · 个人版")]
-[assembly:AssemblyVersion("1.2.3.0")]
+[assembly:AssemblyVersion("1.2.5.0")]
 
 namespace YostarDesktop {
  internal sealed partial class Desktop {
@@ -109,7 +109,8 @@ namespace YostarDesktop {
             window.Closed+=(sender,args)=>source.RemoveHook(ThemeChanged);
         };
         Get<Border>("Emblem").Background=new ImageBrush(sidebarLogo){Stretch=Stretch.Uniform};
-        Get<Image>("Wordmark").Source=Store.Image(Data("yostar-sdk.png"));
+        Get<Image>("Wordmark").Source=sidebarLogo;
+        Text("AppVersion").Text="个人版   "+Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
         Artwork.RoundCorners(Get<Grid>("Stage"),18);
         Artwork.RoundCorners(Get<Grid>("NewsCard"),15);
         Artwork.RoundCorners(Get<Grid>("SocialBox"),16);
@@ -137,9 +138,21 @@ namespace YostarDesktop {
         Btn("Play").MouseLeave+=(s,e)=>Get<Image>("PlayArt").Source=startArt;
         Bind("Settings",()=>SettingsOpen(true));
         Bind("Done",()=>SettingsOpen(false));
+        Get<RadioButton>("GeneralTab").Checked+=(s,e)=>SettingsPage(false);
+        Get<RadioButton>("AboutTab").Checked+=(s,e)=>SettingsPage(true);
         Bind("Locate",Locate);
         Bind("Options",Options);
-        Get<Grid>("DragZone").MouseLeftButtonDown+=(s,e)=>{if(e.ClickCount==2)Maximize();else window.DragMove();};
+        foreach(var zone in new[]{"DragZone","SettingsDrag"})
+            Get<Grid>(zone).MouseLeftButtonDown+=(s,e)=>{if(e.ClickCount==2)Maximize();else window.DragMove();};
+        if(Store.Config.logoModes==null)Store.Config.logoModes=new Dictionary<string,string>();
+        var selector=Get<ListBox>("LogoMode");
+        selector.SelectionChanged+=(s,e)=>{
+            int index=selector.SelectedIndex;
+            if(active==null || index<0 || index==Logos.Mode(active))return;
+            Store.Config.logoModes[active.id]=new[]{"auto","always","original"}[index];
+            if(!check)Save();
+            ApplyLogo();
+        };
         var online=Get<CheckBox>("Online");
         var minimize=Get<CheckBox>("Minimize");
         online.IsChecked=Store.Config.online;minimize.IsChecked=Store.Config.minimize;
@@ -160,7 +173,8 @@ namespace YostarDesktop {
         };
         window.PreviewKeyDown+=(s,e)=>{
             if(Get<Grid>("Panel").Visibility==Visibility.Visible){
-                if(e.Key==Key.Escape)SettingsOpen(false);
+                if(e.Key==Key.Escape){SettingsOpen(false);e.Handled=true;}
+                else if(e.Key==Key.F5 && Btn("Refresh").IsEnabled){Refresh(active);e.Handled=true;}
                 return;
             }
             if(e.Key==Key.Escape&&immersive)ToggleImmersive();
@@ -173,10 +187,22 @@ namespace YostarDesktop {
         Select(games.FirstOrDefault(g=>g.id==Store.Config.selected)??games[0]);
         if(!check)window.Dispatcher.InvokeAsync(()=>CheckOthers(active));
     }
+    void ApplyLogo(){
+        Logos.Apply(active,active.Cover(),Get<Border>("GameLogo"),Get<ListBox>("LogoMode"));
+    }
+    void SettingsPage(bool about){
+        Show("SettingsScroll",!about);
+        Show("AboutPage",about);
+    }
     void SettingsOpen(bool open){
+        if(open){
+            Get<RadioButton>("GeneralTab").IsChecked=true;
+            Get<ScrollViewer>("SettingsScroll").ScrollToTop();
+        }
         Show("Panel",open);
-        Get<Grid>("Stage").IsEnabled=!open;
-        Get<Border>("Rail").IsEnabled=!open;
+        var layout=Get<Grid>("Layout");
+        layout.IsEnabled=!open;
+        layout.Effect=open?(System.Windows.Media.Effects.Effect)window.FindResource("Frost"):null;
         Btn(open?"Done":"Settings").Focus();
     }
     void Maximize(){window.WindowState=window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;}
@@ -208,7 +234,8 @@ namespace YostarDesktop {
         Btn("Locate").IsEnabled=!active.Installing;
         Text("Status").Text=!Store.Config.online?"离线模式 · 本地缓存":active.Busy?"正在刷新官方内容…":active.Status;
         Text("Updated").Text=String.IsNullOrEmpty(active.Current.updated)?"暂无公告同步记录":"公告同步于 "+active.Current.updated;
-        Text("LauncherVersion").Text=Store.Config.online?active.LauncherStatus:"离线";
+        Text("LauncherVersion").Text=!Store.Config.online?"离线":
+            String.IsNullOrWhiteSpace(active.LauncherStatus)?"待检查":active.LauncherStatus;
         Show("UpdateLauncher",Store.Config.online && active.LauncherLatest!=null);
         Btn("UpdateLauncher").IsEnabled=!active.Installing&&!active.Busy;
     }
@@ -244,11 +271,15 @@ namespace YostarDesktop {
         if(image==null || scene.ActualWidth<=horizontal || scene.ActualHeight<=vertical)return;
         double scale=Math.Min(1,Math.Min((scene.ActualWidth-horizontal)/image.PixelWidth,
                                         (scene.ActualHeight-vertical)/image.PixelHeight));
+        Get<Border>("GameLogo").LayoutTransform=new ScaleTransform(scale,scale);
+        Get<Border>("GameLogo").Margin=new Thickness(32*scale,30*scale,0,0);
         layout.Width=horizontal+image.PixelWidth*scale;
         layout.Height=vertical+image.PixelHeight*scale;
     }
     void Paint() {
-        Artwork.Wallpaper(active,Get<Image>("Cover"),Get<Border>("GameLogo"));
+        Get<Image>("Cover").Source=Store.Image(active.Cover());
+        Get<ListBox>("LogoMode").SelectedIndex=Logos.Mode(active);
+        ApplyLogo();
         FitWallpaper();
         Text("FolderLabel").Text=active.name;
         Text("DirectoryLabel").Text=active.Folder;
@@ -468,7 +499,22 @@ namespace YostarDesktop {
         var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(image));
         using(var stream=File.Create(Path.Combine(Store.Profile,file)))enc.Save(stream);
     }
+    void WaitForLogo(){
+        var selector=Get<ListBox>("LogoMode");
+        if(selector.SelectedIndex!=0)return;
+        var frame=new DispatcherFrame();
+        var elapsed=Stopwatch.StartNew();
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(20)};
+        timer.Tick+=(s,e)=>{
+            if(selector.ToolTip!=null || elapsed.Elapsed.TotalSeconds>30)frame.Continue=false;
+        };
+        timer.Start();
+        try{Dispatcher.PushFrame(frame);}finally{timer.Stop();}
+        if(selector.ToolTip==null)throw new TimeoutException("Logo detection timed out: "+active.id);
+    }
     void Check(){
+        // Exercise the initial request made before the dispatcher loop starts.
+        WaitForLogo();
         foreach(bool dark in new[]{false,true,false}){
             ApplyIcon(dark);
             if(window.Icon!=(dark?darkIcon:lightIcon) || ((ImageBrush)Get<Border>("Emblem").Background).ImageSource!=sidebarLogo)
@@ -479,10 +525,27 @@ namespace YostarDesktop {
         using(var stream=File.Create(Path.Combine(Store.Profile,"dark-icon.png")))enc.Save(stream);
         ApplyIcon(DarkSystem());
         var panel=Get<Grid>("Panel");
+        SettingsOpen(true);
+        Snapshot("settings.png",1392,758);
+        SettingsOpen(false);
         foreach(string name in new[]{"Status","Updated","Version","Refresh"})
             if(!panel.IsAncestorOf(Get<FrameworkElement>(name)))throw new Exception("Expected in settings: "+name);
         foreach(var g in games){
             Select(g);
+            WaitForLogo();
+            var selector=Get<ListBox>("LogoMode");
+            var overlay=Get<Border>("GameLogo");
+            if(selector.SelectedIndex!=Logos.Mode(g))throw new Exception("Incorrect logo mode");
+            var original=selector.SelectedIndex;
+            var automatic=overlay.Visibility;
+            selector.SelectedIndex=1;
+            if(overlay.Visibility!=Visibility.Visible || overlay.Background==null)throw new Exception("Missing overlay: "+g.id);
+            selector.SelectedIndex=2;
+            if(overlay.Visibility!=Visibility.Collapsed)throw new Exception("Overlay not hidden: "+g.id);
+            selector.SelectedIndex=original;
+            WaitForLogo();
+            if(overlay.Visibility!=automatic || (original==0 && Convert.ToString(selector.ToolTip).Contains("不可用")))
+                throw new Exception("Logo detection failed: "+g.id);
             if(faces!=null)VerifyFonts(g);
             var entry=g.StartInfo();
             if(!File.Exists(entry.FileName)||groups.Count<1||g.Links().Count<3)throw new Exception("Missing game data: "+g.id);
@@ -525,8 +588,34 @@ namespace YostarDesktop {
             Console.WriteLine(g.id+" "+groups.Count+" tabs, "+banners.Count+" banners, "+g.Links().Count+" links");
         }
         Select(games[0]);
+        WaitForLogo();
         ToggleImmersive();ToggleImmersive();
-        SettingsOpen(true);Snapshot("settings.png",1392,758);
+        SettingsOpen(true);
+        var scroll=Get<ScrollViewer>("SettingsScroll");
+        var card=Get<Border>("SettingsCard");
+        var size=card.RenderSize;
+        Snapshot("settings-compact.png",1000,620);
+        if(card.RenderSize!=size || size.Width>=1000 || size.Height>=620)
+            throw new Exception("Settings dialog must stay compact when resizing");
+        scroll.ScrollToBottom();
+        Snapshot("settings-game.png",1000,620);
+        if(scroll.VerticalOffset<=0)throw new Exception("Settings did not scroll");
+        Get<RadioButton>("AboutTab").IsChecked=true;
+        Snapshot("settings-about.png",1154,645);
+        if(scroll.Visibility!=Visibility.Collapsed || Get<GroupBox>("AboutPage").Visibility!=Visibility.Visible)
+            throw new Exception("Cannot switch settings page");
+        SettingsOpen(false);SettingsOpen(true);
+        Snapshot("settings-reference.png",1154,645);
+        var preview=new RenderTargetBitmap(1155,648,144,144,PixelFormats.Pbgra32);
+        var drawing=new DrawingVisual();
+        using(var dc=drawing.RenderOpen())
+            dc.DrawRectangle(new VisualBrush(card),null,new Rect(size));
+        preview.Render(drawing);
+        var png=new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(preview));
+        using(var file=File.Create(Path.Combine(Store.Profile,"settings-150.png")))png.Save(file);
+        if(scroll.Visibility!=Visibility.Visible || scroll.VerticalOffset!=0)
+            throw new Exception("Cannot return to launcher settings");
         window.Close();
     }
     [STAThread]

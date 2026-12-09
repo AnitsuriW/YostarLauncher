@@ -1,4 +1,4 @@
-﻿悠星启动器 · Windows 个人版 1.2.3
+﻿悠星启动器 · Windows 个人版 1.2.5
 
 本机已配置好时，双击 YostarLauncher 文件夹里的「悠星启动器.exe」即可。
 左侧切换游戏，右上角进入充值中心。F5 刷新官方内容，F11 切换沉浸模式，Ctrl + 1 至 5 切换游戏。
@@ -6,11 +6,19 @@
 右上角依次为充值、设置、最小化和关闭。设置中可查看当前游戏版本、同步状态和公告同步时间，也可点击「检查更新」或切换离线模式。
 双击顶部空白处可最大化或还原。公告默认使用各游戏的专属字体，按 F8 可临时切换回统一字体。
 
-从备份恢复
+游戏 Logo
+
+设置中的「游戏 Logo」按游戏单独保存。自动识别会在左上角缺少标志时补充透明 Logo。也可选择「始终显示 Logo」或「仅使用官方背景」。
+自动识别使用本机 Python 和 OpenCV，结果按背景内容缓存。识别不可用时保留原图。五款游戏均内置透明 Logo。蓝色星原使用原版日服启动器默认背景中的蓝白标题，其他四款使用官网素材。启动器不会额外联网获取 Logo。
+
+发布包与源码安装
 
 将 YostarLauncher 文件夹解压到五个日服游戏目录的同级目录，例如 D:\YostarGames。
 保留五个原版 *_JP_Gamelauncher 目录。联网组件依赖其中的本地程序包。
-首次构建需要 Windows 的 Noto Sans JP、Yu Gothic 和 Python 依赖，先运行 python -m pip install fonttools brotli。
+发布包已含主程序和字体。首次使用或移动目录后，在 YostarLauncher 目录用 PowerShell 7 运行 .\src\setup.ps1 -UseBundledLauncher（需要 Python 3），完成后即可打开主程序。自动识别 Logo 可选安装 python -m pip install opencv-python-headless。
+
+以下步骤仅供从源码构建。
+首次构建需要 Windows 的 Noto Sans JP、Yu Gothic 和 Python 依赖，先运行 python -m pip install fonttools brotli opencv-python-headless。
 在 YostarLauncher 目录用 PowerShell 7 执行 .\src\setup.ps1，使用已安装的 Python 3 和 Windows .NET Framework 重新构建本机内容组件。
 首次构建会联网获取官网字体并在本机封装。完成后双击「悠星启动器.exe」。程序设置和图片缓存在 data 目录。
 
