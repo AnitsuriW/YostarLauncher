@@ -12,10 +12,10 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
 namespace YostarDesktop {
- internal enum AccountSection { Identity, Games, Devices, Transfers }
+ internal enum AccountSection { Identity, Player, Devices, Transfers }
  internal sealed class AccountData {
     public string nickname,error;
-    public AccountGame[] games;
+    public AccountGame game;
     public static AccountData Failure(string error="unavailable"){return new AccountData{error=error};}
  }
  internal sealed class AccountGame {
@@ -85,7 +85,7 @@ namespace YostarDesktop {
         panel.Title=login?"Yostar ID":section==AccountSection.Devices?"デバイス管理":"引継ぎコード管理";
         Find<TextBlock>("Caption").Text=panel.Title;
         Find<TextBlock>("Origin").Text="account.yostar.co.jp";
-        Find<TextBlock>("GameHint").Text=String.IsNullOrEmpty(game)?"":"请在官网选择  "+game;
+        Find<TextBlock>("GameHint").Text=String.IsNullOrEmpty(game)?"":"请在官网核对  "+game;
         Button("Finished").Content=login?"已完成验证":"完成并刷新";
         Message("正在连接 Yostar ID 中心…",true);
         panel.Dispatcher.InvokeAsync(Select,DispatcherPriority.Loaded);
@@ -187,7 +187,7 @@ namespace YostarDesktop {
         checking=true;
         try {
             int current=generation;
-            var result=await Read(AccountSection.Identity);
+            var result=await Read(AccountSection.Identity,null);
             if(disposed || !panel.IsVisible || current!=generation)return;
             if(result.error==null){
                 verified=result;
@@ -204,8 +204,9 @@ namespace YostarDesktop {
     }
 
     // Fetch in the original tab. No cookie access, auth requests or replay of HAR traffic.
-    public async Task<AccountData> Read(AccountSection section){
+    public async Task<AccountData> Read(AccountSection section,string gameKey){
         if(disposed || reading || view==null || !loaded)return AccountData.Failure();
+        if(section!=AccountSection.Identity && String.IsNullOrWhiteSpace(gameKey))return AccountData.Failure();
         var core=view.CoreWebView2;
         if(!Official(core.Source))return AccountData.Failure("guest");
         int current=generation;
@@ -218,7 +219,7 @@ namespace YostarDesktop {
                 if(msg==null || msg.Length>1024*1024 || !msg.StartsWith(nonce,StringComparison.Ordinal))return;
                 var data=new JavaScriptSerializer{RecursionLimit=10}.Deserialize<AccountData>(msg.Substring(nonce.Length));
                 if(data==null || data.error!=null || data.nickname==null || data.nickname.Length>96 ||
-                    (section!=AccountSection.Identity && (data.games==null || data.games.Length>64)))
+                    (data.game!=null && (section==AccountSection.Identity || data.game.key!=gameKey)))
                     next.TrySetResult(AccountData.Failure(data!=null && data.error=="guest"?"guest":"unavailable"));
                 else next.TrySetResult(data);
             } catch(Exception){ /* Ignore unrelated messages from site scripts. */ }
@@ -228,7 +229,8 @@ namespace YostarDesktop {
         try {
             core.WebMessageReceived+=handler;
             var deadline=Task.Delay(13000);
-            var script=core.ExecuteScriptAsync("void ("+reader+")('"+section+"','"+nonce+"')");
+            string args=new JavaScriptSerializer().Serialize(new[]{section.ToString(),nonce,gameKey});
+            var script=core.ExecuteScriptAsync("void ("+reader+").apply(null,"+args+")");
             if(await Task.WhenAny(script,deadline)!=script)return AccountData.Failure();
             await script;
             if(await Task.WhenAny(next.Task,deadline)!=next.Task || generation!=current)return AccountData.Failure();
@@ -242,7 +244,7 @@ namespace YostarDesktop {
     }
 
     // Replace any sensitive management screen with the account landing page before refreshing.
-    public async Task<AccountData> ReturnToProfile(AccountSection section){
+    public async Task<AccountData> ReturnToProfile(AccountSection section,string gameKey){
         if(view==null || disposed)return AccountData.Failure();
         var core=view.CoreWebView2;
         var ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -255,7 +257,7 @@ namespace YostarDesktop {
             core.Navigate(Store.Account+"user");
             if(await Task.WhenAny(ready.Task,Task.Delay(12000))!=ready.Task || !await ready.Task)return AccountData.Failure();
             if(!Official(core.Source) || new Uri(core.Source).AbsolutePath.TrimEnd('/')!="/user")return AccountData.Failure("guest");
-            return await Read(section);
+            return await Read(section,gameKey);
         } catch(Exception){return AccountData.Failure();}
         finally {if(!disposed && view!=null)core.NavigationCompleted-=done;}
     }
@@ -311,6 +313,7 @@ namespace YostarDesktop {
         if(disposed)return;
         CancelRead();
         if(popup!=null)popup.Close();
+        Find<TextBlock>("GameHint").Text="";
         panel.Hide();
         if(purpose==AccountSection.Identity && verified==null && view!=null && !initializing){
             try{view.CoreWebView2.Navigate("about:blank");}catch(Exception){ResetView();}

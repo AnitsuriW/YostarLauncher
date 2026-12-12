@@ -1,5 +1,5 @@
 // Run in the ID Center tab. Only this projection may leave the page.
-async (section, requestId) => {
+async (section, requestId, gameKey) => {
     "use strict";
     if (location.origin !== "https://account.yostar.co.jp") return;
     const controller = new AbortController();
@@ -18,6 +18,12 @@ async (section, requestId) => {
         if (!body || body.code !== 0 || body.data == null)
             throw path === "/api/user/detail" ? "guest" : "unavailable";
         return body.data;
+    }
+    // Both lists can contain titles outside the launcher and may use different orders.
+    function current(rows) {
+        const matches = rows.filter(row => row && row.key === gameKey);
+        if (matches.length > 1) throw "unavailable";
+        return matches[0];
     }
     function player(item) {
         const p = item.playerInfo || {};
@@ -38,21 +44,15 @@ async (section, requestId) => {
         if (!detail.yostar) throw "guest";
         const profile = { nickname: text(detail.yostar.nickname) };
         if (section !== "Identity") {
-            const rows = await read("/api/user/game-list");
-            profile.games = rows.slice(0, 64).map(player).filter(g => g.key);
-            if (section === "Devices" || section === "Transfers") {
-                const list = await read(section === "Devices" ? "/api/device" : "/api/transcode");
-                const byKey = new Map(profile.games.map(game => [game.key, game]));
-                profile.games = list.slice(0, 64).map(row => {
-                    const key = text(row.key);
-                    const game = byKey.get(key) || {key};
-                    game.active = row.isActive === true;
-                    if (section === "Devices") {
-                        const devices = Array.isArray(row.deviceList) ? row.deviceList : [];
-                        game.devices = devices.slice(0, 256).map(device).sort((a,b) => b.last - a.last);
-                    }
-                    return game;
-                }).filter(g => g.key);
+            const entry = current(await read("/api/user/game-list"));
+            const game = profile.game = entry ? player(entry) : null;
+            if (game && game.uid && (section === "Devices" || section === "Transfers")) {
+                const row = current(await read(section === "Devices" ? "/api/device" : "/api/transcode"));
+                game.active = !!row && row.isActive === true;
+                if (game.active && section === "Devices") {
+                    const devices = Array.isArray(row.deviceList) ? row.deviceList : [];
+                    game.devices = devices.slice(0, 256).map(device).sort((a,b) => b.last - a.last);
+                }
             }
         }
         send(profile);
