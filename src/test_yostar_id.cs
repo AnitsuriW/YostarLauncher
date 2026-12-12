@@ -3,6 +3,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,82 +22,117 @@ namespace YostarDesktop {
         }
     }
 
-    bool signed,received,hostOnlyReceived,unavailable;
+    bool signed,unavailable,redirect,unexpected,leaked;
+    readonly List<string> paths=new List<string>();
     void ServeFixtures(CoreWebView2 core){
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+        core.WebMessageReceived+=(s,e)=>{
+            string raw=e.WebMessageAsJson;
+            if(raw.Contains("SENSITIVE"))leaked=true;
+        };
         core.WebResourceRequested+=(s,e)=>{
-            string html="",cookie="";
-            if(e.Request.Uri==Store.Account){
-                html=signed?"<div><button><i></i><span>ログアウト</span></button></div>":"<button>登録&amp;ログイン</button>";
-                if(signed)cookie="Set-Cookie: fixture=ok; Domain=yostar.co.jp; Path=/; Secure; HttpOnly; SameSite=Lax\r\n"+
-                    "Set-Cookie: single=only; Path=/; Secure; HttpOnly; SameSite=Lax\r\n";
-            } else if(e.Request.Uri==Store.Payment){
-                received=e.Request.Headers.Contains("Cookie") && e.Request.Headers.GetHeader("Cookie").Contains("fixture=ok");
-                hostOnlyReceived=e.Request.Headers.Contains("Cookie") && e.Request.Headers.GetHeader("Cookie").Contains("single=only");
-                html="<title>0</title><header><button onclick='document.title=Number(document.title)+1'>ログイン</button></header>"+
-                    "<form><button onclick='document.title=99'>ログイン</button></form>";
+            string url=e.Request.Uri;
+            bool official=Official(url);
+            string path=new Uri(url).AbsolutePath;
+            int status=200;
+            string headers="Cache-Control: no-store\r\n";
+            string body="<title>test</title>";
+            if(!official || e.Request.Method!="GET")unexpected=true;
+            if(path.StartsWith("/api/")){
+                paths.Add(path);
+                string data="";
+                switch(path){
+                    case "/api/user/detail":
+                        data=@"{""yostar"":{""nickname"":""テスト名"",""email"":""SENSITIVE""}}";
+                        break;
+                    case "/api/user/game-list":
+                        data=@"[{""key"":""azur"",""playerInfo"":{""uid"":""00042"",""level"":72,""serverName"":""A"",""nickname"":""Player""},""userInfo"":{""transCode"":""SENSITIVE""}},
+                                {""key"":""mj"",""playerInfo"":{""level3"":""three"",""level4"":""four""}},
+                                {""key"":""unknown"",""playerInfo"":null}]";
+                        break;
+                    case "/api/device":
+                        data=@"[{""key"":""mj"",""isActive"":false},{""key"":""azur"",""isActive"":true,""deviceList"":[
+                            {""deviceId"":""SENSITIVE"",""id"":""SENSITIVE"",""deviceType"":""iOS"",""deviceModel"":""Phone"",""lastLoginAt"":1},
+                            {""deviceType"":""Windows"",""deviceModel"":""PC"",""lastLoginAt"":1700000000}]}]";
+                        break;
+                    case "/api/transcode":
+                        data=@"[{""key"":""azur"",""isActive"":true,""userInfo"":{""transCode"":""SENSITIVE""}}]";
+                        break;
+                    default: unexpected=true;break;
+                }
+                headers+="Content-Type: application/json; charset=utf-8\r\n";
+                body=signed?"{\"code\":0,\"data\":"+data+"}":"{\"code\":401}";
+                if(unavailable)status=503;
+                if(redirect){status=302;headers+="Location: https://example.invalid/blocked\r\n";}
+            }else{
+                headers+="Content-Type: text/html; charset=utf-8\r\n";
+                if(path=="/")body+="<button>登録&amp;ログイン</button>";
+                if(path=="/user")body+="<button>ログアウト</button>";
             }
-            e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(html)),
-                unavailable?503:200,unavailable?"Unavailable":"OK",
-                "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\n"+cookie);
+            e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(body)),
+                status,status==200?"OK":"Other",headers);
         };
     }
 
     async Task CheckSession(){
-        Require(!Https("file:///C:/test") && !Https("http://example.test/") &&
-                !Https("https://example.test@account.yostar.co.jp/") && !Https("javascript:void(0)"),"unsafe scheme");
-        Position();
+        Require(!Official("file:///C:/test") && !Official("http://account.yostar.co.jp/") &&
+                !Official("https://example.test@account.yostar.co.jp/") && !Official("javascript:void(0)") &&
+                !Official(Store.Payment) && !Official("https://account.yostar.co.jp.example.test/") &&
+                !Official("https://account.yostar.co.jp:444/"),"origin filtering");
         panel.Show();
-        Message("Test",true);
         await Initialize();
         var core=view.CoreWebView2;
-        Require(!core.Settings.AreHostObjectsAllowed && !core.Settings.IsWebMessageEnabled &&
-                !core.Settings.IsPasswordAutosaveEnabled && !core.Settings.IsGeneralAutofillEnabled,"browser settings");
+        Require(!core.Settings.AreHostObjectsAllowed && !core.Settings.IsPasswordAutosaveEnabled &&
+                !core.Settings.IsGeneralAutofillEnabled,"browser settings");
         ServeFixtures(core);
-        Select(false);
-        await Until(()=>observe.IsEnabled,"account page");
-        Require(!accountReady && panel.Width==440 && panel.Title=="Yostar ID","guest drawer");
+        Select();
+        await Until(()=>loaded,"account page");
+        Require(paths.Count==0 && verified==null,"no requests while entering verification");
+        CheckIdentity(true);
+        await Until(()=>!checking,"guest response");
+        Require(panel.IsVisible && verified==null,"guest is not signed in");
         signed=true;
-        Select(false);
-        await Until(()=>accountReady,"signed in");
-        Dismiss();
-        await Until(()=>core.Source=="about:blank","dismissed");
-        var paymentCheck=CheckPayment(core);
-        Open(true);
-        await paymentCheck;
-        Require(received && !hostOnlyReceived,"incorrect cookie scope between fixture sites");
-        signed=false;
-        unavailable=true;
-        panel.Show();
-        Select(false);
-        await Until(()=>Button("Retry").Visibility==Visibility.Visible,"network error");
-        unavailable=false;
-        Button("Retry").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        await Until(()=>!accountReady,"session ended");
-        await ClearSession();
-        Require(view==null && !panel.IsVisible && !accountReady,"clear session");
-        panel.Show();
-        await Initialize();
-        ServeFixtures(view.CoreWebView2);
-        Select(true);
-        await Until(()=>observe.IsEnabled,"payment after logout");
-        await Task.Delay(1150);
-        Require(!received && view.CoreWebView2.DocumentTitle=="0","stale session or unexpected login");
-        Dismiss();
-    }
+        core.Navigate(Store.Account+"user");
+        await Until(()=>verified!=null && !panel.IsVisible,"verified account");
+        Require(verified.nickname=="テスト名" && verified.games==null,"identity only");
 
-    async Task CheckPayment(CoreWebView2 core){
+        paths.Clear();
+        var games=await Read(AccountSection.Games);
+        Require(games.error==null && games.games.Length==3 && games.games[0].uid=="00042" &&
+                games.games[0].server=="A" && games.games[0].level=="72" &&
+                games.games[1].level3=="three" && games.games[1].level4=="four","playerInfo");
+        Require(paths.Count==2 && paths[1]=="/api/user/game-list","on-demand read");
+        var devices=await Read(AccountSection.Devices);
+        Require(devices.error==null && !devices.games[0].active && devices.games[1].uid=="00042" &&
+                devices.games[1].devices[0].model=="PC" && devices.games[1].devices[1].last==1,"joined and sorted devices");
+        var codes=await Read(AccountSection.Transfers);
+        Require(codes.error==null && codes.games.Length==1 && codes.games[0].active &&
+                codes.games[0].uid=="00042" && codes.games[0].devices==null && !leaked,"safe fields only");
+        redirect=true;
+        Require((await Read(AccountSection.Games)).error=="unavailable" && !unexpected,"no redirect");
+        redirect=false;
+        unavailable=true;
+        Require((await Read(AccountSection.Games)).error=="unavailable","network failure");
+        unavailable=false;
+        foreach(var section in new[]{AccountSection.Devices,AccountSection.Transfers}){
+            string route=section==AccountSection.Devices?"device":"trans-code";
+            var close=CloseManagement(core,Store.Account+route);
+            Open(section,"Test");
+            await close;
+            var refreshed=await ReturnToProfile(section);
+            Require(refreshed.error==null && core.Source==Store.Account+"user","refresh after management "+section+" "+refreshed.error+" "+loaded+" "+core.Source+" "+paths.Count+" "+reading);
+        }
+        signed=false;
+        Require((await Read(AccountSection.Games)).error=="guest","expired session");
+        Require(!leaked && !unexpected,"unexpected data or requests");
+        await ClearSession();
+        Require(view==null && !panel.IsVisible,"clear session");
+    }
+    async Task CloseManagement(CoreWebView2 core,string expected){
         try {
-            await Until(()=>core.DocumentTitle=="1","payment login entry");
-            Require(panel.Width==952 && panel.Title=="充值中心","payment layout");
-            await Task.Delay(1150);
-            Require(core.DocumentTitle=="1","payment login must run only once");
-            await core.ExecuteScriptAsync("document.querySelector('header').remove()");
-            Require(await core.ExecuteScriptAsync(PageState+"(true)")=="null","cannot submit payment forms");
-            core.Navigate("https://payment.yostar.co.jp.example.test/");
-            await Until(()=>panel.Title=="外部网页","external origin");
-            Require(await core.ExecuteScriptAsync(PageState+"(true)")=="null","external page inspected");
-        }finally {Dismiss();}
+            await Until(()=>panel.IsVisible && loaded && core.Source==expected,"management page "+expected);
+            Require(panel.Width==952,"management window size");
+        } finally {Dismiss();}
     }
 
     [STAThread]
@@ -113,7 +149,7 @@ namespace YostarDesktop {
             try {
                 File.WriteAllText(log,"Loaded");
                 using(var test=new YostarId(owner,Path.Combine(Store.Root,"src","YostarId.xaml"),
-                      Path.Combine(work,Guid.NewGuid().ToString("N")),result=>{})){
+                      Path.Combine(work,Guid.NewGuid().ToString("N")))){
                     await test.CheckSession();
                 }
                 File.WriteAllText(log,"OK");

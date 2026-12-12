@@ -1,0 +1,203 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ TextElement.Foreground="#FAFAFC" TextElement.FontFamily="Microsoft YaHei UI, Yu Gothic UI"
+ Background="Transparent" UseLayoutRounding="True" RenderOptions.BitmapScalingMode="HighQuality">
+ <Grid.Resources>
+  <SolidColorBrush x:Key="Gold" Color="#FFDE22"/>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="White"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Padding" Value="14,9"/>
+   <Setter Property="HorizontalContentAlignment" Value="Center"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Name="Body" CornerRadius="9" Background="{TemplateBinding Background}"
+              BorderThickness="{TemplateBinding BorderThickness}" BorderBrush="{TemplateBinding BorderBrush}">
+       <Grid>
+        <Border Name="Hover" CornerRadius="8"/>
+        <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+       </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="#1EA0ABB9"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hover" Property="Background" Value="#336DA9F2"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".72"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".48"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+   <Setter Property="BorderThickness" Value="0"/>
+  </Style>
+  <Style x:Key="Icon" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+   <Setter Property="FontSize" Value="15"/>
+   <Setter Property="Width" Value="34"/><Setter Property="Height" Value="34"/>
+   <Setter Property="Padding" Value="0"/>
+  </Style>
+  <Style x:Key="GoldButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Foreground" Value="#17171B"/>
+   <Setter Property="Background" Value="{StaticResource Gold}"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Height" Value="43"/>
+  </Style>
+  <Style x:Key="Option" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Background" Value="#2A2A31"/>
+   <Setter Property="Height" Value="45"/>
+  </Style>
+  <Style x:Key="Note" TargetType="TextBlock">
+   <Setter Property="Foreground" Value="#B0B0BA"/>
+   <Setter Property="TextWrapping" Value="Wrap"/>
+   <Setter Property="LineHeight" Value="22"/>
+   <Setter Property="FontSize" Value="13"/>
+  </Style>
+  <DropShadowEffect x:Key="Drop" BlurRadius="28" ShadowDepth="6" Opacity=".4"/>
+ </Grid.Resources>
+
+ <Border Name="Backdrop" Background="#68000000"/>
+ <Border Name="AccountMenu" HorizontalAlignment="Left" VerticalAlignment="Top" Width="192" Visibility="Collapsed"
+         CornerRadius="10" BorderThickness="1" BorderBrush="#39393F" Background="#FC1B1B20" Padding="6" Effect="{StaticResource Drop}">
+  <StackPanel>
+   <Button Name="Personal" Content="个人中心" HorizontalContentAlignment="Left" Height="42"/>
+   <Button Name="SignOut" Content="退出登录" HorizontalContentAlignment="Left" Height="42"/>
+  </StackPanel>
+ </Border>
+ <Border Name="Drawer" HorizontalAlignment="Right" Width="488" Background="#FF19191D" Effect="{StaticResource Drop}">
+  <Grid>
+   <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <DockPanel Margin="22,0,18,0">
+    <Button Name="Close" Style="{StaticResource Icon}" DockPanel.Dock="Right" Content="&#xE8BB;" ToolTip="关闭 (Esc)" AutomationProperties.Name="关闭"/>
+    <Button Name="Refresh" Style="{StaticResource Icon}" DockPanel.Dock="Right" Content="&#xE72C;" ToolTip="刷新资料" AutomationProperties.Name="刷新资料" Margin="0,0,6,0"/>
+    <Button Name="Back" Style="{StaticResource Icon}" DockPanel.Dock="Left" Content="&#xE72B;" ToolTip="返回" AutomationProperties.Name="返回"/>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+     <TextBlock Name="Title" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
+     <Border Name="Sample" Background="#423C1D" CornerRadius="5" Padding="8,3" Margin="12,0,0,0" Visibility="Collapsed">
+      <TextBlock Text="示例数据" Foreground="{StaticResource Gold}" FontSize="11"/>
+     </Border>
+    </StackPanel>
+   </DockPanel>
+
+   <StackPanel Name="Welcome" Grid.Row="1" Margin="55,0,55,38" VerticalAlignment="Center">
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,0,0,52">
+     <Image Name="Brand" Width="60" Height="64"/>
+     <TextBlock Text="Yostar" FontFamily="Segoe UI" FontWeight="Bold" FontSize="33" Margin="13,0,5,0" VerticalAlignment="Center"/>
+     <TextBlock Text="ID" Foreground="{StaticResource Gold}" FontFamily="Segoe UI" FontWeight="Bold" FontSize="33" VerticalAlignment="Center"/>
+    </StackPanel>
+    <TextBlock Text="登录日本 Yostar ID" FontSize="23" FontWeight="SemiBold"/>
+    <TextBlock Style="{StaticResource Note}" Margin="0,9,0,25" Text="在官网输入邮箱、完成人机验证并填写验证码。登录后即可在启动器查看游戏角色和设备。"/>
+    <Border Background="#2B2B31" Padding="19,15" CornerRadius="10">
+     <DockPanel>
+      <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="{StaticResource Gold}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+      <StackPanel>
+       <TextBlock Text="Yostar ID センター" FontWeight="SemiBold" FontSize="15"/>
+       <TextBlock Text="account.yostar.co.jp" FontFamily="Segoe UI" Foreground="#B6B6C0" Margin="0,2,0,0"/>
+      </StackPanel>
+     </DockPanel>
+    </Border>
+    <Button Name="Verify" HorizontalContentAlignment="Stretch" Margin="0,26,0,0" Padding="0" AutomationProperties.Name="前往官网验证">
+     <Border Background="{StaticResource Gold}" Height="50" CornerRadius="25">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+       <TextBlock Text="前往官网验证" FontSize="16" Foreground="#17171B" FontWeight="SemiBold"/>
+       <TextBlock Text="&#xE72A;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#17171B" VerticalAlignment="Center" Margin="11,2,0,0"/>
+      </StackPanel>
+     </Border>
+    </Button>
+    <Button Name="Preview" Content="预览个人中心" HorizontalAlignment="Center" Foreground="#C8C8D1" Margin="0,12,0,0"/>
+   </StackPanel>
+
+   <Grid Name="Profile" Grid.Row="1" Visibility="Collapsed" Margin="30,0,30,0">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <StackPanel>
+     <DockPanel Margin="0,8,0,15">
+      <Border DockPanel.Dock="Left" Width="4" Background="{StaticResource Gold}" CornerRadius="2" Margin="0,4,12,4"/>
+      <StackPanel>
+       <TextBlock Name="Nickname" FontSize="23" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+       <TextBlock Name="Summary" Style="{StaticResource Note}" Margin="0,3,0,0"/>
+      </StackPanel>
+     </DockPanel>
+     <ProgressBar Name="Loading" Visibility="Collapsed" Height="2" BorderThickness="0" Background="#35353C" Foreground="{StaticResource Gold}" IsIndeterminate="True" Margin="0,0,0,10"/>
+    </StackPanel>
+    <ScrollViewer Name="ListScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+     <StackPanel Name="Items"/>
+    </ScrollViewer>
+    <StackPanel Grid.Row="2" Margin="0,16,0,23">
+     <StackPanel Name="Manage">
+      <Button Name="Devices" Style="{StaticResource Option}">
+       <DockPanel>
+        <TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE76C;" VerticalAlignment="Center" Foreground="#B0B0BA"/>
+        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE772;" VerticalAlignment="Center" Margin="0,0,13,0" Foreground="{StaticResource Gold}"/>
+        <TextBlock Text="デバイス管理"/>
+       </DockPanel>
+      </Button>
+      <Button Name="Transfers" Style="{StaticResource Option}" Margin="0,8,0,0">
+       <DockPanel>
+        <TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE76C;" VerticalAlignment="Center" Foreground="#B0B0BA"/>
+        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8D7;" VerticalAlignment="Center" Margin="0,0,13,0" Foreground="{StaticResource Gold}"/>
+        <TextBlock Text="引継ぎコード管理"/>
+       </DockPanel>
+      </Button>
+     </StackPanel>
+     <Button Name="Official" Style="{StaticResource GoldButton}" Content="在官网管理" Visibility="Collapsed"/>
+    </StackPanel>
+   </Grid>
+   <TextBlock Name="Feedback" Grid.Row="2" Style="{StaticResource Note}" Foreground="#FFDC7F" Margin="32,0,32,20" Visibility="Collapsed"/>
+  </Grid>
+ </Border>
+
+ <Grid Name="Modal" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+  <Border Name="Dim" Background="#86000000"/>
+  <Border Name="Transfer" Width="522" VerticalAlignment="Center" Background="{StaticResource Gold}" CornerRadius="12" Effect="{StaticResource Drop}">
+   <Grid>
+    <Path Fill="#35FFFFFF" Data="M18,0 H145 L124,38 174,66 44,100 68,62 0,51 V26 L57,32 Z"/>
+    <Button Name="CardClose" Style="{StaticResource Icon}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="10" Content="&#xE8BB;" Background="#80121212" AutomationProperties.Name="关闭"/>
+    <TextBlock Name="TransferTitle" Foreground="#16161A" FontWeight="Bold" FontSize="20" Margin="26,33,132,0" TextTrimming="CharacterEllipsis"/>
+    <Border Background="White" CornerRadius="6" Margin="24,80,24,24" Padding="34,32,34,26">
+     <StackPanel TextElement.Foreground="#17171B">
+      <TextBlock Text="ゲームユーザーID" FontSize="14"/>
+      <Border CornerRadius="4" Padding="14,10" Background="#F5F6F8" Margin="0,8,0,18">
+       <TextBlock Name="UserId" TextTrimming="CharacterEllipsis" FontFamily="Segoe UI" FontSize="16"/>
+      </Border>
+      <TextBlock Text="引継ぎコード"/>
+      <Border CornerRadius="4" Background="#F5F6F8" Margin="0,8,0,14">
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Name="Reissue" Content="再発行" Padding="18,12" Foreground="#16161A"/>
+        <Border DockPanel.Dock="Right" Width="1" Background="#DDDEE3" Margin="0,10"/>
+        <TextBlock Name="Protected" Text="官网验证后查看" Foreground="#60616A" VerticalAlignment="Center" Margin="14,0,0,0"/>
+       </DockPanel>
+      </Border>
+      <TextBlock Name="TransferHint" Foreground="#666773" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,16"/>
+      <Button Name="Reveal" Style="{StaticResource GoldButton}" Content="在官网查看并复制"/>
+     </StackPanel>
+    </Border>
+    <Border Name="TransferIcon" Width="66" Height="66" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,47,56,0" Background="White" CornerRadius="15" Padding="3"/>
+   </Grid>
+  </Border>
+  <Border Name="Confirmation" Width="484" VerticalAlignment="Center" CornerRadius="12" Background="White" Padding="29,27" Effect="{StaticResource Drop}" Visibility="Collapsed">
+   <StackPanel>
+    <DockPanel>
+     <Grid Width="60" Height="50" VerticalAlignment="Top" Margin="0,0,20,0">
+      <Border Background="{StaticResource Gold}" BorderBrush="Black" BorderThickness="3" CornerRadius="7" Width="50" Height="36" HorizontalAlignment="Left" VerticalAlignment="Top">
+       <Path Stroke="Black" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M8,8 H35 M8,15 H21 M8,22 H14"/>
+      </Border>
+      <Border Background="#F43B3B" BorderBrush="White" BorderThickness="2" CornerRadius="18" Width="36" Height="36" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+       <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Text="&#xE72C;" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="White"/>
+      </Border>
+     </Grid>
+     <StackPanel>
+      <TextBlock Text="再発行しますか？" Foreground="#ED3939" FontSize="17" FontWeight="Bold"/>
+      <TextBlock Text="再発行すると、以前の引継ぎコードは使用できなくなります。" TextWrapping="Wrap" Foreground="#666773" LineHeight="21" Margin="0,8,0,10"/>
+      <TextBlock Name="ConfirmHint" TextWrapping="Wrap" Foreground="#393941" FontSize="13"/>
+     </StackPanel>
+    </DockPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,26,0,0">
+     <Button Name="Cancel" Content="キャンセル" Foreground="#18181D" BorderThickness="1" BorderBrush="#444449" Padding="18,0" Margin="0,0,12,0"/>
+     <Button Name="Continue" Style="{StaticResource GoldButton}" Content="前往官网确认" Padding="20,0"/>
+    </StackPanel>
+   </StackPanel>
+  </Border>
+ </Grid>
+</Grid>

@@ -62,6 +62,35 @@
    <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#454547"/>
    <Setter Property="Padding" Value="10,5"/>
   </Style>
+  <Style x:Key="PageButton" TargetType="RepeatButton">
+   <Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ScrollBar">
+   <Setter Property="Width" Value="20"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ScrollBar">
+      <Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+       <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource PageButton}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
+       <Track.Thumb>
+        <Thumb MinHeight="21">
+         <Thumb.Template>
+          <ControlTemplate TargetType="Thumb">
+           <Border Background="Transparent"><Border Name="Grip" Width="4" CornerRadius="2" Background="#525256"/></Border>
+           <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#87878B"/></Trigger>
+           </ControlTemplate.Triggers>
+          </ControlTemplate>
+         </Thumb.Template>
+        </Thumb>
+       </Track.Thumb>
+       <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource PageButton}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
+      </Track>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
  </Window.Resources>
  <Grid Name="Scene">
   <Border CornerRadius="22" BorderThickness="1" BorderBrush="#58FFFFFF">
@@ -104,7 +133,8 @@
        <Ellipse Name="LoginDot" Width="7" Height="7" Margin="0,0,-3,-1" VerticalAlignment="Bottom" HorizontalAlignment="Right"
                 Fill="#73DFFF" Stroke="#142032" StrokeThickness="1" Visibility="Collapsed"/>
       </Grid>
-      <TextBlock Name="LoginLabel" Text="登录" FontFamily="Microsoft YaHei UI" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0"/>
+       <TextBlock Name="LoginLabel" Text="登录" MaxWidth="146" TextTrimming="CharacterEllipsis"
+          FontFamily="Microsoft YaHei UI, Yu Gothic UI" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0"/>
      </StackPanel>
     </Button>
     <Button Name="Pay" Style="{StaticResource Round}" ToolTip="充值中心" AutomationProperties.Name="充值中心">
@@ -184,7 +214,7 @@
    </Grid>
   </Grid>
   </Grid>
-  <Border Name="AccountShade" Background="#60000000" Visibility="Collapsed"/>
+  <Border Name="AccountShade" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle"/>
   <Grid Name="Panel" Background="#62000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
    <Border Name="SettingsCard" Width="770" Height="432" HorizontalAlignment="Center" VerticalAlignment="Center"
            Background="#171719" CornerRadius="16" BorderThickness="1" BorderBrush="#39393C">
@@ -279,35 +309,6 @@
             <Setter Property="Foreground" Value="White"/>
            </Trigger>
           </ControlTemplate.Triggers>
-         </ControlTemplate>
-        </Setter.Value>
-       </Setter>
-      </Style>
-      <Style x:Key="PageButton" TargetType="RepeatButton">
-       <Setter Property="Focusable" Value="False"/>
-       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
-      </Style>
-      <Style TargetType="ScrollBar">
-       <Setter Property="Width" Value="20"/>
-       <Setter Property="Template">
-        <Setter.Value>
-         <ControlTemplate TargetType="ScrollBar">
-          <Track Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
-           <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource PageButton}" Command="ScrollBar.PageUpCommand"/></Track.DecreaseRepeatButton>
-           <Track.Thumb>
-            <Thumb MinHeight="21">
-             <Thumb.Template>
-              <ControlTemplate TargetType="Thumb">
-               <Border Background="Transparent"><Border Name="Grip" Width="4" CornerRadius="2" Background="#525256"/></Border>
-               <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="#87878B"/></Trigger>
-               </ControlTemplate.Triggers>
-              </ControlTemplate>
-             </Thumb.Template>
-            </Thumb>
-           </Track.Thumb>
-           <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource PageButton}" Command="ScrollBar.PageDownCommand"/></Track.IncreaseRepeatButton>
-          </Track>
          </ControlTemplate>
         </Setter.Value>
        </Setter>
