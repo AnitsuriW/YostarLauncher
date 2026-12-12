@@ -38,7 +38,7 @@
     <Path Stroke="White" StrokeThickness="1.8" Data="M0,0 L4,4 M8,8 L12,12 M0,12 L4,8 M8,4 L12,0"/>
    </Button>
    <Button Name="Reload" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE72C;" ToolTip="重新打开官网" AutomationProperties.Name="重新打开官网"/>
-   <Button Name="SwitchSite" DockPanel.Dock="Right" Foreground="#8BE1FF" Margin="0,0,6,0" VerticalAlignment="Center"/>
+   <Button Name="Finished" DockPanel.Dock="Right" Foreground="#FFDE27" Margin="0,0,6,0" VerticalAlignment="Center"/>
    <StackPanel VerticalAlignment="Center">
     <TextBlock Name="Caption" FontSize="15" FontWeight="SemiBold"/>
     <TextBlock Name="Origin" FontFamily="Segoe UI" Foreground="#BCC0C7" FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -51,7 +51,7 @@
   </StackPanel>
   <Grid Name="PageHost" Grid.Row="1"/>
   <DockPanel Grid.Row="2" LastChildFill="False" Margin="8,0" TextElement.FontSize="12">
-   <Button Name="Forget" DockPanel.Dock="Left" Content="清除本机登录" Foreground="#C5C5CB"/>
+   <TextBlock Name="GameHint" DockPanel.Dock="Left" Foreground="#DDDDE1" VerticalAlignment="Center" Margin="7,0,0,0"/>
    <Button Name="External" DockPanel.Dock="Right" Foreground="#C5C5CB" ToolTip="默认浏览器使用自己的登录状态">
     <StackPanel Orientation="Horizontal">
      <TextBlock Text="在浏览器中打开"/>

@@ -128,9 +128,8 @@ namespace YostarDesktop {
         }
         Bind("Exit",()=>window.Close());
         Bind("Min",()=>window.WindowState=WindowState.Minimized);
-        Bind("Login",()=>OpenYostar(false));
-        Bind("Pay",()=>OpenYostar(true));
-        window.Closed+=(s,e)=>{if(yostar!=null)yostar.Dispose();};
+        Bind("Login",OpenAccount);
+        Bind("Pay",()=>Store.Open(Store.Payment));
         Bind("More",()=>Store.Open(active.news));
         Bind("Refresh",()=>Refresh(active));
         Bind("UpdateGame",()=>Install(active));
@@ -174,6 +173,10 @@ namespace YostarDesktop {
             PlayState();
         };
         window.PreviewKeyDown+=(s,e)=>{
+            if(Get<Border>("AccountShade").Visibility==Visibility.Visible){
+                if(e.Key==Key.Escape){AccountBack();e.Handled=true;}
+                return;
+            }
             if(Get<Grid>("Panel").Visibility==Visibility.Visible){
                 if(e.Key==Key.Escape){SettingsOpen(false);e.Handled=true;}
                 else if(e.Key==Key.F5 && Btn("Refresh").IsEnabled){Refresh(active);e.Handled=true;}
@@ -597,11 +600,7 @@ namespace YostarDesktop {
         ToggleImmersive();
         if(Btn("Login").Visibility!=Visibility.Visible || Btn("Pay").Visibility!=Visibility.Visible)
             throw new Exception("Missing account buttons");
-        SetYostarState(true);
-        Snapshot("yostar-id.png",1000,620);
-        if(Text("LoginLabel").Text!="Yostar ID" || Btn("Login").ActualWidth<90)
-            throw new Exception("Incorrect account state");
-        SetYostarState(false);
+        CheckAccount();
         SettingsOpen(true);
         var scroll=Get<ScrollViewer>("SettingsScroll");
         var card=Get<Border>("SettingsCard");

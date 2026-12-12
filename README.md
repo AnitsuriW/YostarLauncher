@@ -10,11 +10,17 @@ Windows 11 个人版 · 1.2.5
 
 本分支基于 1.2.5。下方的 1.2.5 发布包尚未包含登录功能。试用新版请在本分支按「从源码构建」安装。
 
-1. 点击右上角「登录」。在右侧的 [Yostar ID 中心](https://account.yostar.co.jp/) 按官网提示完成验证。识别到已登录的账号页面后，按钮会显示「Yostar ID」。
-2. 点击面板里的「充值中心」，或关闭面板后点击主界面的卡片图标。[充值中心](https://payment.yostar.co.jp/) 会在同一浏览器会话中打开。若已识别到登录状态而充值首页仍显示登录入口，启动器会尝试一次「ログイン」。官网可能要求再次验证或确认条款。请核对充值页的游戏和账号后再付款。
-3. 换号或在共用电脑上使用完毕后，点击「清除本机登录」。该操作清除启动器专用的网页数据，不影响游戏和默认浏览器。需要在服务器上退出账号时，请先使用官网的「ログアウト」。
+1. 点击右上角「登录」→「前往官网验证」。邮箱、人机验证和验证码都在 [日本 Yostar ID 中心](https://account.yostar.co.jp/) 的官网窗口内完成。读到账号昵称后窗口自动收起。若官网已显示个人资料而窗口仍开着，点「已完成验证」重试。
+2. 点昵称 →「个人中心」查看关联游戏的 UID、角色名、等级、服务器或雀魂的三麻和四麻段位。资料按游戏实际返回的字段显示。
+3. 「デバイス管理」按游戏列出型号及最近登录时间。删除设备时，在[官网设备管理](https://account.yostar.co.jp/device)核对游戏、设备和时间，再手动确认。
+4. 「引継ぎコード管理」内选择游戏，核对 UID。查看、复制或「再発行」会打开[官网引继码管理](https://account.yostar.co.jp/trans-code)。请在官网选择同一款游戏并完成操作。官网确认再发行会使旧码失效。关闭管理窗口后启动器会重新读取列表。
+5. 换号时点昵称 →「退出登录」，清除本启动器专用的 WebView2 会话。游戏、外部浏览器和其他设备的会话不受影响。再次启动时点「登录」重新核验，能否复用会话由官网决定。
 
-登录表单由官网加载。WebView2 使用当前 Windows 用户的专用目录 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP`，按网站设置管理 Cookie 和网页存储。启动器仅根据页面上的公开控件判断登录状态，不保存邮箱、验证码或 Cookie 副本。关闭面板保留会话，重启后能否继续使用由网站决定。若网页加载失败，可重试或选择「在浏览器中打开」，默认浏览器使用自己的登录状态。
+「登录」→「预览个人中心」使用本地示例，支持展开设备、模拟再发行和复制示例码。示例码没有登录作用。点「示例 · Hikari」→「退出预览」返回。
+
+「充值中心」通过默认浏览器独立打开 [Yostar 充值网站](https://payment.yostar.co.jp/)。启动器没有接入跨站免登录。请以网页实际显示的账号为准，必要时重新验证。
+
+原生 WPF 面板按需读取账号中心网页使用的四个同源 GET 接口，分别为 `/api/user/detail`、`/api/user/game-list`、`/api/device` 和 `/api/transcode`。这些网页接口可能变更。只有昵称和列表展示字段会传回 WPF，启动器不保存个人资料副本，也不导入 HAR。WebView2 按官网规则将网页数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` 中。请勿上传该目录或包含验证码、会话信息和引继码的网络记录。
 
 构建使用 Windows 11 x64、Microsoft Edge WebView2 运行时和 [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45)。首次编译会从 NuGet 下载并校验所需文件。请保留主程序旁的 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.Wpf.dll`、`WebView2Loader.dll` 和 `src` 目录。
 
@@ -93,7 +99,7 @@ python -m pip install fonttools brotli opencv-python-headless
 
 ### 离线验证登录流程
 
-在项目目录执行下列命令。测试使用独立的临时配置与模拟网页，检查会话复用、登录入口、网络重试和退出，不连接真实账号。测试结果写入 `work/yostar-id-tests/result.txt`。跨站免验证仍需使用自己的账号在官网确认。
+在项目目录执行下列命令。测试使用独立的临时配置和模拟官网，检查登录识别、资料筛选、设备排序、管理页跳转、错误处理及退出，不连接真实账号。测试结果写入 `work/yostar-id-tests/result.txt`。运行 `.\src\font-preview\build.ps1 -Verify` 可另外检查 WPF 交互并生成示例截图。
 
 ```powershell
 .\src\compile.ps1 -Target "$PWD\YostarLauncher.build.exe" -TestYostarId
