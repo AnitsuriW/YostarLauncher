@@ -128,7 +128,9 @@ namespace YostarDesktop {
         }
         Bind("Exit",()=>window.Close());
         Bind("Min",()=>window.WindowState=WindowState.Minimized);
-        Bind("Pay",()=>Store.Open(Store.Payment));
+        Bind("Login",()=>OpenYostar(false));
+        Bind("Pay",()=>OpenYostar(true));
+        window.Closed+=(s,e)=>{if(yostar!=null)yostar.Dispose();};
         Bind("More",()=>Store.Open(active.news));
         Bind("Refresh",()=>Refresh(active));
         Bind("UpdateGame",()=>Install(active));
@@ -208,7 +210,7 @@ namespace YostarDesktop {
     void Maximize(){window.WindowState=window.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;}
     void ToggleImmersive(){
         immersive=!immersive;
-        foreach(string n in new[]{"Footer","SocialBox","Pay","Divider","Rail"})Show(n,!immersive);
+        foreach(string n in new[]{"Footer","SocialBox","Login","Pay","Divider","Rail"})Show(n,!immersive);
         Get<Grid>("Layout").ColumnDefinitions[0].Width=new GridLength(immersive?0:100);
         Get<Grid>("StageFrame").Margin=immersive?new Thickness(12):new Thickness(0,12,12,12);
         FitWallpaper();
@@ -589,7 +591,17 @@ namespace YostarDesktop {
         }
         Select(games[0]);
         WaitForLogo();
-        ToggleImmersive();ToggleImmersive();
+        ToggleImmersive();
+        if(Btn("Login").Visibility!=Visibility.Collapsed || Btn("Pay").Visibility!=Visibility.Collapsed)
+            throw new Exception("Account buttons in immersive mode");
+        ToggleImmersive();
+        if(Btn("Login").Visibility!=Visibility.Visible || Btn("Pay").Visibility!=Visibility.Visible)
+            throw new Exception("Missing account buttons");
+        SetYostarState(true);
+        Snapshot("yostar-id.png",1000,620);
+        if(Text("LoginLabel").Text!="Yostar ID" || Btn("Login").ActualWidth<90)
+            throw new Exception("Incorrect account state");
+        SetYostarState(false);
         SettingsOpen(true);
         var scroll=Get<ScrollViewer>("SettingsScroll");
         var card=Get<Border>("SettingsCard");

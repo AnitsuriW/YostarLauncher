@@ -95,6 +95,18 @@
      CornerRadius="10" IsHitTestVisible="False" Effect="{StaticResource Shadow}"/>
    <Grid Name="DragZone" Height="105" VerticalAlignment="Top" Background="Transparent"/>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,18,0">
+    <Button Name="Login" Style="{StaticResource Round}" Width="Auto" MinWidth="82" Margin="0,0,14,0"
+            ToolTip="登录日本 Yostar ID" AutomationProperties.Name="登录日本 Yostar ID">
+     <StackPanel Orientation="Horizontal" Margin="15,0">
+      <Grid Width="16" Height="17" VerticalAlignment="Center">
+       <Ellipse Width="6.8" Height="6.8" VerticalAlignment="Top" Stroke="White" StrokeThickness="1.6"/>
+       <Path Stroke="White" StrokeThickness="1.6" StrokeLineJoin="Round" Data="M1,16 V12 Q1,10 4,10 H12 Q15,10 15,12 V16 M1,14 H15 M8,7 V10"/>
+       <Ellipse Name="LoginDot" Width="7" Height="7" Margin="0,0,-3,-1" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                Fill="#73DFFF" Stroke="#142032" StrokeThickness="1" Visibility="Collapsed"/>
+      </Grid>
+      <TextBlock Name="LoginLabel" Text="登录" FontFamily="Microsoft YaHei UI" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0"/>
+     </StackPanel>
+    </Button>
     <Button Name="Pay" Style="{StaticResource Round}" ToolTip="充值中心" AutomationProperties.Name="充值中心">
      <Grid Width="22" Height="19">
       <Path Stroke="White" StrokeThickness="1.6" Data="M18,8 V3 H1 V16 H12 M1,7 H18 M4,12 H8"/>
@@ -172,6 +184,7 @@
    </Grid>
   </Grid>
   </Grid>
+  <Border Name="AccountShade" Background="#60000000" Visibility="Collapsed"/>
   <Grid Name="Panel" Background="#62000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
    <Border Name="SettingsCard" Width="770" Height="432" HorizontalAlignment="Center" VerticalAlignment="Center"
            Background="#171719" CornerRadius="16" BorderThickness="1" BorderBrush="#39393C">

@@ -175,7 +175,8 @@ namespace YostarDesktop {
  public sealed class NoticeRow {public string notice_time,jump_url,notice_title;}
 
  internal static partial class Store {
-    public const string Payment="https://payment.yostar.co.jp";
+    public const string Account="https://account.yostar.co.jp/";
+    public const string Payment="https://payment.yostar.co.jp/";
     public static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
     public static string Profile=Path.Combine(Root,"data");
     public static Settings Config;

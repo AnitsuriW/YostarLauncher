@@ -6,6 +6,18 @@ Windows 11 个人版 · 1.2.5
 
 ![蔚蓝档案界面](Preview.png)
 
+## 日本 Yostar ID 和充值中心（功能分支）
+
+本分支基于 1.2.5。下方的 1.2.5 发布包尚未包含登录功能。试用新版请在本分支按「从源码构建」安装。
+
+1. 点击右上角「登录」。在右侧的 [Yostar ID 中心](https://account.yostar.co.jp/) 按官网提示完成验证。识别到已登录的账号页面后，按钮会显示「Yostar ID」。
+2. 点击面板里的「充值中心」，或关闭面板后点击主界面的卡片图标。[充值中心](https://payment.yostar.co.jp/) 会在同一浏览器会话中打开。若已识别到登录状态而充值首页仍显示登录入口，启动器会尝试一次「ログイン」。官网可能要求再次验证或确认条款。请核对充值页的游戏和账号后再付款。
+3. 换号或在共用电脑上使用完毕后，点击「清除本机登录」。该操作清除启动器专用的网页数据，不影响游戏和默认浏览器。需要在服务器上退出账号时，请先使用官网的「ログアウト」。
+
+登录表单由官网加载。WebView2 使用当前 Windows 用户的专用目录 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP`，按网站设置管理 Cookie 和网页存储。启动器仅根据页面上的公开控件判断登录状态，不保存邮箱、验证码或 Cookie 副本。关闭面板保留会话，重启后能否继续使用由网站决定。若网页加载失败，可重试或选择「在浏览器中打开」，默认浏览器使用自己的登录状态。
+
+构建使用 Windows 11 x64、Microsoft Edge WebView2 运行时和 [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45)。首次编译会从 NuGet 下载并校验所需文件。请保留主程序旁的 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.Wpf.dll`、`WebView2Loader.dll` 和 `src` 目录。
+
 ## 1.2.5 发布包
 
 从 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases) 下载附件 YostarLauncher.zip。退出旧版后解压，升级时保留 data 目录。将 YostarLauncher 放在五个原版 *_JP_Gamelauncher 目录旁边，并保留这些目录。
@@ -49,7 +61,7 @@ python -m pip install opencv-python-headless
 
 ## 从源码构建
 
-1. 点击 [下载完整 ZIP](https://github.com/AnitsuriW/YostarLauncher/archive/refs/heads/main.zip)，或在仓库首页选择 **Code → Download ZIP**。
+1. 在 GitHub 选择需要的分支，然后点击 **Code → Download ZIP**。
 2. 解压后，将包含 `src` 和 `assets` 的文件夹改名为 `YostarLauncher`，放到五个原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件需要读取这些原版启动器的本地文件。
 3. 安装 Python 3 和 PowerShell 7，确保系统已启用 .NET Framework 4.x，并安装 Windows 字体 Noto Sans JP 和 Yu Gothic。
 4. 在 `YostarLauncher` 目录打开 PowerShell 7，运行下方命令生成本机组件。首次构建会联网读取官网字体，请确认字体适用于你的使用方式。
@@ -77,4 +89,15 @@ python -m pip install fonttools brotli opencv-python-headless
 | F5 | 刷新官方内容并检查版本 |
 | F8 | 临时切换专属字体和原版字体 |
 | F11 | 切换沉浸模式 |
-| Esc | 关闭设置或退出沉浸模式 |
+| Esc | 关闭账号面板、设置或退出沉浸模式 |
+
+### 离线验证登录流程
+
+在项目目录执行下列命令。测试使用独立的临时配置与模拟网页，检查会话复用、登录入口、网络重试和退出，不连接真实账号。测试结果写入 `work/yostar-id-tests/result.txt`。跨站免验证仍需使用自己的账号在官网确认。
+
+```powershell
+.\src\compile.ps1 -Target "$PWD\YostarLauncher.build.exe" -TestYostarId
+$test = Start-Process .\YostarLauncher.build.exe -WindowStyle Hidden -Wait -PassThru
+Get-Content .\work\yostar-id-tests\result.txt
+if ($test.ExitCode) { throw 'Yostar ID test failed' }
+```

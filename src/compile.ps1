@@ -1,9 +1,11 @@
-param([Parameter(Mandatory)][string]$Target,[string[]]$Resources=@())
+param([Parameter(Mandatory)][string]$Target,[string[]]$Resources=@(),[switch]$TestYostarId)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
+& (Join-Path $PSScriptRoot 'webview.ps1')
 $framework = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
 $refs = @('System.Windows.Forms.dll','System.Web.Extensions.dll','System.Net.Http.dll','System.Xaml.dll')
+$refs += @("$root\Microsoft.Web.WebView2.Core.dll","$root\Microsoft.Web.WebView2.Wpf.dll",'System.Drawing.dll')
 $refs += @('System.Numerics.dll','System.Numerics.Vectors.dll','System.Runtime.dll','System.Runtime.WindowsRuntime.dll')
 foreach ($name in 'Windows.Foundation','Windows.System','Windows.UI','Windows.Graphics') {
     $refs += Join-Path $env:windir "System32\WinMetadata\$name.winmd"
@@ -12,5 +14,10 @@ foreach ($dll in 'PresentationCore','PresentationFramework','WindowsBase','UIAut
     $refs += Join-Path $framework ('WPF\' + $dll + '.dll')
 }
 $refArgs = $refs | ForEach-Object { '/reference:' + $_ }
-& $compiler /nologo /target:winexe /optimize+ /codepage:65001 /nowarn:0649 "/out:$target" "/win32icon:$root\assets\app.ico" $refArgs $Resources (Join-Path $PSScriptRoot 'Fonts.cs') (Join-Path $PSScriptRoot 'Start.cs') (Join-Path $PSScriptRoot 'Content.cs') (Join-Path $PSScriptRoot 'Artwork.cs') (Join-Path $PSScriptRoot 'Logos.cs') (Join-Path $PSScriptRoot 'Updates.cs')
+$sources = 'Fonts','Start','Content','Artwork','Logos','Updates','YostarId' | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" }
+if ($TestYostarId) {
+    $sources += Join-Path $PSScriptRoot 'test_yostar_id.cs'
+    $refArgs += '/main:YostarDesktop.YostarId'
+}
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /nowarn:0649 "/out:$target" "/win32icon:$root\assets\app.ico" $refArgs $Resources $sources
 if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }
