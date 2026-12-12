@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -15,7 +16,9 @@ namespace YostarDesktop {
     AccountSection section;
     AccountGame selectedGame;
     string nickname;
-    bool sample,busy;
+    bool sample,busy,accountRail;
+    readonly SemaphoreSlim accountRequests=new SemaphoreSlim(1,1);
+    bool CanSwitchAccountGame {get{return accountRail && Stack("Games").IsEnabled && accountPanel.IsEnabled;}}
     int revision;
     readonly Dictionary<string,int> sampleRevisions=new Dictionary<string,int>();
     const string AccountGuest="登录已失效，请重新验证。";
@@ -39,18 +42,18 @@ namespace YostarDesktop {
             sample=true;
             sampleRevisions.Clear();
             SetNickname("Hikari");
-            LoadSection(AccountSection.Games);
+            LoadSection(AccountSection.Player);
         });
-        On("Personal",()=>LoadSection(AccountSection.Games));
+        On("Personal",()=>LoadSection(AccountSection.Player));
         On("Devices",()=>LoadSection(AccountSection.Devices));
         On("Transfers",()=>LoadSection(AccountSection.Transfers));
         On("Refresh",()=>LoadSection(section));
         On("SignOut",SignOut);
         On("Verify",VerifyAccount);
-        On("Official",()=>ManageAtSite(null));
-        On("CardClose",HideTransfer);
+        On("Official",ManageAtSite);
+        On("CardClose",AccountBack);
         On("Reveal",()=>{
-            if(!sample){ManageAtSite(selectedGame);return;}
+            if(!sample){ManageAtSite();return;}
             if(check)return;
             try {
                 Clipboard.SetText(AccountText("Protected").Text);
@@ -60,11 +63,15 @@ namespace YostarDesktop {
         On("Reissue",()=>ConfirmTransfer(true));
         On("Cancel",()=>ConfirmTransfer(false));
         On("Continue",()=>{
-            if(!sample){ManageAtSite(selectedGame);return;}
+            if(!sample){ManageAtSite();return;}
             sampleRevisions[selectedGame.key]++;
-            ShowTransfer(selectedGame);
+            ShowTransfer();
         });
-        Get<Grid>("Scene").SizeChanged+=(s,e)=>{if(IsOpen("AccountMenu"))PositionMenu();};
+        Get<Grid>("Scene").SizeChanged+=(s,e)=>{
+            if(IsOpen("AccountMenu"))PositionMenu();
+            if(accountRail)PositionDrawer();
+        };
+        Get<Grid>("Layout").SizeChanged+=(s,e)=>{if(accountRail)PositionDrawer();};
         window.Closed+=(s,e)=>{revision++;if(yostar!=null)yostar.Dispose();};
     }
 
@@ -95,10 +102,24 @@ namespace YostarDesktop {
         Part<Border>("AccountMenu").Margin=new Thickness(Math.Max(8,Math.Min(p.X,scene.ActualWidth-204)),p.Y+7,0,0);
     }
 
-    void DisplayAccount(bool menu){
+    // Leave the launcher's existing game buttons outside the account overlay.
+    void PositionDrawer(){
         var layout=Get<Grid>("Layout");
-        layout.IsEnabled=false;
-        layout.Effect=menu?null:(System.Windows.Media.Effects.Effect)window.FindResource("Frost");
+        double edge=(Get<Grid>("Scene").ActualWidth-layout.ActualWidth)/2+layout.ColumnDefinitions[0].ActualWidth;
+        Get<Border>("AccountShade").Margin=new Thickness(accountRail?Math.Max(0,edge):0,0,0,0);
+    }
+
+    void DisplayAccount(bool menu){
+        accountRail=!menu && section!=AccountSection.Identity;
+        var layout=Get<Grid>("Layout");
+        var stage=Get<Grid>("StageFrame");
+        var blur=(System.Windows.Media.Effects.Effect)window.FindResource("Frost");
+        layout.IsEnabled=accountRail;
+        layout.Effect=menu || accountRail?null:blur;
+        stage.IsEnabled=Btn("Options").IsEnabled=!accountRail;
+        stage.Effect=accountRail?blur:null;
+        Stack("Games").IsEnabled=true;
+        PositionDrawer();
         Part<Border>("Backdrop").Background=menu?Brushes.Transparent:BrushOf("#64000000");
         Visible("AccountMenu",menu);
         Visible("Drawer",!menu);
@@ -125,27 +146,31 @@ namespace YostarDesktop {
 
     void AccountBack(){
         if(!accountPanel.IsEnabled)return;
-        if(IsOpen("Modal")){
-            if(IsOpen("Confirmation"))ConfirmTransfer(false);else HideTransfer();
-        } else if(!busy && !IsOpen("AccountMenu") && (section==AccountSection.Transfers || section==AccountSection.Devices)){
-            LoadSection(AccountSection.Games);
-        } else CloseAccount();
+        if(IsOpen("Modal") && IsOpen("Confirmation"))ConfirmTransfer(false);
+        else if(accountRail && section!=AccountSection.Player)LoadSection(AccountSection.Player);
+        else CloseAccount();
     }
 
     void CloseAccount(){
         revision++;
         if(busy && accountPanel.IsEnabled && yostar!=null)yostar.CancelRead();
+        busy=accountRail=false;
         ClearRows();
         Visible("AccountMenu",false);
+        Visible("Modal",false);
         Show("AccountShade",false);
-        Get<Grid>("Layout").IsEnabled=true;
-        Get<Grid>("Layout").Effect=null;
+        Get<Grid>("Layout").IsEnabled=Get<Grid>("StageFrame").IsEnabled=true;
+        Btn("Options").IsEnabled=Stack("Games").IsEnabled=true;
+        Get<Grid>("Layout").Effect=Get<Grid>("StageFrame").Effect=null;
         Btn("Login").Focus();
     }
 
     void ClearRows(){
         Part<StackPanel>("Items").Children.Clear();
-        AccountText("Nickname").Text=AccountText("UserId").Text=AccountText("Protected").Text="";
+        foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","Protected","ConfirmHint"})
+            AccountText(name).Text="";
+        Part<Border>("GameIcon").Background=null;
+        Part<Border>("TransferIcon").Child=null;
         selectedGame=null;
     }
 
@@ -180,45 +205,54 @@ namespace YostarDesktop {
         } finally {busy=false;accountPanel.IsEnabled=true;}
     }
 
-    async void ManageAtSite(AccountGame game){
-        if(sample || busy || check || yostar==null)return;
-        if(IsOpen("Modal"))HideTransfer();
+    async void ManageAtSite(){
+        if(sample || busy || check || yostar==null || !accountRail ||
+            (section!=AccountSection.Devices && section!=AccountSection.Transfers) ||
+            selectedGame==null || !selectedGame.active || selectedGame.key!=active.accountKey ||
+            String.IsNullOrEmpty(selectedGame.uid))return;
         try {
-            yostar.Open(section,game==null?null:GameName(game));
-            await LoadAccount(section,true);
+            yostar.Open(section,active.jp+"  ·  UID "+selectedGame.uid);
+            await LoadAccount(section==AccountSection.Devices?section:AccountSection.Player,true);
         }catch(Exception){Feedback("无法打开官方管理页面，请重试。");}
     }
 
-    async void LoadSection(AccountSection page){
-        if(!busy)await LoadAccount(page,false);
-    }
+    async void LoadSection(AccountSection page){await LoadAccount(page,false);}
 
     async Task LoadAccount(AccountSection page,bool returned){
         int request=++revision;
+        var game=active;
+        if(busy && yostar!=null)yostar.CancelRead();
         busy=true;
         section=page;
-        bool gamesPage=page==AccountSection.Games;
+        bool player=page==AccountSection.Player;
         DisplayAccount(false);
+        ClearRows();
         Visible("Welcome",false);
         Visible("Profile",true);
-        Visible("Manage",gamesPage);
-        Visible("Official",!gamesPage && !sample);
-        Visible("Back",!gamesPage);
+        Visible("Manage",player);
+        Visible("Official",false);
+        Visible("Back",!player);
         Visible("Refresh",true);
         Visible("Loading",true);
-        Command("Refresh").IsEnabled=Command("Back").IsEnabled=Command("Official").IsEnabled=false;
+        Command("Refresh").IsEnabled=false;
         Part<StackPanel>("Manage").IsEnabled=false;
-        Command("Official").Content=page==AccountSection.Devices?"在官网管理设备":"在官网管理引继码";
-        AccountText("Title").Text=gamesPage?"个人中心":page==AccountSection.Devices?"デバイス管理":"引継ぎコード管理";
-        ClearRows();
-        AccountText("Nickname").Text=returned?"Yostar ID":Text("LoginLabel").Text;
+        AccountText("Title").Text=player?"个人中心":page==AccountSection.Devices?"デバイス管理":"引継ぎコード管理";
+        Part<Border>("GameIcon").Background=new ImageBrush(Store.Image(Path.Combine(game.Assets,"icon.png"))){Stretch=Stretch.UniformToFill};
+        AccountText("GameTitle").Text=game.jp;
+        AccountText("Nickname").Text=returned?"":nickname;
         AccountText("Summary").Text="正在读取账号资料…";
         Feedback("");
         Part<ScrollViewer>("ListScroll").ScrollToTop();
         Command("Close").Focus();
+
+        // A shared tab can process only one read at a time. Drop superseded requests
+        // before issuing a read and again before applying its response to the panel.
+        await accountRequests.WaitAsync();
         try {
-            AccountData result=sample?Demo():returned?await yostar.ReturnToProfile(page):await yostar.Read(page);
-            if(request!=revision)return;
+            if(request!=revision || game!=active)return;
+            AccountData result=sample?Demo(game.accountKey):
+                returned?await yostar.ReturnToProfile(page,game.accountKey):await yostar.Read(page,game.accountKey);
+            if(request!=revision || game!=active)return;
             if(result.error=="guest"){
                 SetNickname(null);
                 Welcome(AccountGuest);
@@ -231,170 +265,135 @@ namespace YostarDesktop {
                 return;
             }
             SetNickname(result.nickname);
-            AccountText("Nickname").Text=String.IsNullOrWhiteSpace(nickname)?"Yostar ID":nickname;
-            RenderAccount(result.games);
+            AccountText("Nickname").Text=String.IsNullOrWhiteSpace(nickname)?"—":nickname;
+            RenderAccount(result.game);
         } catch(Exception) {
-            if(request==revision)Feedback("资料格式有变化，请在 Yostar ID 中心核对。");
+            if(request==revision)AccountText("Summary").Text="资料读取失败，请刷新后重试。";
         } finally {
-            busy=false;
-            Visible("Loading",false);
-            Command("Refresh").IsEnabled=Command("Back").IsEnabled=true;
-            Command("Official").IsEnabled=!sample;
-            Part<StackPanel>("Manage").IsEnabled=true;
+            accountRequests.Release();
+            if(request==revision){
+                busy=false;
+                Visible("Loading",false);
+                Command("Refresh").IsEnabled=true;
+            }
         }
     }
 
-    static string GameName(AccountGame game){
-        switch(game.key){
-            case "azur":return "アズールレーン";
-            case "ark":return "アークナイツ";
-            case "ba":return "ブルーアーカイブ";
-            case "mj":return "雀魂";
-            case "nova":return "ステラソラ";
-            case "azurpro":return "アズールプロミリア";
-            default:return game.key??"Yostar";
-        }
-    }
-    static Border AccountIcon(AccountGame game,double size){
-        string id=null;
-        switch(game.key){
-            case "ark":id="Arknights_JP";break;
-            case "ba":id="BlueArchive_JP";break;
-            case "mj":id="MajSoul_JP";break;
-            case "nova":id="StellaSora_JP";break;
-            case "azurpro":id="AZUPRO_JP";break;
-        }
-        var icon=new Border{Width=size,Height=size,CornerRadius=new CornerRadius(size*.22),VerticalAlignment=VerticalAlignment.Center};
-        if(id!=null)icon.Background=new ImageBrush(Store.Image(Data(Path.Combine(id,"icon.png")))){Stretch=Stretch.UniformToFill};
-        else {
-            icon.Background=new LinearGradientBrush(Color.FromRgb(100,208,250),Color.FromRgb(32,80,180),65);
-            icon.Child=new TextBlock{Text=game.key=="azur"?"⚓":"Y",FontFamily=new FontFamily("Segoe UI Symbol"),
-                Foreground=Brushes.White,FontSize=size*.56,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
-        }
-        return icon;
-    }
     static TextBlock RowText(string text,double size,string color){
         return new TextBlock{Text=text,FontSize=size,Foreground=BrushOf(color),TextTrimming=TextTrimming.CharacterEllipsis,
             VerticalAlignment=VerticalAlignment.Center,ToolTip=text};
     }
-    static string Attributes(AccountGame game){
-        return String.Join("   ·   ",new[]{game.name,String.IsNullOrEmpty(game.level)?null:"Lv. "+game.level,game.server,
-            String.IsNullOrEmpty(game.level3)?null:"三麻 "+game.level3,String.IsNullOrEmpty(game.level4)?null:"四麻 "+game.level4}
-            .Where(v=>!String.IsNullOrEmpty(v)));
+    static void PlayerField(StackPanel facts,string label,string value){
+        if(String.IsNullOrWhiteSpace(value))return;
+        var row=new DockPanel();
+        var key=RowText(label,13,"#AFAFBC");
+        key.Width=146;
+        row.Children.Add(key);
+        var detail=RowText(value,15,"#F5F5FA");
+        detail.TextAlignment=TextAlignment.Right;
+        detail.FontWeight=FontWeights.SemiBold;
+        row.Children.Add(detail);
+        double divider=facts.Children.Count==0?0:1;
+        facts.Children.Add(new Border{Child=row,Padding=new Thickness(0,16,0,16),
+            BorderBrush=BrushOf("#3A3A42"),BorderThickness=new Thickness(0,divider,0,0)});
     }
 
-    void RenderAccount(AccountGame[] games){
-        bool main=section==AccountSection.Games,devices=section==AccountSection.Devices;
-        AccountText("Summary").Text=main?"連携中のゲーム   ·   "+games.Length:
-            devices?"选择游戏查看设备和最近登录时间（本地时间）":"选择游戏，查看引继码管理选项";
+    void RenderAccount(AccountGame game){
+        var summary=AccountText("Summary");
         var items=Part<StackPanel>("Items").Children;
-        if(games.Length==0)items.Add(RowText("暂无关联的游戏",14,"#C0C0CB"));
-        foreach(var game in games){
-            var row=new DockPanel();
-            var image=AccountIcon(game,main?48:40);
-            image.Margin=new Thickness(0,0,14,0);
-            row.Children.Add(image);
-            var details=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
-            var title=RowText(GameName(game),14,"#FFFFFF");
-            title.FontWeight=FontWeights.SemiBold;
-            details.Children.Add(title);
-            var card=new StackPanel();
-            if(main){
-                string info=Attributes(game);
-                if(info.Length>0)details.Children.Add(RowText(info,13,"#DFDFE6"));
-                details.Children.Add(RowText(String.IsNullOrEmpty(game.uid)?"ゲームデータなし":"UID  "+game.uid,12,"#AAABB6"));
-                row.Children.Add(details);
-                card.Children.Add(new Border{Child=row,Padding=new Thickness(15,10,15,10)});
-            }else{
-                var list=game.devices??new AccountDevice[0];
-                var indicator=RowText("›",22,"#C0C0C9");
-                DockPanel.SetDock(indicator,Dock.Right);
-                row.Children.Add(indicator);
-                string status=devices?list.Length+" 台のデバイス":String.IsNullOrEmpty(game.uid)?"連携済み":"UID  "+game.uid;
-                details.Children.Add(RowText(game.active?status:"現在利用できません",12,"#BEBEC8"));
-                row.Children.Add(details);
-                var expanded=new StackPanel{Visibility=Visibility.Collapsed,Margin=new Thickness(15,0,15,10)};
-                var button=ButtonFor(row,GameName(game),()=>{
-                    if(!devices){ShowTransfer(game);return;}
-                    bool show=expanded.Visibility!=Visibility.Visible;
-                    expanded.Visibility=show?Visibility.Visible:Visibility.Collapsed;
-                    indicator.Text=show?"−":"›";
-                    if(show && expanded.Children.Count==0)RenderDevices(game,expanded,list);
-                });
-                button.IsEnabled=game.active;
-                button.Padding=new Thickness(15,10,15,10);
-                button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-                card.Children.Add(button);
-                card.Children.Add(expanded);
-            }
-            items.Add(new Border{Child=card,Margin=new Thickness(0,0,6,8),CornerRadius=new CornerRadius(10),Background=BrushOf("#27272D")});
+        if(game==null || game.key!=active.accountKey || String.IsNullOrWhiteSpace(game.uid)){
+            summary.Text="此 Yostar ID 暂无该游戏的角色资料。";
+            return;
         }
-    }
-
-    void RenderDevices(AccountGame game,StackPanel panel,AccountDevice[] devices){
-        if(devices.Length==0)panel.Children.Add(RowText("デバイスはありません",13,"#BBBBC5"));
-        foreach(var device in devices){
-            var stack=new StackPanel();
-            string name=String.Join(" · ",new[]{device.type,device.model}.Where(v=>!String.IsNullOrEmpty(v)).Distinct());
-            stack.Children.Add(RowText(name.Length==0?"デバイス":name,13,"#F5F5F8"));
-            string last=device.last>0?DateTimeOffset.FromUnixTimeSeconds(device.last).ToLocalTime().ToString("yyyy/MM/dd  HH:mm"):"—";
-            stack.Children.Add(RowText("最終ログイン   "+last,12,"#B0B0BB"));
-            panel.Children.Add(new Border{Child=stack,Padding=new Thickness(0,8,0,8),BorderBrush=BrushOf("#404047"),BorderThickness=new Thickness(0,1,0,0)});
+        bool player=section==AccountSection.Player;
+        if(!player && !game.active){
+            summary.Text=section==AccountSection.Devices?"当前游戏暂不支持设备管理。":"当前游戏暂不支持引继码管理。";
+            return;
         }
-        if(!sample && devices.Length>0){
-            var manage=ButtonFor("前往官网选择并删除设备","在官网确认设备",()=>ManageAtSite(game));
-            manage.Foreground=BrushOf("#FFDF46");
-            manage.HorizontalAlignment=HorizontalAlignment.Right;
-            panel.Children.Add(manage);
-        }
-    }
-
-    void ShowTransfer(AccountGame game){
         selectedGame=game;
+        if(section==AccountSection.Devices){
+            var devices=game.devices??new AccountDevice[0];
+            summary.Text="UID  "+game.uid+"     ·     "+devices.Length+" 台设备";
+            if(devices.Length==0)items.Add(RowText("暂无登录设备",14,"#C0C0CB"));
+            foreach(var device in devices)items.Add(DeviceRow(device));
+            Command("Official").Content="在官网管理设备";
+            Visible("Official",!sample && devices.Length>0);
+            return;
+        }
+        summary.Text="プレイヤー情報";
+        var facts=new StackPanel();
+        PlayerField(facts,"ニックネーム",game.name);
+        PlayerField(facts,"ゲームユーザーID",game.uid);
+        PlayerField(facts,"レベル",game.level);
+        PlayerField(facts,"サーバー",game.server);
+        PlayerField(facts,"三麻段位",game.level3);
+        PlayerField(facts,"四麻段位",game.level4);
+        items.Add(new Border{Child=facts,Background=BrushOf("#27272D"),CornerRadius=new CornerRadius(12),
+            Padding=new Thickness(18,2,18,2)});
+        if(player)Part<StackPanel>("Manage").IsEnabled=true;
+        else ShowTransfer();
+    }
+
+    static Border DeviceRow(AccountDevice device){
+        var row=new DockPanel();
+        var icon=RowText(device.type=="Windows"?"\uE7F4":"\uE8EA",20,"#D7D7DF");
+        icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
+        icon.Width=37;
+        row.Children.Add(icon);
+        var stack=new StackPanel();
+        string name=String.Join(" · ",new[]{device.type,device.model}.Where(v=>!String.IsNullOrEmpty(v)).Distinct());
+        stack.Children.Add(RowText(name.Length==0?"デバイス":name,14,"#F5F5F8"));
+        string last=device.last>0?DateTimeOffset.FromUnixTimeSeconds(device.last).ToLocalTime().ToString("yyyy/MM/dd  HH:mm"):"—";
+        var date=RowText("最終ログイン   "+last,12,"#B0B0BB");
+        date.Margin=new Thickness(0,4,0,0);
+        stack.Children.Add(date);
+        row.Children.Add(stack);
+        return new Border{Child=row,Padding=new Thickness(16,12,16,12),Margin=new Thickness(0,0,0,8),
+            Background=BrushOf("#27272D"),CornerRadius=new CornerRadius(10)};
+    }
+
+    void ShowTransfer(){
+        var game=selectedGame;
         Visible("Modal",true);
         Part<Border>("Drawer").IsEnabled=false;
-        AccountText("TransferTitle").Text=GameName(game);
-        AccountText("UserId").Text=String.IsNullOrEmpty(game.uid)?"—":game.uid;
+        AccountText("TransferTitle").Text=active.jp;
+        AccountText("UserId").Text=game.uid;
         if(sample && !sampleRevisions.ContainsKey(game.key))sampleRevisions[game.key]=0;
         AccountText("Protected").Text=sample?"DEMO-"+game.key.ToUpperInvariant()+"-"+sampleRevisions[game.key].ToString("D3"):"仅在官网显示";
-        AccountText("TransferHint").Text=sample?"示例数据，仅演示界面。再发行不会改变真实账号。":"请在官网选择同一款游戏并核对 UID。引继码只在官网显示。";
-        Part<Border>("TransferIcon").Child=AccountIcon(game,60);
+        AccountText("TransferHint").Text=sample?"示例数据，仅演示界面。再发行不会改变真实账号。":"请在官网核对当前游戏和 UID。引继码只在官网显示。";
+        Part<Border>("TransferIcon").Child=new Border{CornerRadius=new CornerRadius(12),Background=Part<Border>("GameIcon").Background};
         Command("Reveal").Content=sample?"复制示例码":"在官网查看并复制";
         ConfirmTransfer(false);
     }
+
     void ConfirmTransfer(bool confirm){
+        Stack("Games").IsEnabled=!confirm;
         Visible("Transfer",!confirm);
         Visible("Confirmation",confirm);
-        AccountText("ConfirmHint").Text=sample?"只会更新本地示例码。":"请在官网核对「"+GameName(selectedGame)+"」和 UID，再确认再发行。";
+        AccountText("ConfirmHint").Text=active.jp+"  ·  UID "+selectedGame.uid+
+            (sample?"\n只会更新本地示例码。":"\n请在官网核对游戏和 UID，再确认再发行。");
         Command("Continue").Content=sample?"模拟再发行":"前往官网确认";
         Command(confirm?"Cancel":"CardClose").Focus();
     }
-    void HideTransfer(){
-        Visible("Modal",false);
-        Part<Border>("Drawer").IsEnabled=true;
-        AccountText("Protected").Text=AccountText("UserId").Text="";
-        selectedGame=null;
-        Command("Back").Focus();
-    }
 
-    static AccountData Demo(){
-        var examples=new[]{
-            new AccountGame{key="nova",name="Hikari",level="53"},
-            new AccountGame{key="azur",name="みなと",level="104",server="横須賀"},
-            new AccountGame{key="mj",name="Hikari",level3="雀士 2",level4="雀傑 1"},
-            new AccountGame{key="ark",name="ドクター",level="96"},
-            new AccountGame{key="ba",name="先生",level="88"},
-            new AccountGame{key="azurpro",name="Hikari",level="35"}
-        };
-        for(int i=0;i<examples.Length;i++){
-            examples[i].uid="DEMO-100"+i;
-            examples[i].active=true;
-            examples[i].devices=new[]{
-                new AccountDevice{type="Windows",model="Desktop",last=1796682600},
-                new AccountDevice{type="iOS",model="iPhone",last=1796534700}
-            };
+    static AccountData Demo(string key){
+        AccountGame game;
+        switch(key){
+            case "nova":game=new AccountGame{uid="DEMO-1000",name="Hikari",level="53"};break;
+            case "mj":game=new AccountGame{uid="DEMO-1002",name="Hikari",level3="雀士 2",level4="雀傑 1"};break;
+            case "ark":game=new AccountGame{uid="DEMO-1003",name="ドクター",level="96"};break;
+            case "ba":game=new AccountGame{uid="DEMO-1004",name="先生",level="88"};break;
+            case "azurpro":game=new AccountGame{uid="DEMO-1005",name="Hikari",level="35"};break;
+            default:return new AccountData{nickname="Hikari"};
         }
-        return new AccountData{nickname="Hikari",games=examples};
+        game.key=key;
+        game.active=true;
+        game.devices=new[]{
+            new AccountDevice{type="Windows",model="Desktop",last=1796682600},
+            new AccountDevice{type="iOS",model="iPhone",last=1796534700},
+            new AccountDevice{type="Android",model="Pixel",last=1796484700}
+        }.Take(key=="mj"?1:key=="ark"?3:2).ToArray();
+        return new AccountData{nickname="Hikari",game=game};
     }
 
     void AccountClick(string name){
@@ -402,38 +401,75 @@ namespace YostarDesktop {
         if(!button.IsEnabled || button.Visibility!=Visibility.Visible)throw new Exception("Inaccessible account action: "+name);
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
+    void CheckAccountSwitch(string id,string key,string uid){
+        var target=Stack("Games").Children.Cast<Button>().Single(b=>((Game)b.Tag).id==id);
+        var scene=Get<Grid>("Scene");
+        scene.Measure(new Size(1000,620));
+        scene.Arrange(new Rect(0,0,1000,620));
+        scene.UpdateLayout();
+        var point=target.TranslatePoint(new Point(target.ActualWidth/2,target.ActualHeight/2),scene);
+        // The self-test renders off screen. Raw visual hits can include collapsed panels.
+        DependencyObject hit=null;
+        VisualTreeHelper.HitTest(scene,node=>{
+            var item=node as UIElement;
+            return item!=null && (item.Visibility!=Visibility.Visible || !item.IsHitTestVisible)
+                ? HitTestFilterBehavior.ContinueSkipSelfAndChildren : HitTestFilterBehavior.Continue;
+        },result=>{hit=result.VisualHit;return HitTestResultBehavior.Stop;},new PointHitTestParameters(point));
+        if(!target.IsEnabled || hit==null || (hit!=target && !target.IsAncestorOf(hit)))
+            throw new Exception("Game rail covered: "+id+" "+hit);
+        target.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(active.id!=id || selectedGame==null || selectedGame.key!=key || selectedGame.uid!=uid ||
+           AccountText("GameTitle").Text!=active.jp || !IsOpen("Profile"))
+            throw new Exception("Incorrect account selection: "+id);
+    }
+
     void CheckAccount(){
         OpenAccount();
         Snapshot("yostar-login.png",1392,758);
         AccountClick("Preview");
         Snapshot("yostar-profile.png",1000,620);
         var rows=Part<StackPanel>("Items").Children;
-        if(rows.Count!=6 || !Text("LoginLabel").Text.Contains("Hikari"))throw new Exception("Nickname or games missing");
+        if(rows.Count!=1 || selectedGame.key!="ark" || !Text("LoginLabel").Text.Contains("Hikari"))
+            throw new Exception("Expected the current player only");
         CloseAccount();
         OpenAccount();
         Snapshot("yostar-id.png",1000,620);
         AccountClick("Personal");
+        CheckAccountSwitch("MajSoul_JP","mj","DEMO-1002");
+        Snapshot("yostar-majsoul.png",1000,620);
+        if(((StackPanel)((Border)rows[0]).Child).Children.Count!=4)throw new Exception("Mahjong ranks missing");
         AccountClick("Devices");
-        ((Button)((StackPanel)((Border)rows[0]).Child).Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(rows.Count!=1)throw new Exception("Wrong mahjong devices");
+        CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
         Snapshot("yostar-devices.png",1000,620);
+        if(section!=AccountSection.Devices || rows.Count!=3)throw new Exception("Wrong Arknights devices");
         AccountClick("Back");
         AccountClick("Transfers");
-        ((Button)((StackPanel)((Border)rows[0]).Child).Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1003")throw new Exception("Transfer selection");
+        CheckAccountSwitch("StellaSora_JP","nova","DEMO-1000");
         Snapshot("yostar-code.png",1000,620);
+        if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1000")throw new Exception("Stale transfer UID");
         AccountClick("Reissue");
         Snapshot("yostar-confirm.png",1000,620);
+        if(CanSwitchAccountGame || !AccountText("ConfirmHint").Text.Contains("DEMO-1000"))
+            throw new Exception("Reissue must lock its target");
         AccountBack();
         if(!IsOpen("Transfer") || sampleRevisions["nova"]!=0)throw new Exception("Cancel reissue");
         AccountClick("Reissue");
         AccountClick("Continue");
         if(!AccountText("Protected").Text.EndsWith("001"))throw new Exception("Preview reissue");
-        AccountBack();
-        AccountBack();
-        AccountBack();
+        CheckAccountSwitch("BlueArchive_JP","ba","DEMO-1004");
+        if(AccountText("Protected").Text!="DEMO-BA-000")throw new Exception("Cross-game transfer state");
+        AccountClick("CardClose");
+        CheckAccountSwitch("AZUPRO_JP","azurpro","DEMO-1005");
+        if(IsOpen("Modal") || AccountText("UserId").Text!="")throw new Exception("Stale transfer content");
+        CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
+        CloseAccount();
         OpenAccount();
         AccountClick("SignOut");
-        if(nickname!=null || rows.Count!=0 || Text("LoginLabel").Text!="登录" || AccountText("UserId").Text!="")
-            throw new Exception("Account data persisted");
+        if(nickname!=null || rows.Count!=0 || Text("LoginLabel").Text!="登录" || selectedGame!=null || accountRail ||
+           !Get<Grid>("StageFrame").IsEnabled || !Btn("Options").IsEnabled)
+            throw new Exception("Account data or overlay persisted");
     }
  }
 }

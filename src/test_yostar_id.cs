@@ -46,17 +46,20 @@ namespace YostarDesktop {
                         data=@"{""yostar"":{""nickname"":""テスト名"",""email"":""SENSITIVE""}}";
                         break;
                     case "/api/user/game-list":
-                        data=@"[{""key"":""azur"",""playerInfo"":{""uid"":""00042"",""level"":72,""serverName"":""A"",""nickname"":""Player""},""userInfo"":{""transCode"":""SENSITIVE""}},
-                                {""key"":""mj"",""playerInfo"":{""level3"":""three"",""level4"":""four""}},
+                        data=@"[{""key"":""azur"",""playerInfo"":{""uid"":""SENSITIVE""}},
+                                {""key"":""ark"",""playerInfo"":{""uid"":""00042"",""level"":72,""serverName"":""A"",""nickname"":""Player""},""userInfo"":{""transCode"":""SENSITIVE""}},
+                                {""key"":""mj"",""playerInfo"":{""uid"":""0400"",""level3"":""three"",""level4"":""four""}},
                                 {""key"":""unknown"",""playerInfo"":null}]";
                         break;
                     case "/api/device":
-                        data=@"[{""key"":""mj"",""isActive"":false},{""key"":""azur"",""isActive"":true,""deviceList"":[
+                        data=@"[{""key"":""mj"",""isActive"":false,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
+                                {""key"":""azur"",""isActive"":true,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
+                                {""key"":""ark"",""isActive"":true,""deviceList"":[
                             {""deviceId"":""SENSITIVE"",""id"":""SENSITIVE"",""deviceType"":""iOS"",""deviceModel"":""Phone"",""lastLoginAt"":1},
                             {""deviceType"":""Windows"",""deviceModel"":""PC"",""lastLoginAt"":1700000000}]}]";
                         break;
                     case "/api/transcode":
-                        data=@"[{""key"":""azur"",""isActive"":true,""userInfo"":{""transCode"":""SENSITIVE""}}]";
+                        data=@"[{""key"":""ark"",""isActive"":true,""userInfo"":{""transCode"":""SENSITIVE""}}]";
                         break;
                     default: unexpected=true;break;
                 }
@@ -94,36 +97,53 @@ namespace YostarDesktop {
         signed=true;
         core.Navigate(Store.Account+"user");
         await Until(()=>verified!=null && !panel.IsVisible,"verified account");
-        Require(verified.nickname=="テスト名" && verified.games==null,"identity only");
+        Require(verified.nickname=="テスト名" && verified.game==null,"identity only");
 
         paths.Clear();
-        var games=await Read(AccountSection.Games);
-        Require(games.error==null && games.games.Length==3 && games.games[0].uid=="00042" &&
-                games.games[0].server=="A" && games.games[0].level=="72" &&
-                games.games[1].level3=="three" && games.games[1].level4=="four","playerInfo");
+        var player=await Read(AccountSection.Player,"ark");
+        Require(player.error==null && player.game.key=="ark" && player.game.uid=="00042" &&
+                player.game.server=="A" && player.game.level=="72","only selected player");
         Require(paths.Count==2 && paths[1]=="/api/user/game-list","on-demand read");
-        var devices=await Read(AccountSection.Devices);
-        Require(devices.error==null && !devices.games[0].active && devices.games[1].uid=="00042" &&
-                devices.games[1].devices[0].model=="PC" && devices.games[1].devices[1].last==1,"joined and sorted devices");
-        var codes=await Read(AccountSection.Transfers);
-        Require(codes.error==null && codes.games.Length==1 && codes.games[0].active &&
-                codes.games[0].uid=="00042" && codes.games[0].devices==null && !leaked,"safe fields only");
+        var mahjong=await Read(AccountSection.Player,"mj");
+        Require(mahjong.game.uid=="0400" && mahjong.game.level3=="three" && mahjong.game.level4=="four","mahjong ranks");
+        var devices=await Read(AccountSection.Devices,"ark");
+        Require(devices.error==null && devices.game.active && devices.game.uid=="00042" &&
+                devices.game.devices.Length==2 && devices.game.devices[0].model=="PC" &&
+                devices.game.devices[1].last==1,"join devices by key, not list position");
+        var inactive=await Read(AccountSection.Devices,"mj");
+        Require(!inactive.game.active && inactive.game.devices==null,"inactive page leaked devices");
+        var codes=await Read(AccountSection.Transfers,"ark");
+        Require(codes.error==null && codes.game.active && codes.game.uid=="00042" &&
+                codes.game.devices==null && !leaked,"safe fields only");
+        var absent=await Read(AccountSection.Transfers,"mj");
+        Require(!absent.game.active && absent.game.uid=="0400","no fallback to another game");
+        paths.Clear();
+        var unlinked=await Read(AccountSection.Devices,"ba");
+        Require(unlinked.error==null && unlinked.game==null && paths.Count==2,"unlinked game should not request devices");
+        var empty=await Read(AccountSection.Transfers,"unknown");
+        Require(empty.game.uid=="" && !empty.game.active && paths.Count==4,"no player, no management");
+        Require((await Read(AccountSection.Player,"")).error=="unavailable" && paths.Count==4,"empty game key");
+        var superseded=Read(AccountSection.Devices,"ark");
+        CancelRead();
+        Require((await superseded).error!=null,"cancel previous game read");
+        var switched=await Read(AccountSection.Devices,"mj");
+        Require(switched.game.key=="mj" && switched.game.devices==null,"late result after a switch");
         redirect=true;
-        Require((await Read(AccountSection.Games)).error=="unavailable" && !unexpected,"no redirect");
+        Require((await Read(AccountSection.Player,"ark")).error=="unavailable" && !unexpected,"no redirect");
         redirect=false;
         unavailable=true;
-        Require((await Read(AccountSection.Games)).error=="unavailable","network failure");
+        Require((await Read(AccountSection.Player,"ark")).error=="unavailable","network failure");
         unavailable=false;
         foreach(var section in new[]{AccountSection.Devices,AccountSection.Transfers}){
             string route=section==AccountSection.Devices?"device":"trans-code";
             var close=CloseManagement(core,Store.Account+route);
             Open(section,"Test");
             await close;
-            var refreshed=await ReturnToProfile(section);
-            Require(refreshed.error==null && core.Source==Store.Account+"user","refresh after management "+section+" "+refreshed.error+" "+loaded+" "+core.Source+" "+paths.Count+" "+reading);
+            var refreshed=await ReturnToProfile(section,"ark");
+            Require(refreshed.error==null && refreshed.game.key=="ark" && core.Source==Store.Account+"user","refresh after management "+section+" "+refreshed.error+" "+loaded+" "+core.Source+" "+paths.Count+" "+reading);
         }
         signed=false;
-        Require((await Read(AccountSection.Games)).error=="guest","expired session");
+        Require((await Read(AccountSection.Player,"ark")).error=="guest","expired session");
         Require(!leaked && !unexpected,"unexpected data or requests");
         await ClearSession();
         Require(view==null && !panel.IsVisible,"clear session");

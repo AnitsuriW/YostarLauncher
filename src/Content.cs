@@ -13,7 +13,7 @@ using System.Windows.Media.Imaging;
 
 namespace YostarDesktop {
  public sealed class Game {
-    public string id, name, jp, en, site, news, cdn, exe, process;
+    public string id, accountKey, name, jp, en, site, news, cdn, exe, process;
     public string[] args;
     public string Assets { get {return Path.Combine(Store.Root,"assets",id);} }
     public string LocalFile { get {return Path.Combine(Store.Profile,id+".json");} }

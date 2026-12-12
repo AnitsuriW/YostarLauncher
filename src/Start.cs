@@ -173,8 +173,11 @@ namespace YostarDesktop {
             PlayState();
         };
         window.PreviewKeyDown+=(s,e)=>{
+            int index=(int)e.Key-(int)Key.D1;
+            bool switchGame=Keyboard.Modifiers==ModifierKeys.Control && index>=0 && index<games.Length;
             if(Get<Border>("AccountShade").Visibility==Visibility.Visible){
                 if(e.Key==Key.Escape){AccountBack();e.Handled=true;}
+                else if(switchGame && CanSwitchAccountGame){Select(games[index]);e.Handled=true;}
                 return;
             }
             if(Get<Grid>("Panel").Visibility==Visibility.Visible){
@@ -186,8 +189,7 @@ namespace YostarDesktop {
             if(faces!=null&&e.Key==Key.F8)ToggleFonts();
             if(e.Key==Key.F5)Refresh(active);
             if(e.Key==Key.F11)ToggleImmersive();
-            int index=(int)e.Key-(int)Key.D1;
-            if(Keyboard.Modifiers==ModifierKeys.Control && index>=0 && index<games.Length)Select(games[index]);
+            if(switchGame)Select(games[index]);
         };
         Select(games.FirstOrDefault(g=>g.id==Store.Config.selected)??games[0]);
         if(!check)window.Dispatcher.InvokeAsync(()=>CheckOthers(active));
@@ -219,6 +221,7 @@ namespace YostarDesktop {
         FitWallpaper();
     }
     void Select(Game g) {
+        if(accountRail && (!CanSwitchAccountGame || g==active))return;
         active=g;tab=page=0;
         Store.Config.selected=g.id;if(!check)Save();
         foreach(Button b in Stack("Games").Children)
@@ -231,6 +234,7 @@ namespace YostarDesktop {
         Artwork.PositionButton(art,startArt,Btn("Play"));
         art.Source=Btn("Play").IsMouseOver?hoverArt:startArt;
         Paint();
+        if(accountRail)LoadSection(section);
         if(!check && DateTime.UtcNow-g.Checked>TimeSpan.FromMinutes(10))
             window.Dispatcher.InvokeAsync(()=>Refresh(g));
     }
