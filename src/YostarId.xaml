@@ -1,0 +1,63 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="Manual"
+ Background="#19191C" Foreground="White" FontFamily="Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Foreground" Value="White"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="10,7"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="#414145"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Background" Value="#28556F"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".45"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+   <Setter Property="Background" Value="Transparent"/>
+  </Style>
+  <Style x:Key="Icon" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+   <Setter Property="FontSize" Value="14"/>
+   <Setter Property="Height" Value="32"/>
+   <Setter Property="Width" Value="32"/>
+   <Setter Property="Padding" Value="0"/>
+  </Style>
+ </Window.Resources>
+ <Grid>
+  <Grid.RowDefinitions><RowDefinition Height="58"/><RowDefinition/><RowDefinition Height="42"/></Grid.RowDefinitions>
+  <DockPanel Margin="19,0,12,0">
+   <Button Name="ClosePage" DockPanel.Dock="Right" Style="{StaticResource Icon}" ToolTip="关闭 (Esc)" AutomationProperties.Name="关闭">
+    <Path Stroke="White" StrokeThickness="1.8" Data="M0,0 L4,4 M8,8 L12,12 M0,12 L4,8 M8,4 L12,0"/>
+   </Button>
+   <Button Name="Reload" DockPanel.Dock="Right" Style="{StaticResource Icon}" Content="&#xE72C;" ToolTip="重新打开官网" AutomationProperties.Name="重新打开官网"/>
+   <Button Name="SwitchSite" DockPanel.Dock="Right" Foreground="#8BE1FF" Margin="0,0,6,0" VerticalAlignment="Center"/>
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock Name="Caption" FontSize="15" FontWeight="SemiBold"/>
+    <TextBlock Name="Origin" FontFamily="Segoe UI" Foreground="#BCC0C7" FontSize="12" TextTrimming="CharacterEllipsis"/>
+   </StackPanel>
+  </DockPanel>
+  <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="338">
+   <ProgressBar Name="Busy" IsIndeterminate="True" Height="3" Width="112" Foreground="#73DFFF" BorderThickness="0" Background="#39393D" Margin="0,0,0,18"/>
+   <TextBlock Name="Notice" TextAlignment="Center" TextWrapping="Wrap" Foreground="#D0D1D5" LineHeight="23"/>
+   <Button Name="Retry" Content="重新加载" Background="#39393D" Margin="0,18,0,0" HorizontalAlignment="Center" Visibility="Collapsed"/>
+  </StackPanel>
+  <Grid Name="PageHost" Grid.Row="1"/>
+  <DockPanel Grid.Row="2" LastChildFill="False" Margin="8,0" TextElement.FontSize="12">
+   <Button Name="Forget" DockPanel.Dock="Left" Content="清除本机登录" Foreground="#C5C5CB"/>
+   <Button Name="External" DockPanel.Dock="Right" Foreground="#C5C5CB" ToolTip="默认浏览器使用自己的登录状态">
+    <StackPanel Orientation="Horizontal">
+     <TextBlock Text="在浏览器中打开"/>
+     <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8A7;" VerticalAlignment="Center" Margin="7,0,0,0"/>
+    </StackPanel>
+   </Button>
+  </DockPanel>
+ </Grid>
+</Window>
