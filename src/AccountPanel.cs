@@ -15,6 +15,7 @@ namespace YostarDesktop {
     YostarId yostar;
     AccountSection section;
     AccountGame selectedGame;
+    AccountDevice reviewedDevice;
     string nickname;
     bool busy,accountRail,openedManagement;
     readonly SemaphoreSlim accountRequests=new SemaphoreSlim(1,1);
@@ -162,6 +163,7 @@ namespace YostarDesktop {
         Part<Border>("GameIcon").Background=null;
         Part<Border>("TransferIcon").Child=null;
         selectedGame=null;
+        reviewedDevice=null;
     }
 
     async Task<AccountData> ShowLogin(){
@@ -212,6 +214,10 @@ namespace YostarDesktop {
     async void LoadSection(AccountSection page){
         int request=++revision;
         var game=active;
+        var previous=page==section && selectedGame!=null && selectedGame.key==game.accountKey?selectedGame:null;
+        var previousName=nickname;
+        var target=reviewedDevice;
+        bool returning=openedManagement;
         if(busy && yostar!=null)yostar.CancelRead();
         busy=true;
         section=page;
@@ -255,6 +261,11 @@ namespace YostarDesktop {
             SetNickname(result.nickname);
             AccountText("Nickname").Text=String.IsNullOrWhiteSpace(nickname)?"—":nickname;
             RenderAccount(result.game);
+            if(previous!=null && selectedGame!=null && previous.uid==selectedGame.uid && previousName==nickname){
+                if(page==AccountSection.Devices)Feedback(DeviceChange(previous,selectedGame,target));
+                if(page==AccountSection.Transfers && returning)
+                    AccountText("TransferNote").Text="已刷新管理状态。列表不显示再发行结果，请在游戏或 Yostar ID 中心核对。";
+            }
         } catch(Exception) {
             if(request==revision)AccountText("Summary").Text="资料读取失败，请刷新后重试。";
         } finally {
@@ -301,7 +312,8 @@ namespace YostarDesktop {
         selectedGame=game;
         if(section==AccountSection.Devices){
             var devices=game.devices??new AccountDevice[0];
-            summary.Text="UID  "+game.uid+"     ·     "+devices.Length+" 台设备";
+            summary.Text="UID  "+game.uid+"     ·     "+game.deviceCount+" 台设备"+
+                (game.deviceCount>devices.Length?"（显示前 "+devices.Length+" 台）":"");
             if(devices.Length==0)items.Add(RowText("暂无登录设备",14,"#C0C0CB"));
             foreach(var device in devices)items.Add(DeviceRow(device));
             return;
@@ -331,6 +343,18 @@ namespace YostarDesktop {
         icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
         icon.Width=46;
         return icon;
+    }
+
+    // A display record can change on login. Never infer a successful revocation from a missing row.
+    static string DeviceChange(AccountGame before,AccountGame after,AccountDevice target){
+        string count=before.deviceCount==after.deviceCount?"刷新前后均为 "+after.deviceCount+" 台设备。":
+            "设备数量从 "+before.deviceCount+" 台变为 "+after.deviceCount+" 台。";
+        if(target==null || before.devices==null || after.devices==null ||
+           before.deviceCount!=before.devices.Length || after.deviceCount!=after.devices.Length)
+            return count;
+        Func<AccountDevice,bool> matches=d=>d.type==target.type && d.model==target.model && d.last==target.last;
+        if(before.devices.Count(matches)!=1)return count;
+        return count+(after.devices.Any(matches)?"所选记录仍在列表中。":"未找到与原型号和登录时间相符的记录。");
     }
 
     static string DeviceName(AccountDevice device){
@@ -390,6 +414,7 @@ namespace YostarDesktop {
         if(!CanManage() || removing!=(device!=null) ||
            (removing && (selectedGame.devices==null || !selectedGame.devices.Contains(device))))return;
         openedManagement=false;
+        reviewedDevice=device;
         LockGames(true);
         Part<Border>("Drawer").IsEnabled=false;
         Visible("Modal",true);
@@ -411,6 +436,7 @@ namespace YostarDesktop {
 
     void CloseManagementGuide(){
         if(openedManagement){LoadSection(section);return;}
+        reviewedDevice=null;
         LockGames(false);
         bool transfer=section==AccountSection.Transfers;
         Visible("Confirmation",false);
@@ -459,6 +485,7 @@ namespace YostarDesktop {
             new AccountDevice{type="iOS",model="iPhone",last=1796534700},
             new AccountDevice{type="Android",model="Pixel",last=1796484700}
         }.Take(key=="mj"?1:key=="ark"?4:2).ToArray();
+        game.deviceCount=game.devices.Length;
         return new AccountData{nickname="テスト",game=game};
     }
 
@@ -534,6 +561,7 @@ namespace YostarDesktop {
         if(platforms.Select(t=>(DeviceIcon(t) as Image).Source).Distinct().Count()!=4)
             throw new Exception("Platform graphics missing");
         if(section!=AccountSection.Devices || rows.Count!=4)throw new Exception("Wrong Arknights devices");
+        if(IsOpen("Feedback"))throw new Exception("Compared two different games");
         var remove=((DockPanel)((Border)rows[0]).Child).Children.OfType<Button>().Single();
         remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Snapshot("yostar-device-guide.png",1000,620);
@@ -551,8 +579,22 @@ namespace YostarDesktop {
         AccountClick("Cancel");
         if(IsOpen("Modal") || openedManagement || section!=AccountSection.Devices || rows.Count!=4 || !CanSwitchAccountGame)
             throw new Exception("Device refresh after returning");
+        if(!AccountText("Feedback").Text.Contains("仍在列表中") || reviewedDevice!=null)
+            throw new Exception("Unchanged device not reported");
         remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(IsOpen("Modal"))throw new Exception("Stale device selected after refresh");
+        var extra=new AccountDevice{type="Android",model="Test",last=1};
+        selectedGame.devices=selectedGame.devices.Concat(new[]{extra}).ToArray();
+        selectedGame.deviceCount=selectedGame.devices.Length;
+        ShowManagementGuide(extra);
+        AccountClick("Continue");
+        AccountClick("Cancel");
+        if(!AccountText("Feedback").Text.Contains("5 台变为 4 台") || !AccountText("Feedback").Text.Contains("未找到"))
+            throw new Exception("Missing server list comparison");
+        Snapshot("yostar-devices-refreshed.png",1000,620);
+        selectedGame.uid="OTHER";
+        AccountClick("Refresh");
+        if(IsOpen("Feedback"))throw new Exception("Compared different players");
         AccountClick("Back");
         AccountClick("Transfers");
         if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1003" ||
@@ -580,8 +622,11 @@ namespace YostarDesktop {
         AccountBack();
         if(!IsOpen("Transfer") || openedManagement || !CanSwitchAccountGame || AccountText("UserId").Text!="DEMO-1000")
             throw new Exception("Transfer refresh after returning");
+        if(!AccountText("TransferNote").Text.Contains("不显示再发行结果"))
+            throw new Exception("Availability is not evidence of reissue");
         CheckAccountSwitch("BlueArchive_JP","ba","DEMO-1004");
-        if(AccountText("UserId").Text!="DEMO-1004")throw new Exception("Cross-game transfer state");
+        if(AccountText("UserId").Text!="DEMO-1004" || AccountText("TransferNote").Text.Contains("不显示再发行结果"))
+            throw new Exception("Cross-game transfer state");
         AccountClick("CardClose");
         CheckAccountSwitch("AZUPRO_JP","azurpro","DEMO-1005");
         if(IsOpen("Modal") || AccountText("UserId").Text!="")throw new Exception("Stale transfer content");
