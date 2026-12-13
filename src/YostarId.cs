@@ -14,10 +14,11 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
 namespace YostarDesktop {
- internal enum AccountSection { Identity, Player, Devices, Transfers }
+ internal enum AccountSection { Identity, Player, Devices, Transfers, Gacha }
  internal sealed class AccountData {
     public string nickname,error;
     public AccountGame game;
+    public GachaPage gacha;
     public static AccountData Failure(string error="unavailable"){return new AccountData{error=error};}
  }
  internal sealed class AccountGame {
@@ -235,9 +236,10 @@ namespace YostarDesktop {
     }
 
     // Fetch in the original tab. No cookie access, auth requests or replay of HAR traffic.
-    public async Task<AccountData> Read(AccountSection section,string gameKey){
+    public async Task<AccountData> Read(AccountSection section,string gameKey,GachaQuery query=null){
         if(disposed || reading || view==null || !loaded)return AccountData.Failure();
         if(section!=AccountSection.Identity && String.IsNullOrWhiteSpace(gameKey))return AccountData.Failure();
+        if(section==AccountSection.Gacha && (gameKey!="ark" || query==null || query.index<1))return AccountData.Failure();
         var core=view.CoreWebView2;
         if(!Official(core.Source))return AccountData.Failure("guest");
         int current=generation;
@@ -249,9 +251,13 @@ namespace YostarDesktop {
                 string msg=e.TryGetWebMessageAsString();
                 if(msg==null || msg.Length>1024*1024 || !msg.StartsWith(nonce,StringComparison.Ordinal))return;
                 var data=new JavaScriptSerializer{RecursionLimit=10}.Deserialize<AccountData>(msg.Substring(nonce.Length));
-                if(data==null || data.error!=null || data.nickname==null || data.nickname.Length>96 ||
-                    (data.game!=null && (section==AccountSection.Identity || data.game.key!=gameKey)))
+                if(data==null || data.error!=null)
                     next.TrySetResult(AccountData.Failure(data!=null && data.error=="guest"?"guest":"unavailable"));
+                else if(section==AccountSection.Gacha)
+                    next.TrySetResult(data.gacha!=null && data.gacha.Valid(query)?data:AccountData.Failure());
+                else if(data.nickname==null || data.nickname.Length>96 ||
+                    (data.game!=null && (section==AccountSection.Identity || data.game.key!=gameKey)))
+                    next.TrySetResult(AccountData.Failure());
                 else next.TrySetResult(data);
             } catch(Exception){ /* Ignore unrelated messages from site scripts. */ }
         };
@@ -260,7 +266,7 @@ namespace YostarDesktop {
         try {
             core.WebMessageReceived+=handler;
             var deadline=Task.Delay(13000);
-            string args=new JavaScriptSerializer().Serialize(new[]{section.ToString(),nonce,gameKey});
+            string args=new JavaScriptSerializer().Serialize(new object[]{section.ToString(),nonce,gameKey,query});
             var script=core.ExecuteScriptAsync("void ("+reader+").apply(null,"+args+")");
             if(await Task.WhenAny(script,deadline)!=script)return AccountData.Failure();
             await script;

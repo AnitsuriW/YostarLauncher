@@ -1,0 +1,261 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace YostarDesktop {
+ internal sealed class GachaQuery {
+    public string type;
+    public int index;
+    public bool refresh;
+ }
+
+ internal sealed class GachaDraw {
+    public string name,pool,time;
+    public int stars;
+ }
+
+ internal sealed class GachaPage {
+    public const int Size=10;
+    public string[] types;
+    public string type;
+    public int index,count;
+    public GachaDraw[] rows;
+    public int Pages {get{return count<=0?1:1+(count-1)/Size;}}
+
+    public bool Valid(GachaQuery query){
+        if(count<0 || index<1 || index>Pages || rows==null ||
+           rows.Length!=Math.Min(Size,count-(index-1)*Size))return false;
+        if(types!=null){
+            if(types.Length==0)return type=="" && count==0;
+            if(!types.Contains(type) || types.Any(t=>String.IsNullOrWhiteSpace(t) || t.Length>96))return false;
+            if(type!=query.type && (types.Contains(query.type) || index!=1))return false;
+        }else if(query.refresh || String.IsNullOrWhiteSpace(query.type) || type!=query.type)return false;
+        if(type==query.type && index!=Math.Min(query.index,Pages))return false;
+        return rows.All(row=>row!=null && !String.IsNullOrWhiteSpace(row.name) && row.name.Length<=96 &&
+            row.pool!=null && row.pool.Length<=96 && row.time!=null && row.time.Length==19 &&
+            row.stars>=0 && row.stars<=6);
+    }
+ }
+
+ internal sealed partial class Desktop {
+    ComboBox GachaPools {get{return Part<ComboBox>("GachaPools");}}
+    UniformGrid GachaRows {get{return Part<UniformGrid>("GachaRows");}}
+    StackPanel GachaNumbers {get{return Part<StackPanel>("GachaNumbers");}}
+    bool settingPools;
+    string gachaType;
+    int gachaIndex=1;
+
+    void InitGacha(){
+        On("Gacha",()=>LoadGacha(null,1,true));
+        On("GachaPrev",()=>LoadGacha(gachaType,gachaIndex-1));
+        On("GachaNext",()=>LoadGacha(gachaType,gachaIndex+1));
+        On("GachaRetry",RefreshGacha);
+        GachaPools.SelectionChanged+=(s,e)=>{
+            var choice=GachaPools.SelectedItem as string;
+            if(!settingPools && choice!=null && choice!=gachaType)LoadGacha(choice,1);
+        };
+    }
+
+    void RefreshGacha(){LoadGacha(gachaType,gachaIndex,true);}
+
+    void ClearGacha(){
+        gachaType=null;
+        gachaIndex=1;
+        GachaPools.IsDropDownOpen=false;
+        GachaPools.ItemsSource=null;
+        GachaPools.ToolTip=null;
+        GachaRows.Children.Clear();
+        GachaNumbers.Children.Clear();
+        AccountText("GachaCount").Text="";
+        Visible("Gacha",false);
+        Visible("GachaPools",false);
+        Visible("GachaPanel",false);
+        Visible("GachaCount",false);
+        Visible("ListScroll",true);
+        Part<Border>("Drawer").Width=488;
+    }
+
+    async void LoadGacha(string type,int index,bool refresh=false){
+        if(!accountRail || active.accountKey!="ark" || selectedGame==null || selectedGame.key!="ark" ||
+           (section!=AccountSection.Player && section!=AccountSection.Gacha) || index<1)return;
+        var query=new GachaQuery{type=type,index=index,refresh=refresh};
+        var player=selectedGame;
+        int request=++revision;
+        if(busy && yostar!=null)yostar.CancelRead();
+        busy=true;
+        section=AccountSection.Gacha;
+        gachaType=type;
+        gachaIndex=index;
+        Part<Border>("Drawer").Width=656;
+        AccountText("Title").Text="ガチャ記録";
+        AccountText("Summary").Text="UID  "+player.uid;
+        Visible("Manage",false);
+        Visible("ListScroll",false);
+        Visible("Back",true);
+        Visible("GachaPanel",true);
+        Visible("GachaCount",false);
+        Visible("GachaPages",false);
+        Visible("GachaTable",false);
+        Visible("GachaBlank",false);
+        Visible("Loading",true);
+        Command("Refresh").IsEnabled=false;
+        GachaNumbers.Children.Clear();
+        GachaRows.Children.Clear();
+        if(type==null)Command("Back").Focus();
+
+        // Share the login tab with the profile reader. A later pool, game or close wins.
+        await accountRequests.WaitAsync();
+        try {
+            if(request!=revision || player!=selectedGame)return;
+            var data=check?TestGacha(query):await yostar.Read(AccountSection.Gacha,"ark",query);
+            if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
+            if(data.error=="guest"){
+                ClearRows();
+                SetNickname(null);
+                Welcome(AccountGuest);
+            }else if(data.error!=null || data.gacha==null){
+                GachaNotice("ガチャ記録を読み込めませんでした。",true);
+            }else RenderGacha(data.gacha);
+        }catch(Exception){
+            if(request==revision)GachaNotice("ガチャ記録を読み込めませんでした。",true);
+        }finally{
+            accountRequests.Release();
+            if(request==revision){
+                busy=false;
+                Visible("Loading",false);
+                Command("Refresh").IsEnabled=true;
+            }
+        }
+    }
+
+    void GachaNotice(string message,bool retry){
+        Visible("GachaTable",false);
+        Visible("GachaPages",false);
+        Visible("GachaBlank",true);
+        Visible("GachaRetry",retry);
+        AccountText("GachaNotice").Text=message;
+    }
+
+    void RenderGacha(GachaPage result){
+        gachaType=result.type;
+        gachaIndex=result.index;
+        settingPools=true;
+        try {
+            if(result.types!=null)GachaPools.ItemsSource=result.types;
+            GachaPools.SelectedItem=gachaType;
+            GachaPools.ToolTip=gachaType;
+            Visible("GachaPools",GachaPools.Items.Count>0);
+        }finally{settingPools=false;}
+        if(GachaPools.Items.Count==0){GachaNotice("現在選択できるスカウトはありません。",false);return;}
+        if(GachaPools.SelectedIndex<0){GachaNotice("スカウトの一覧を更新してください。",true);return;}
+        int first=(gachaIndex-1)*GachaPage.Size;
+        AccountText("GachaCount").Text=result.count==0?"0 件":
+            (first+1)+"–"+(first+result.rows.Length)+"  /  "+result.count+" 件";
+        Visible("GachaCount",true);
+        if(result.count==0){GachaNotice("このスカウトの記録はありません。",false);return;}
+        foreach(var row in result.rows)GachaRows.Children.Add(DrawRow(row));
+        Visible("GachaTable",true);
+        Visible("GachaPages",true);
+        Command("GachaPrev").IsEnabled=gachaIndex>1;
+        Command("GachaNext").IsEnabled=gachaIndex<result.Pages;
+        int lastPage=0;
+        int start=Math.Max(1,Math.Min(gachaIndex-2,result.Pages-4));
+        foreach(int number in Enumerable.Range(start,Math.Min(5,result.Pages)).Concat(new[]{1,result.Pages}).Distinct().OrderBy(i=>i)){
+            if(number>lastPage+1)GachaNumbers.Children.Add(RowText(" … ",12,"#ACACAC"));
+            int destination=number;
+            var chip=ButtonFor(number.ToString(),number+" ページ",()=>LoadGacha(gachaType,destination));
+            chip.Padding=new Thickness(6,0,6,0);
+            chip.MinWidth=chip.Height=32;
+            chip.Margin=new Thickness(2,0,2,0);
+            if(number==gachaIndex){
+                chip.Foreground=Brushes.Black;
+                chip.Background=BrushOf("#EEEEEE");
+                chip.FontWeight=FontWeights.SemiBold;
+                chip.Focusable=chip.IsHitTestVisible=false;
+            }
+            GachaNumbers.Children.Add(chip);
+            lastPage=number;
+        }
+    }
+
+    static Border DrawRow(GachaDraw row){
+        var grid=new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(226)});
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(164)});
+        string tone=row.stars==6?"#FFDC38":row.stars==5?"#FFB45E":row.stars==4?"#CCABF6":"#C8C8CB";
+        var line=new DockPanel{Margin=new Thickness(0,0,10,0)};
+        var badge=RowText(row.stars>0?"★ "+row.stars:"—",12,tone);
+        badge.TextAlignment=TextAlignment.Center;
+        badge.FontWeight=FontWeights.SemiBold;
+        line.Children.Add(new Border{Child=badge,Width=42,Height=24,CornerRadius=new CornerRadius(6),
+            Background=BrushOf("#21"+tone.Substring(1)),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,10,0)});
+        var name=RowText(row.name,14,row.stars>=5?tone:"#F3F3F3");
+        name.FontWeight=FontWeights.SemiBold;
+        line.Children.Add(name);
+        grid.Children.Add(line);
+        var pool=RowText(String.IsNullOrEmpty(row.pool)?"—":row.pool,13,"#D6D6DB");
+        Grid.SetColumn(pool,1);
+        grid.Children.Add(pool);
+        var time=RowText(row.time,13,"#C6C6CC");
+        time.FontFamily=new FontFamily("Segoe UI");
+        time.TextAlignment=TextAlignment.Right;
+        Grid.SetColumn(time,2);
+        grid.Children.Add(time);
+        return new Border{Child=grid,Padding=new Thickness(16,0,16,0),BorderThickness=new Thickness(0,1,0,0),
+            BorderBrush=BrushOf("#373739")};
+    }
+
+    // Synthetic data for the launcher's offline --self-test only.
+    static AccountData TestGacha(GachaQuery query){
+        var types=new[]{"スタンダードスカウト","中堅スカウト","リミテッドスカウト","スペシャルスカウト"};
+        int slot=Array.IndexOf(types,query.type);
+        if(slot<0)slot=1;
+        int count=new[]{5,0,94,30}[slot];
+        int first=(query.index-1)*GachaPage.Size;
+        var names=new[]{"フェン","クオーラ","アーミヤ","メランサ","エクシア","カーディ","ジェシカ","クルース","アズリウス","ビーグル"};
+        var stars=new[]{3,4,5,3,6,3,4,3,5,3};
+        var page=new GachaPage{types=query.refresh?types:null, type=types[slot], index=query.index, count=count,
+            rows=Enumerable.Range(first,Math.Min(GachaPage.Size,count-first)).Select(i=>new GachaDraw{
+                name=names[i%10],stars=stars[i%10],pool=i%10<6?"テストスカウト A":"テストスカウト B",
+                time=new DateTime(2026,12,1,18,30,0).AddMinutes(-i*3).ToString("yyyy-MM-dd HH:mm:ss")
+            }).ToArray()};
+        return page.Valid(query)?new AccountData{gacha=page}:AccountData.Failure();
+    }
+
+    void CheckGacha(){
+        AccountClick("Gacha");
+        Snapshot("yostar-gacha-empty.png",1000,620);
+        if(section!=AccountSection.Gacha || GachaPools.SelectedIndex!=1 || !IsOpen("GachaBlank") ||
+           IsOpen("GachaPages") || IsOpen("GachaRetry"))throw new Exception("Empty default pool");
+        GachaPools.SelectedIndex=2;
+        Snapshot("yostar-gacha.png",1392,758);
+        CheckRail();
+        if(GachaRows.Children.Count!=10 || !IsOpen("GachaTable") || Command("GachaPrev").IsEnabled ||
+           !Command("GachaNext").IsEnabled || AccountText("GachaCount").Text!="1–10  /  94 件")
+            throw new Exception("First gacha page");
+        AccountClick("GachaNext");
+        AccountClick("Refresh");
+        if(gachaIndex!=2 || GachaPools.SelectedIndex!=2)throw new Exception("Gacha refresh changed selection");
+        GachaNumbers.Children.OfType<Button>().Last().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Snapshot("yostar-gacha-last.png",1000,620);
+        if(gachaIndex!=10 || GachaRows.Children.Count!=4 || Command("GachaNext").IsEnabled ||
+           AccountText("GachaCount").Text!="91–94  /  94 件")throw new Exception("Last gacha page");
+        AccountClick("GachaPrev");
+        if(gachaIndex!=9)throw new Exception("Previous gacha page");
+        GachaPools.SelectedIndex=3;
+        if(gachaIndex!=1 || GachaRows.Children.Count!=10)throw new Exception("Gacha pool change");
+        AccountBack();
+        if(section!=AccountSection.Player || !IsOpen("Gacha") || IsOpen("GachaPanel"))throw new Exception("Gacha back");
+        AccountClick("Gacha");
+        GachaPools.SelectedIndex=0;
+        CheckAccountSwitch("MajSoul_JP","mj","DEMO-1002");
+        if(section!=AccountSection.Player || IsOpen("Gacha") || GachaPools.Items.Count!=0 || GachaRows.Children.Count!=0)
+            throw new Exception("Gacha data visible in another game");
+        CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
+    }
+ }
+}

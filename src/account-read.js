@@ -1,5 +1,5 @@
 // Run in the ID Center tab. Only this projection may leave the page.
-async (section, requestId, gameKey) => {
+async (section, requestId, gameKey, query) => {
     "use strict";
     if (location.origin !== "https://account.yostar.co.jp") return;
     const controller = new AbortController();
@@ -15,6 +15,7 @@ async (section, requestId, gameKey) => {
         if (response.status === 401 || response.status === 403) throw "guest";
         if (!response.ok) throw "network";
         const body = await response.json();
+        if (body && (body.code === 401 || body.code === 403)) throw "guest";
         if (!body || body.code !== 0 || body.data == null)
             throw path === "/api/user/detail" ? "guest" : "unavailable";
         return body.data;
@@ -39,7 +40,54 @@ async (section, requestId, gameKey) => {
                 ? d.lastLoginAt : 0
         };
     }
+    function draw(row, type) {
+        if (!row || (row.typeName && row.typeName !== type) || !text(row.charName)) throw "unavailable";
+        const stars = /^([1-6])(?:星|★)?$/.exec(text(row.star));
+        let time = text(row.atStr);
+        // The ID Center displays JST even on a machine in another time zone.
+        if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(time)) {
+            if (!Number.isSafeInteger(row.at) || row.at <= 0) throw "unavailable";
+            time = new Date(row.at + 9 * 3600000).toISOString().slice(0,19).replace("T"," ");
+        }
+        return { name: text(row.charName), pool: text(row.poolName), stars: stars ? Number(stars[1]) : 0, time };
+    }
+    async function gacha() {
+        if (gameKey !== "ark" || !query || !Number.isInteger(query.index) || query.index < 1) throw "unavailable";
+        let type = text(query.type), index = query.index, types = null;
+        if (!type || query.refresh) {
+            const menu = await read("/api/game/gacha-types?key=ark");
+            if (!Array.isArray(menu.types)) throw "unavailable";
+            types = menu.types.map(text);
+            if (!types.length) return {types, type:"", index:1, count:0, rows:[]};
+            if (types.some(t => !t) || new Set(types).size !== types.length) throw "unavailable";
+            if (!types.includes(type)) {
+                type = types[menu.default] || types[0];
+                index = 1;
+            }
+        }
+        // Pool names are the API keys. The menu default is zero-based, pages start at 1.
+        const size = 10;
+        async function page(i) {
+            const params = new URLSearchParams({key:"ark", index:i, size, type});
+            const data = await read("/api/game/gachas?" + params);
+            if (!Array.isArray(data.rows) || data.rows.length > size || !Number.isInteger(data.count) ||
+                data.count < 0 || data.count > 2147483647) throw "unavailable";
+            return data;
+        }
+        let data = await page(index);
+        const last = Math.max(1, Math.ceil(data.count / size));
+        if (index > last) {
+            index = last;
+            if (data.count) data = await page(index);
+        }
+        if (data.rows.length !== Math.min(size, data.count - (index - 1) * size)) throw "unavailable";
+        return {types, type, index, count:data.count, rows:data.rows.map(row => draw(row, type))};
+    }
     try {
+        if (section === "Gacha") {
+            send({gacha: await gacha()});
+            return;
+        }
         const detail = await read("/api/user/detail");
         if (!detail.yostar) throw "guest";
         const profile = { nickname: text(detail.yostar.nickname) };

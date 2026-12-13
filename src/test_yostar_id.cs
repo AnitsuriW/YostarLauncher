@@ -83,6 +83,20 @@ namespace YostarDesktop {
                             {""deviceId"":""SENSITIVE"",""id"":""SENSITIVE"",""deviceType"":""iOS"",""deviceModel"":""Phone"",""lastLoginAt"":1},
                             {""deviceType"":""Windows"",""deviceModel"":""PC"",""lastLoginAt"":1700000000}]}]";
                         break;
+                    case "/api/game/gacha-types":
+                        if(new Uri(url).Query!="?key=ark")unexpected=true;
+                        data=@"{""types"":[""テスト + & 限定"",""空のスカウト""],""default"":1}";
+                        break;
+                    case "/api/game/gachas":
+                        string query=Uri.UnescapeDataString(new Uri(url).Query.Replace("+"," "));
+                        if(query=="?key=ark&index=1&size=10&type=空のスカウト")data=@"{""count"":0,""rows"":[]}";
+                        else if(query=="?key=ark&index=2&size=10&type=テスト + & 限定")
+                            data=@"{""count"":11,""rows"":[{""charName"":""テスト"",""star"":""6星"",""poolName"":""池"",
+                                 ""typeName"":""テスト + & 限定"",""atStr"":""2026-12-01 18:30:00"",""charId"":""SENSITIVE""}]}";
+                        else if(query=="?key=ark&index=3&size=10&type=テスト + & 限定" ||
+                                query=="?key=ark&index=1&size=10&type=テスト + & 限定")data=@"{""count"":11,""rows"":[]}";
+                        else unexpected=true;
+                        break;
                     case "/api/transcode":
                         data=@"[{""key"":""ark"",""isActive"":true,""userInfo"":{""transCode"":""SENSITIVE""}}]";
                         break;
@@ -159,7 +173,28 @@ namespace YostarDesktop {
         var empty=await Read(AccountSection.Transfers,"unknown");
         Require(empty.game.uid=="" && !empty.game.active && paths.Count==4,"no player, no management");
         Require((await Read(AccountSection.Player,"")).error=="unavailable" && paths.Count==4,"empty game key");
-        var superseded=Read(AccountSection.Devices,"ark");
+        paths.Clear();
+        var menu=new GachaQuery{refresh=true,index=1};
+        Require((await Read(AccountSection.Gacha,"mj",menu)).error!=null &&
+                (await Read(AccountSection.Gacha,"ark",new GachaQuery())).error!=null && paths.Count==0,"gacha guards");
+        var initial=(await Read(AccountSection.Gacha,"ark",menu)).gacha;
+        Require(initial!=null && initial.types.Length==2 && initial.type=="空のスカウト" && initial.count==0 &&
+                initial.rows.Length==0 && paths.Count==2 && paths[0]=="/api/game/gacha-types" &&
+                paths[1]=="/api/game/gachas","gacha default, empty records");
+        var drawQuery=new GachaQuery{type=initial.types[0],index=2};
+        var page=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
+        Require(page!=null && page.index==2 && page.count==11 && page.rows.Length==1 && page.rows[0].name=="テスト" &&
+                page.rows[0].stars==6 && page.rows[0].pool=="池" && page.rows[0].time=="2026-12-01 18:30:00" &&
+                paths.Count==3 && !leaked && !unexpected,"gacha query and fields");
+        drawQuery.index=3;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.index==2 && paths.Count==5,"shrinking gacha history");
+        drawQuery.index=1;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).error=="unavailable","incomplete gacha page");
+        drawQuery.type="期限切れ";
+        drawQuery.refresh=true;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.type==initial.type,"removed pool fallback");
+        Require(!panel.IsVisible && !IsWindowVisible(surface.Handle) && navigation==verifiedPage,"gacha opened a browser");
+        var superseded=Read(AccountSection.Gacha,"ark",menu);
         CancelRead();
         Require((await superseded).error!=null,"cancel previous game read");
         var switched=await Read(AccountSection.Devices,"mj");
@@ -168,6 +203,7 @@ namespace YostarDesktop {
         Require((await Read(AccountSection.Player,"ark")).error=="unavailable" && !unexpected,"no redirect");
         redirect=false;
         unavailable=true;
+        Require((await Read(AccountSection.Gacha,"ark",menu)).error=="unavailable","gacha fetch failed");
         Require((await Read(AccountSection.Player,"ark")).error=="unavailable","network failure");
         unavailable=false;
         foreach(var section in new[]{AccountSection.Devices,AccountSection.Transfers}){
@@ -178,6 +214,7 @@ namespace YostarDesktop {
                     "management must not open or navigate the verification panel");
         }
         signed=false;
+        Require((await Read(AccountSection.Gacha,"ark",menu)).error=="guest","gacha expired session");
         Require((await Read(AccountSection.Player,"ark")).error=="guest","expired session");
         Require(!leaked && !unexpected,"unexpected data or requests");
         await ClearSession();
