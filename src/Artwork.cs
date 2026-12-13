@@ -98,23 +98,6 @@ namespace YostarDesktop {
             }
         };
     }
-    // The games bake the button colours into their PNGs. Tint only the cool
-    // tones in the displayed face, retaining alpha, texture and warm accents.
-    public static BitmapSource ButtonFace(BitmapSource bitmap) {
-        var source=new FormatConvertedBitmap(bitmap,PixelFormats.Bgra32,null,0);
-        int width=source.PixelWidth,height=source.PixelHeight;
-        var pixels=new byte[width*height*4];
-        source.CopyPixels(pixels,width*4,0);
-        for(int i=0;i<pixels.Length;i+=4){
-            int blue=pixels[i],green=pixels[i+1],red=pixels[i+2];
-            if(blue<=red || pixels[i+3]==0)continue;
-            byte tone=(byte)((red+2*green+blue+2)/4);
-            pixels[i]=pixels[i+1]=pixels[i+2]=tone;
-        }
-        var face=BitmapSource.Create(width,height,bitmap.DpiX,bitmap.DpiY,PixelFormats.Bgra32,null,pixels,width*4);
-        face.Freeze();
-        return face;
-    }
     public static void PositionButton(Image art,BitmapSource bitmap,Button button) {
         var source=new FormatConvertedBitmap(bitmap,PixelFormats.Bgra32,null,0);
         int width=source.PixelWidth,height=source.PixelHeight;

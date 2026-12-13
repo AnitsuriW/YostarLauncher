@@ -222,8 +222,8 @@
      </Button.Template>
      <Grid Width="264" Height="84">
       <Canvas><Image Name="PlayArt" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Canvas>
-      <Border Name="PlayMessage" Background="#F0F0F0F0" Padding="18,14" Width="244" CornerRadius="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
-       <TextBlock Name="PlayLabel" Foreground="#171717" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+      <Border Name="PlayMessage" Background="#F073DFFF" Padding="18,14" Width="244" CornerRadius="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+       <TextBlock Name="PlayLabel" Foreground="#0D1C29" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
       </Border>
      </Grid>
     </Button>
