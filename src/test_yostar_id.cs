@@ -117,6 +117,8 @@ namespace YostarDesktop {
             }
             return Encoding.UTF8.GetBytes(patch?json.Serialize(new{patchChars=table}):json.Serialize(table));
         });
+        if((System.Net.ServicePointManager.SecurityProtocol & System.Net.SecurityProtocolType.Tls12)==0)
+            throw new Exception("OperatorUpdate must enable TLS 1.2");
         Store.Save(file,original);
         var saved=File.ReadAllText(file);
         int startRequest=revision,page=gachaIndex;

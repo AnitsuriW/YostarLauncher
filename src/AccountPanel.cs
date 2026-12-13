@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -416,6 +419,48 @@ namespace YostarDesktop {
         else AccountText("TransferNote").Text="请妥善保管引继码。再发行后，旧码将立即失效。";
     }
 
+    [DllImport("user32.dll",SetLastError=true)]
+    static extern bool OpenClipboard(IntPtr hWndNewOwner);
+    [DllImport("user32.dll",SetLastError=true)]
+    static extern bool CloseClipboard();
+    [DllImport("user32.dll",SetLastError=true)]
+    static extern bool EmptyClipboard();
+    [DllImport("user32.dll",SetLastError=true)]
+    static extern IntPtr SetClipboardData(uint uFormat,IntPtr hMem);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern IntPtr GlobalAlloc(uint uFlags,UIntPtr dwBytes);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern IntPtr GlobalLock(IntPtr hMem);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool GlobalUnlock(IntPtr hMem);
+    [DllImport("kernel32.dll",SetLastError=true)]
+    static extern IntPtr GlobalFree(IntPtr hMem);
+
+    // WPF's Clipboard.SetText flushes OLE data in a second lock that races with Windows
+    // clipboard history and third-party clipboard listeners, throwing CLIPBRD_E_CANT_OPEN
+    // even after the text is already placed on the clipboard. Write CF_UNICODETEXT in one lock.
+    internal static bool TrySetClipboardText(IntPtr owner,string text){
+        const uint CF_UNICODETEXT=13,GMEM_MOVEABLE=0x0002;
+        bool opened=false;
+        for(int attempt=0;attempt<10;attempt++){
+            if(OpenClipboard(owner)){opened=true;break;}
+            Thread.Sleep(15);
+        }
+        if(!opened)return false;
+        try {
+            if(!EmptyClipboard())return false;
+            byte[] bytes=Encoding.Unicode.GetBytes(text+"\0");
+            IntPtr mem=GlobalAlloc(GMEM_MOVEABLE,(UIntPtr)bytes.Length);
+            if(mem==IntPtr.Zero)return false;
+            IntPtr ptr=GlobalLock(mem);
+            if(ptr==IntPtr.Zero){GlobalFree(mem);return false;}
+            try {Marshal.Copy(bytes,0,ptr,bytes.Length);}
+            finally {GlobalUnlock(mem);}
+            if(SetClipboardData(CF_UNICODETEXT,mem)==IntPtr.Zero){GlobalFree(mem);return false;}
+            return true;
+        } finally {CloseClipboard();}
+    }
+
     void CopyTransfer(){
         if(mutating || !CanManage() || section!=AccountSection.Transfers || !IsOpen("Transfer"))return;
         if(String.IsNullOrWhiteSpace(selectedGame.sdkUid) || String.IsNullOrWhiteSpace(selectedGame.transCode))return;
@@ -425,12 +470,10 @@ namespace YostarDesktop {
             AccountText("TransferNote").Text="已复制到剪贴板（コピーしました）。";
             return;
         }
-        try {
-            Clipboard.SetText(payload);
+        if(TrySetClipboardText(new WindowInteropHelper(window).Handle,payload))
             AccountText("TransferNote").Text="已复制到剪贴板（コピーしました）。";
-        } catch(Exception) {
+        else
             AccountText("TransferNote").Text="无法访问剪贴板，请重试。";
-        }
     }
 
     bool CanManage(){
