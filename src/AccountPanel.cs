@@ -1,12 +1,12 @@
 using System;
 using System.IO;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Markup;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace YostarDesktop {
@@ -16,11 +16,10 @@ namespace YostarDesktop {
     AccountSection section;
     AccountGame selectedGame;
     string nickname;
-    bool sample,busy,accountRail;
+    bool busy,accountRail;
     readonly SemaphoreSlim accountRequests=new SemaphoreSlim(1,1);
-    bool CanSwitchAccountGame {get{return accountRail && Stack("Games").IsEnabled && accountPanel.IsEnabled;}}
+    bool CanSwitchAccountGame {get{return accountRail && Stack("Games").IsHitTestVisible && accountPanel.IsEnabled;}}
     int revision;
-    readonly Dictionary<string,int> sampleRevisions=new Dictionary<string,int>();
     const string AccountGuest="登录已失效，请重新验证。";
     T Part<T>(string name) where T:class {return (T)accountPanel.FindName(name);}
     Button Command(string name){return Part<Button>(name);}
@@ -34,42 +33,24 @@ namespace YostarDesktop {
         using(var input=File.OpenRead(Src("AccountPanel.xaml")))accountPanel=(Grid)XamlReader.Load(input);
         Get<Border>("AccountShade").Child=accountPanel;
         Part<Image>("Brand").Source=sidebarLogo;
-        Part<Border>("Backdrop").MouseLeftButtonDown+=(s,e)=>CloseAccount();
+        Part<Border>("Backdrop").MouseLeftButtonDown+=(s,e)=>{if(yostar==null || !yostar.IsOpen)CloseAccount();};
         Part<Border>("Dim").MouseLeftButtonDown+=(s,e)=>AccountBack();
         On("Close",CloseAccount);
         On("Back",AccountBack);
-        On("Preview",()=>{
-            sample=true;
-            sampleRevisions.Clear();
-            SetNickname("Hikari");
-            LoadSection(AccountSection.Player);
-        });
         On("Personal",()=>LoadSection(AccountSection.Player));
         On("Devices",()=>LoadSection(AccountSection.Devices));
         On("Transfers",()=>LoadSection(AccountSection.Transfers));
         On("Refresh",()=>LoadSection(section));
         On("SignOut",SignOut);
         On("Verify",VerifyAccount);
-        On("Official",ManageAtSite);
         On("CardClose",AccountBack);
-        On("Reveal",()=>{
-            if(!sample){ManageAtSite();return;}
-            if(check)return;
-            try {
-                Clipboard.SetText(AccountText("Protected").Text);
-                Command("Reveal").Content="已复制示例码";
-            } catch(System.Runtime.InteropServices.ExternalException){Command("Reveal").Content="复制失败，请重试";}
-        });
+        On("Reveal",()=>ManageAccount("核对游戏和 UID 后，在下方查看或复制引继码。"));
         On("Reissue",()=>ConfirmTransfer(true));
         On("Cancel",()=>ConfirmTransfer(false));
-        On("Continue",()=>{
-            if(!sample){ManageAtSite();return;}
-            sampleRevisions[selectedGame.key]++;
-            ShowTransfer();
-        });
+        On("Continue",()=>ManageAccount("请核对游戏和 UID，再选择「再発行」。确认后旧码将失效。"));
         Get<Grid>("Scene").SizeChanged+=(s,e)=>{
-            if(IsOpen("AccountMenu"))PositionMenu();
             if(accountRail)PositionDrawer();
+            if(IsOpen("AccountMenu"))PositionMenu();
         };
         Get<Grid>("Layout").SizeChanged+=(s,e)=>{if(accountRail)PositionDrawer();};
         window.Closed+=(s,e)=>{revision++;if(yostar!=null)yostar.Dispose();};
@@ -77,10 +58,9 @@ namespace YostarDesktop {
 
     void SetNickname(string value){
         nickname=value;
-        string display=value==null?"登录":String.IsNullOrWhiteSpace(value)?"Yostar ID":value;
-        Text("LoginLabel").Text=(sample?"示例 · ":"")+display;
+        Text("LoginLabel").Text=value==null?"ログイン":String.IsNullOrWhiteSpace(value)?"Yostar ID":value;
         Show("LoginDot",value!=null);
-        string tip=value==null?"登录日本 Yostar ID":Text("LoginLabel").Text+" · 个人中心";
+        string tip=value==null?"登录 Yostar ID":Text("LoginLabel").Text+" · 个人中心";
         Btn("Login").ToolTip=tip;
         System.Windows.Automation.AutomationProperties.SetName(Btn("Login"),tip);
     }
@@ -90,16 +70,16 @@ namespace YostarDesktop {
         InitAccount();
         if(nickname==null){Welcome("");return;}
         DisplayAccount(true);
-        Command("SignOut").Content=sample?"退出预览":"退出登录";
         PositionMenu();
-        Command("Personal").Focus();
+        Part<Border>("AccountMenu").Focus();
     }
 
     void PositionMenu(){
         var scene=Get<Grid>("Scene");
         var login=Btn("Login");
         Point p=login.TranslatePoint(new Point(0,login.ActualHeight),scene);
-        Part<Border>("AccountMenu").Margin=new Thickness(Math.Max(8,Math.Min(p.X,scene.ActualWidth-204)),p.Y+7,0,0);
+        double offset=Get<Border>("AccountShade").Margin.Left;
+        Part<Border>("AccountMenu").Margin=new Thickness(Math.Max(8,Math.Min(p.X,scene.ActualWidth-204)-offset),p.Y+7,0,0);
     }
 
     // Leave the launcher's existing game buttons outside the account overlay.
@@ -109,21 +89,25 @@ namespace YostarDesktop {
         Get<Border>("AccountShade").Margin=new Thickness(accountRail?Math.Max(0,edge):0,0,0,0);
     }
 
+    // Disable interaction during confirmation without applying the disabled button style.
+    void LockGames(bool locked){
+        var buttons=Stack("Games");
+        buttons.IsHitTestVisible=!locked;
+        KeyboardNavigation.SetTabNavigation(buttons,locked?KeyboardNavigationMode.None:KeyboardNavigationMode.Continue);
+    }
+
     void DisplayAccount(bool menu){
-        accountRail=!menu && section!=AccountSection.Identity;
-        var layout=Get<Grid>("Layout");
+        accountRail=true;
         var stage=Get<Grid>("StageFrame");
-        var blur=(System.Windows.Media.Effects.Effect)window.FindResource("Frost");
-        layout.IsEnabled=accountRail;
-        layout.Effect=menu || accountRail?null:blur;
-        stage.IsEnabled=Btn("Options").IsEnabled=!accountRail;
-        stage.Effect=accountRail?blur:null;
-        Stack("Games").IsEnabled=true;
+        stage.IsHitTestVisible=false;
+        KeyboardNavigation.SetTabNavigation(stage,KeyboardNavigationMode.None);
+        Btn("Options").IsHitTestVisible=Btn("Options").IsTabStop=false;
+        stage.Effect=menu?null:(System.Windows.Media.Effects.Effect)window.FindResource("Frost");
+        LockGames(false);
         PositionDrawer();
         Part<Border>("Backdrop").Background=menu?Brushes.Transparent:BrushOf("#64000000");
         Visible("AccountMenu",menu);
         Visible("Drawer",!menu);
-        Visible("Sample",sample);
         Visible("Modal",false);
         Part<Border>("Drawer").IsEnabled=true;
         Show("AccountShade",true);
@@ -146,8 +130,9 @@ namespace YostarDesktop {
 
     void AccountBack(){
         if(!accountPanel.IsEnabled)return;
+        if(yostar!=null && yostar.IsOpen){yostar.Dismiss();return;}
         if(IsOpen("Modal") && IsOpen("Confirmation"))ConfirmTransfer(false);
-        else if(accountRail && section!=AccountSection.Player)LoadSection(AccountSection.Player);
+        else if(!IsOpen("AccountMenu") && (section==AccountSection.Devices || section==AccountSection.Transfers))LoadSection(AccountSection.Player);
         else CloseAccount();
     }
 
@@ -159,45 +144,61 @@ namespace YostarDesktop {
         Visible("AccountMenu",false);
         Visible("Modal",false);
         Show("AccountShade",false);
-        Get<Grid>("Layout").IsEnabled=Get<Grid>("StageFrame").IsEnabled=true;
-        Btn("Options").IsEnabled=Stack("Games").IsEnabled=true;
-        Get<Grid>("Layout").Effect=Get<Grid>("StageFrame").Effect=null;
+        Get<Grid>("StageFrame").IsHitTestVisible=true;
+        KeyboardNavigation.SetTabNavigation(Get<Grid>("StageFrame"),KeyboardNavigationMode.Continue);
+        Btn("Options").IsHitTestVisible=Btn("Options").IsTabStop=true;
+        Get<Grid>("StageFrame").Effect=null;
+        LockGames(false);
         Btn("Login").Focus();
     }
 
     void ClearRows(){
         Part<StackPanel>("Items").Children.Clear();
-        foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","Protected","ConfirmHint"})
+        foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","ConfirmHint"})
             AccountText(name).Text="";
         Part<Border>("GameIcon").Background=null;
         Part<Border>("TransferIcon").Child=null;
         selectedGame=null;
     }
 
-    void VerifyAccount(){
+    async Task<AccountData> ShowYostar(AccountSection purpose,string game,string instruction){
+        busy=true;
+        LockGames(true);
+        Visible("Modal",false);
+        Visible("Drawer",false);
+        try {
+            return await yostar.OpenAsync(purpose,game,instruction);
+        } finally {
+            busy=false;
+            LockGames(false);
+            Visible("Drawer",true);
+            Part<Border>("Drawer").IsEnabled=true;
+        }
+    }
+
+    async void VerifyAccount(){
         if(check || busy)return;
         try {
             if(yostar==null){
                 var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                          "YostarLauncher","YostarID-JP");
-                yostar=new YostarId(window,Src("YostarId.xaml"),profile);
+                yostar=new YostarId(window,accountPanel,Src("YostarId.xaml"),profile);
             }
-            var result=yostar.Open(AccountSection.Identity,null);
-            if(result==null)return;
+            var result=await ShowYostar(AccountSection.Identity,null,null);
+            if(result==null){Command("Verify").Focus();return;}
             SetNickname(result.nickname);
             CloseAccount();
-        } catch(Exception){Feedback("无法打开 Yostar ID 验证窗口，请检查 WebView2 运行时。");}
+        } catch(Exception){Feedback("无法打开 Yostar ID 验证面板，请检查 WebView2 运行时。");}
     }
 
     async void SignOut(){
         if(busy)return;
-        if(!sample && MessageBox.Show(window,"清除启动器保存的官网会话和本次显示的资料？游戏和外部浏览器不受影响。",
+        if(!check && MessageBox.Show(window,"清除启动器保存的官网会话和本次显示的资料？游戏和外部浏览器不受影响。",
             "退出登录",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
         busy=true;
         accountPanel.IsEnabled=false;
         try {
-            if(!sample)await yostar.ClearSession();
-            sample=false;
+            if(!check)await yostar.ClearSession();
             SetNickname(null);
             CloseAccount();
         } catch(Exception){
@@ -205,15 +206,16 @@ namespace YostarDesktop {
         } finally {busy=false;accountPanel.IsEnabled=true;}
     }
 
-    async void ManageAtSite(){
-        if(sample || busy || check || yostar==null || !accountRail ||
+    async void ManageAccount(string instruction){
+        if(busy || check || yostar==null || !accountRail ||
             (section!=AccountSection.Devices && section!=AccountSection.Transfers) ||
             selectedGame==null || !selectedGame.active || selectedGame.key!=active.accountKey ||
             String.IsNullOrEmpty(selectedGame.uid))return;
         try {
-            yostar.Open(section,active.jp+"  ·  UID "+selectedGame.uid);
-            await LoadAccount(section==AccountSection.Devices?section:AccountSection.Player,true);
-        }catch(Exception){Feedback("无法打开官方管理页面，请重试。");}
+            var page=section;
+            await ShowYostar(page,active.jp+"  ·  UID "+selectedGame.uid,instruction);
+            if(window.IsVisible)await LoadAccount(page,true);
+        }catch(Exception){Feedback("无法载入 Yostar ID 管理面板，请重试。");}
     }
 
     async void LoadSection(AccountSection page){await LoadAccount(page,false);}
@@ -230,7 +232,6 @@ namespace YostarDesktop {
         Visible("Welcome",false);
         Visible("Profile",true);
         Visible("Manage",player);
-        Visible("Official",false);
         Visible("Back",!player);
         Visible("Refresh",true);
         Visible("Loading",true);
@@ -250,7 +251,7 @@ namespace YostarDesktop {
         await accountRequests.WaitAsync();
         try {
             if(request!=revision || game!=active)return;
-            AccountData result=sample?Demo(game.accountKey):
+            AccountData result=check?TestPlayer(game.accountKey):
                 returned?await yostar.ReturnToProfile(page,game.accountKey):await yostar.Read(page,game.accountKey);
             if(request!=revision || game!=active)return;
             if(result.error=="guest"){
@@ -316,8 +317,6 @@ namespace YostarDesktop {
             summary.Text="UID  "+game.uid+"     ·     "+devices.Length+" 台设备";
             if(devices.Length==0)items.Add(RowText("暂无登录设备",14,"#C0C0CB"));
             foreach(var device in devices)items.Add(DeviceRow(device));
-            Command("Official").Content="在官网管理设备";
-            Visible("Official",!sample && devices.Length>0);
             return;
         }
         summary.Text="プレイヤー情報";
@@ -334,19 +333,39 @@ namespace YostarDesktop {
         else ShowTransfer();
     }
 
-    static Border DeviceRow(AccountDevice device){
-        var row=new DockPanel();
-        var icon=RowText(device.type=="Windows"?"\uE7F4":"\uE8EA",20,"#D7D7DF");
+    FrameworkElement DeviceIcon(string type){
+        string platform=(type??"").Trim().ToLowerInvariant();
+        if(platform=="windows")platform="pc";
+        if(platform=="browser")platform="web";
+        if(platform=="iphone" || platform=="ipad")platform="ios";
+        var art=accountPanel.TryFindResource("device-"+platform) as DrawingImage;
+        if(art!=null)return new Image{Source=art,Width=32,Height=32,Margin=new Thickness(0,0,14,0)};
+        var icon=RowText("\uE772",21,"#DDDDDD");
         icon.FontFamily=new FontFamily("Segoe MDL2 Assets");
-        icon.Width=37;
-        row.Children.Add(icon);
+        icon.Width=46;
+        return icon;
+    }
+
+    Border DeviceRow(AccountDevice device){
+        var row=new DockPanel();
+        row.Children.Add(DeviceIcon(device.type));
         var stack=new StackPanel();
         string name=String.Join(" · ",new[]{device.type,device.model}.Where(v=>!String.IsNullOrEmpty(v)).Distinct());
-        stack.Children.Add(RowText(name.Length==0?"デバイス":name,14,"#F5F5F8"));
+        if(name.Length==0)name="デバイス";
+        stack.Children.Add(RowText(name,14,"#F5F5F8"));
         string last=device.last>0?DateTimeOffset.FromUnixTimeSeconds(device.last).ToLocalTime().ToString("yyyy/MM/dd  HH:mm"):"—";
         var date=RowText("最終ログイン   "+last,12,"#B0B0BB");
         date.Margin=new Thickness(0,4,0,0);
         stack.Children.Add(date);
+        string target=name+"  ·  "+last+"（本地时间）";
+        var remove=ButtonFor("削除","删除设备 "+target,()=>ManageAccount("请核对设备后在下方确认删除  "+target));
+        remove.Foreground=BrushOf("#FF9288");
+        remove.Background=BrushOf("#403037");
+        remove.Padding=new Thickness(13,6,13,6);
+        remove.Margin=new Thickness(10,0,0,0);
+        remove.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(remove,Dock.Right);
+        row.Children.Add(remove);
         row.Children.Add(stack);
         return new Border{Child=row,Padding=new Thickness(16,12,16,12),Margin=new Thickness(0,0,0,8),
             Background=BrushOf("#27272D"),CornerRadius=new CornerRadius(10)};
@@ -358,25 +377,19 @@ namespace YostarDesktop {
         Part<Border>("Drawer").IsEnabled=false;
         AccountText("TransferTitle").Text=active.jp;
         AccountText("UserId").Text=game.uid;
-        if(sample && !sampleRevisions.ContainsKey(game.key))sampleRevisions[game.key]=0;
-        AccountText("Protected").Text=sample?"DEMO-"+game.key.ToUpperInvariant()+"-"+sampleRevisions[game.key].ToString("D3"):"仅在官网显示";
-        AccountText("TransferHint").Text=sample?"示例数据，仅演示界面。再发行不会改变真实账号。":"请在官网核对当前游戏和 UID。引继码只在官网显示。";
         Part<Border>("TransferIcon").Child=new Border{CornerRadius=new CornerRadius(12),Background=Part<Border>("GameIcon").Background};
-        Command("Reveal").Content=sample?"复制示例码":"在官网查看并复制";
         ConfirmTransfer(false);
     }
 
     void ConfirmTransfer(bool confirm){
-        Stack("Games").IsEnabled=!confirm;
+        LockGames(confirm);
         Visible("Transfer",!confirm);
         Visible("Confirmation",confirm);
-        AccountText("ConfirmHint").Text=active.jp+"  ·  UID "+selectedGame.uid+
-            (sample?"\n只会更新本地示例码。":"\n请在官网核对游戏和 UID，再确认再发行。");
-        Command("Continue").Content=sample?"模拟再发行":"前往官网确认";
+        AccountText("ConfirmHint").Text=active.jp+"  ·  UID "+selectedGame.uid+"\n下一步由 Yostar ID 中心确认。";
         Command(confirm?"Cancel":"CardClose").Focus();
     }
 
-    static AccountData Demo(string key){
+    static AccountData TestPlayer(string key){
         AccountGame game;
         switch(key){
             case "nova":game=new AccountGame{uid="DEMO-1000",name="Hikari",level="53"};break;
@@ -384,16 +397,17 @@ namespace YostarDesktop {
             case "ark":game=new AccountGame{uid="DEMO-1003",name="ドクター",level="96"};break;
             case "ba":game=new AccountGame{uid="DEMO-1004",name="先生",level="88"};break;
             case "azurpro":game=new AccountGame{uid="DEMO-1005",name="Hikari",level="35"};break;
-            default:return new AccountData{nickname="Hikari"};
+            default:return new AccountData{nickname="テスト"};
         }
         game.key=key;
         game.active=true;
         game.devices=new[]{
-            new AccountDevice{type="Windows",model="Desktop",last=1796682600},
+            new AccountDevice{type="PC",model="Windows",last=1796682600},
+            new AccountDevice{type="Web",model="Chrome",last=1796641200},
             new AccountDevice{type="iOS",model="iPhone",last=1796534700},
             new AccountDevice{type="Android",model="Pixel",last=1796484700}
-        }.Take(key=="mj"?1:key=="ark"?3:2).ToArray();
-        return new AccountData{nickname="Hikari",game=game};
+        }.Take(key=="mj"?1:key=="ark"?4:2).ToArray();
+        return new AccountData{nickname="テスト",game=game};
     }
 
     void AccountClick(string name){
@@ -423,17 +437,39 @@ namespace YostarDesktop {
             throw new Exception("Incorrect account selection: "+id);
     }
 
+    void CheckRail(){
+        var layout=Get<Grid>("Layout");
+        var rail=Get<Border>("Rail");
+        if(!Stack("Games").IsEnabled || layout.Effect!=null || rail.Effect is System.Windows.Media.Effects.BlurEffect ||
+           Get<Border>("AccountShade").Margin.Left<rail.TranslatePoint(new Point(rail.ActualWidth,0),Get<Grid>("Scene")).X)
+            throw new Exception("Game rail is dimmed or covered");
+        foreach(Button button in Stack("Games").Children)
+            if(!button.IsEnabled || button.Opacity!=1)throw new Exception("Game icon dimmed");
+    }
     void CheckAccount(){
         OpenAccount();
         Snapshot("yostar-login.png",1392,758);
-        AccountClick("Preview");
+        if(accountPanel.FindName("Preview")!=null || Text("LoginLabel").Text!="ログイン" ||
+           System.Windows.Automation.AutomationProperties.GetName(Btn("Login"))!="登录 Yostar ID" ||
+           System.Windows.Automation.AutomationProperties.GetName(Command("Verify"))!="登录 Yostar ID")
+            throw new Exception("Incorrect login controls");
+        CheckRail();
+        CloseAccount();
+        SetNickname("テスト");
+        OpenAccount();
+        AccountClick("Personal");
         Snapshot("yostar-profile.png",1000,620);
         var rows=Part<StackPanel>("Items").Children;
-        if(rows.Count!=1 || selectedGame.key!="ark" || !Text("LoginLabel").Text.Contains("Hikari"))
+        if(rows.Count!=1 || selectedGame.key!="ark" || Text("LoginLabel").Text!="テスト")
             throw new Exception("Expected the current player only");
         CloseAccount();
+        Snapshot("yostar-before-menu.png",1000,620);
         OpenAccount();
         Snapshot("yostar-id.png",1000,620);
+        if(!Get<Grid>("StageFrame").IsEnabled || Get<Grid>("StageFrame").Effect!=null ||
+           Command("Personal").IsKeyboardFocused || !Btn("Settings").IsEnabled)
+            throw new Exception("Opening the account menu changed other buttons");
+        CheckRail();
         AccountClick("Personal");
         CheckAccountSwitch("MajSoul_JP","mj","DEMO-1002");
         Snapshot("yostar-majsoul.png",1000,620);
@@ -442,7 +478,10 @@ namespace YostarDesktop {
         if(rows.Count!=1)throw new Exception("Wrong mahjong devices");
         CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
         Snapshot("yostar-devices.png",1000,620);
-        if(section!=AccountSection.Devices || rows.Count!=3)throw new Exception("Wrong Arknights devices");
+        var platforms=new[]{"PC","Web","iOS","Android"};
+        if(platforms.Select(t=>(DeviceIcon(t) as Image).Source).Distinct().Count()!=4)
+            throw new Exception("Platform graphics missing");
+        if(section!=AccountSection.Devices || rows.Count!=4)throw new Exception("Wrong Arknights devices");
         AccountClick("Back");
         AccountClick("Transfers");
         if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1003")throw new Exception("Transfer selection");
@@ -451,15 +490,13 @@ namespace YostarDesktop {
         if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1000")throw new Exception("Stale transfer UID");
         AccountClick("Reissue");
         Snapshot("yostar-confirm.png",1000,620);
+        CheckRail();
         if(CanSwitchAccountGame || !AccountText("ConfirmHint").Text.Contains("DEMO-1000"))
             throw new Exception("Reissue must lock its target");
         AccountBack();
-        if(!IsOpen("Transfer") || sampleRevisions["nova"]!=0)throw new Exception("Cancel reissue");
-        AccountClick("Reissue");
-        AccountClick("Continue");
-        if(!AccountText("Protected").Text.EndsWith("001"))throw new Exception("Preview reissue");
+        if(!IsOpen("Transfer") || !CanSwitchAccountGame)throw new Exception("Cancel reissue");
         CheckAccountSwitch("BlueArchive_JP","ba","DEMO-1004");
-        if(AccountText("Protected").Text!="DEMO-BA-000")throw new Exception("Cross-game transfer state");
+        if(AccountText("UserId").Text!="DEMO-1004")throw new Exception("Cross-game transfer state");
         AccountClick("CardClose");
         CheckAccountSwitch("AZUPRO_JP","azurpro","DEMO-1005");
         if(IsOpen("Modal") || AccountText("UserId").Text!="")throw new Exception("Stale transfer content");
@@ -467,8 +504,8 @@ namespace YostarDesktop {
         CloseAccount();
         OpenAccount();
         AccountClick("SignOut");
-        if(nickname!=null || rows.Count!=0 || Text("LoginLabel").Text!="登录" || selectedGame!=null || accountRail ||
-           !Get<Grid>("StageFrame").IsEnabled || !Btn("Options").IsEnabled)
+        if(nickname!=null || rows.Count!=0 || Text("LoginLabel").Text!="ログイン" || selectedGame!=null || accountRail ||
+           !Get<Grid>("StageFrame").IsHitTestVisible || !Btn("Options").IsHitTestVisible)
             throw new Exception("Account data or overlay persisted");
     }
  }

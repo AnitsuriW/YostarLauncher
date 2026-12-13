@@ -3,9 +3,44 @@
  TextElement.Foreground="#FAFAFC" TextElement.FontFamily="Microsoft YaHei UI, Yu Gothic UI"
  Background="Transparent" UseLayoutRounding="True" RenderOptions.BitmapScalingMode="HighQuality">
  <Grid.Resources>
+  <!-- Yostar ID Center platform symbols, mapped to WPF geometry. -->
+  <DrawingImage x:Key="device-android">
+   <DrawingImage.Drawing>
+    <DrawingGroup>
+     <GeometryDrawing Brush="#EAEAEA"><GeometryDrawing.Geometry><EllipseGeometry Center="16,16" RadiusX="16" RadiusY="16"/></GeometryDrawing.Geometry></GeometryDrawing>
+     <GeometryDrawing Brush="#A5CA39" Geometry="F1 M20.245 12.705c.025-.211 0-.236-.21-.236h-7.971c-.242 0-.242 0-.242.239v6.796c0 .05 0 .1.003.15.024.413.326.7.742.705.215.002.43.003.645 0 .113-.002.168.046.168.159l-.007 1.97c-.002.458.18.726.576.806.26.053.528.045.79-.003.284-.05.546-.433.542-.678-.013-.691 0-1.384-.005-2.076-.001-.138.048-.182.184-.18.385.006.77.002 1.156.002.236 0 .247.01.247.243.001.662-.001 1.324.002 1.987.002.384.246.675.623.718.202.024.408.039.613.012.08-.01.156-.03.23-.066.312-.152.427-.418.429-.744.003-.652 0-1.305 0-1.957.001-.184.01-.192.199-.193.205 0 .41.005.615-.001.327-.01.685-.34.671-.651-.011-.26.012-.517.012-.775.002-1.951 0-3.903.003-5.855 0-.125-.03-.246-.015-.372Zm-8.23-.714h8.03c.2 0 .215-.023.15-.204a4.415 4.415 0 0 0-1.907-2.34c-.144-.088-.156-.15-.063-.291.104-.158.209-.316.31-.476.097-.15.192-.303.284-.457.043-.072.041-.143-.037-.196-.08-.054-.142-.02-.195.043-.026.03-.046.065-.069.098-.21.303-.38.631-.597.93-.063.084-.117.102-.213.06a2.892 2.892 0 0 0-.42-.158c-.995-.264-1.977-.25-2.939.147-.09.037-.15.022-.2-.062-.097-.158-.198-.311-.298-.467-.116-.18-.23-.36-.348-.54-.048-.073-.115-.094-.194-.051-.084.046-.086.114-.044.19.027.049.05.099.08.144.164.256.33.51.496.764.102.156.091.22-.056.304-.367.209-.699.46-.987.77-.428.46-.748.981-.95 1.575-.068.204-.056.217.166.217Zm5.751-1.783c.213-.001.438.215.445.426.007.217-.216.45-.436.455-.225.005-.443-.206-.45-.436-.006-.212.224-.444.441-.445Zm-3.55.063c.212-.01.401.21.4.44-.001.23-.19.433-.406.437-.225.004-.436-.207-.437-.438-.017-.28.203-.428.444-.439Zm8.448 4.561c0-.418.007-.836-.004-1.253a.703.703 0 0 0-.411-.657c-.22-.111-.446-.093-.674-.094-.495 0-.804.31-.805.802v4.163c0 .292.115.512.374.666.243.145.502.11.759.097.078-.003.166.024.235-.01.332-.163.532-.409.529-.804-.009-.97-.003-1.94-.003-2.91ZM10.49 12.828h-.345c-.504.004-.862.4-.807.901.013.124.018.248.018.372v1.777c0 .653-.002 1.305.001 1.957.001.283.14.483.386.627.254.149.525.118.79.095.447-.04.72-.358.716-.803-.002-.269-.023-.537-.021-.805.007-1.12-.027-2.24.022-3.36.021-.479-.433-.763-.76-.761Z"/>
+    </DrawingGroup>
+   </DrawingImage.Drawing>
+  </DrawingImage>
+  <DrawingImage x:Key="device-ios">
+   <DrawingImage.Drawing>
+    <DrawingGroup>
+     <GeometryDrawing Brush="#000"><GeometryDrawing.Geometry><EllipseGeometry Center="16,16" RadiusX="16" RadiusY="16"/></GeometryDrawing.Geometry></GeometryDrawing>
+     <GeometryDrawing Brush="#FFF" Geometry="F1 M20.367 16.501c-.02-2.026 1.652-2.998 1.727-3.046-.94-1.376-2.404-1.563-2.925-1.585-1.247-.126-2.431.733-3.064.733-.63 0-1.607-.715-2.64-.696-1.358.02-2.61.79-3.31 2.006-1.41 2.448-.361 6.075 1.014 8.061.672.972 1.474 2.064 2.526 2.025 1.013-.04 1.396-.656 2.621-.656s1.569.656 2.642.636c1.09-.02 1.78-.99 2.448-1.966.772-1.127 1.09-2.219 1.108-2.275-.024-.011-2.126-.816-2.147-3.237Zm-2.015-5.946c.559-.678.936-1.617.833-2.555-.805.033-1.78.536-2.357 1.212-.518.599-.97 1.556-.849 2.475.898.07 1.815-.457 2.373-1.132Z"/>
+    </DrawingGroup>
+   </DrawingImage.Drawing>
+  </DrawingImage>
+  <DrawingImage x:Key="device-pc">
+   <DrawingImage.Drawing>
+    <DrawingGroup>
+     <GeometryDrawing Brush="#80A9FA"><GeometryDrawing.Geometry><EllipseGeometry Center="16,16" RadiusX="16" RadiusY="16"/></GeometryDrawing.Geometry></GeometryDrawing>
+     <GeometryDrawing Brush="#FFF" Geometry="F1 M23.102 9.414c.982 0 1.77.845 1.77 1.878v7.704c0 1.032-.788 1.878-1.77 1.878h-4.57v1.202l2.28.001c.406 0 .735.319.783.723l.006.103c0 .451-.349.826-.79.826h-9.627c-.441 0-.79-.375-.79-.826 0-.452.349-.826.79-.826h2.309v-1.204H8.898c-.933 0-1.69-.762-1.764-1.723l-.005-.154v-7.704c0-1.033.787-1.878 1.769-1.878h14.204Zm0 1.652H8.898a.174.174 0 0 0-.127.058.246.246 0 0 0-.063.168v7.704c0 .064.024.125.063.168a.174.174 0 0 0 .127.058h14.204c.1 0 .19-.097.19-.226v-7.704a.246.246 0 0 0-.063-.168.174.174 0 0 0-.127-.058Z"/>
+    </DrawingGroup>
+   </DrawingImage.Drawing>
+  </DrawingImage>
+  <DrawingImage x:Key="device-web">
+   <DrawingImage.Drawing>
+    <DrawingGroup>
+     <GeometryDrawing Brush="#6A77AD"><GeometryDrawing.Geometry><EllipseGeometry Center="21,21" RadiusX="21" RadiusY="21"/></GeometryDrawing.Geometry></GeometryDrawing>
+     <GeometryDrawing Brush="#FFF" Geometry="F0 M32 12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V13a1 1 0 0 1 1-1h22Zm-19.25 1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm4 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/>
+     <GeometryDrawing Brush="#6A77AD"><GeometryDrawing.Geometry><RectangleGeometry Rect="11.25,18,19.5,9.75" RadiusX=".5" RadiusY=".5"/></GeometryDrawing.Geometry></GeometryDrawing>
+    </DrawingGroup>
+   </DrawingImage.Drawing>
+  </DrawingImage>
   <SolidColorBrush x:Key="Gold" Color="#FFDE22"/>
   <Style TargetType="Button">
    <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
    <Setter Property="Foreground" Value="White"/>
    <Setter Property="Background" Value="Transparent"/>
    <Setter Property="Padding" Value="14,9"/>
@@ -22,8 +57,8 @@
        </Grid>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="#1EA0ABB9"/></Trigger>
-       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hover" Property="Background" Value="#336DA9F2"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hover" Property="Background" Value="#22FFFFFF"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Hover" Property="Background" Value="#30FFFFFF"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".72"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".48"/></Trigger>
       </ControlTemplate.Triggers>
@@ -46,7 +81,7 @@
   </Style>
   <Style x:Key="Option" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-   <Setter Property="Background" Value="#2A2A31"/>
+   <Setter Property="Background" Value="#2C2C2C"/>
    <Setter Property="Height" Value="45"/>
   </Style>
   <Style x:Key="Note" TargetType="TextBlock">
@@ -56,11 +91,12 @@
    <Setter Property="FontSize" Value="13"/>
   </Style>
   <DropShadowEffect x:Key="Drop" BlurRadius="28" ShadowDepth="6" Opacity=".4"/>
+  <DropShadowEffect x:Key="MenuShadow" BlurRadius="10" ShadowDepth="4" Direction="270" Opacity=".45"/>
  </Grid.Resources>
 
  <Border Name="Backdrop" Background="#68000000"/>
- <Border Name="AccountMenu" HorizontalAlignment="Left" VerticalAlignment="Top" Width="192" Visibility="Collapsed"
-         CornerRadius="10" BorderThickness="1" BorderBrush="#39393F" Background="#FC1B1B20" Padding="6" Effect="{StaticResource Drop}">
+ <Border Name="AccountMenu" Focusable="True" FocusVisualStyle="{x:Null}" KeyboardNavigation.TabNavigation="Cycle" HorizontalAlignment="Left" VerticalAlignment="Top" Width="192" Visibility="Collapsed"
+         CornerRadius="10" BorderThickness="1" BorderBrush="#3B3B3B" Background="#FD191919" Padding="6" Effect="{StaticResource MenuShadow}">
   <StackPanel>
    <Button Name="Personal" Content="个人中心" HorizontalContentAlignment="Left" Height="42"/>
    <Button Name="SignOut" Content="退出登录" HorizontalContentAlignment="Left" Height="42"/>
@@ -75,9 +111,6 @@
     <Button Name="Back" Style="{StaticResource Icon}" DockPanel.Dock="Left" Content="&#xE72B;" ToolTip="返回" AutomationProperties.Name="返回"/>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
      <TextBlock Name="Title" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
-     <Border Name="Sample" Background="#423C1D" CornerRadius="5" Padding="8,3" Margin="12,0,0,0" Visibility="Collapsed">
-      <TextBlock Text="示例数据" Foreground="{StaticResource Gold}" FontSize="11"/>
-     </Border>
     </StackPanel>
    </DockPanel>
 
@@ -88,7 +121,7 @@
      <TextBlock Text="ID" Foreground="{StaticResource Gold}" FontFamily="Segoe UI" FontWeight="Bold" FontSize="33" VerticalAlignment="Center"/>
     </StackPanel>
     <TextBlock Text="登录日本 Yostar ID" FontSize="23" FontWeight="SemiBold"/>
-    <TextBlock Style="{StaticResource Note}" Margin="0,9,0,25" Text="在官网输入邮箱、完成人机验证并填写验证码。登录后即可在启动器查看游戏角色和设备。"/>
+    <TextBlock Style="{StaticResource Note}" Margin="0,9,0,25" Text="在 Yostar ID 中心完成邮箱和人机验证后，即可查看当前游戏的角色和设备。"/>
     <Border Background="#2B2B31" Padding="19,15" CornerRadius="10">
      <DockPanel>
       <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="{StaticResource Gold}" VerticalAlignment="Center" Margin="0,0,14,0"/>
@@ -98,15 +131,24 @@
       </StackPanel>
      </DockPanel>
     </Border>
-    <Button Name="Verify" HorizontalContentAlignment="Stretch" Margin="0,26,0,0" Padding="0" AutomationProperties.Name="前往官网验证">
-     <Border Background="{StaticResource Gold}" Height="50" CornerRadius="25">
+    <Button Name="Verify" Margin="0,26,0,0" Height="50" Padding="0" AutomationProperties.Name="登录 Yostar ID">
+     <Button.Template>
+      <ControlTemplate TargetType="Button">
+       <Border Name="Pill" Background="{StaticResource Gold}" BorderThickness="2" CornerRadius="25">
+        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+       </Border>
+       <ControlTemplate.Triggers>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Pill" Property="BorderBrush" Value="#60FFFFFF"/></Trigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#F5F5F5"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Pill" Property="Background" Value="#DADADA"/></Trigger>
+       </ControlTemplate.Triggers>
+      </ControlTemplate>
+     </Button.Template>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-       <TextBlock Text="前往官网验证" FontSize="16" Foreground="#17171B" FontWeight="SemiBold"/>
+       <TextBlock Text="ログイン" FontFamily="Yu Gothic UI" FontSize="16" Foreground="#17171B" FontWeight="SemiBold"/>
        <TextBlock Text="&#xE72A;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#17171B" VerticalAlignment="Center" Margin="11,2,0,0"/>
       </StackPanel>
-     </Border>
     </Button>
-    <Button Name="Preview" Content="预览个人中心" HorizontalAlignment="Center" Foreground="#C8C8D1" Margin="0,12,0,0"/>
    </StackPanel>
 
    <Grid Name="Profile" Grid.Row="1" Visibility="Collapsed" Margin="30,0,30,0">
@@ -145,7 +187,6 @@
        </DockPanel>
       </Button>
      </StackPanel>
-     <Button Name="Official" Style="{StaticResource GoldButton}" Content="在官网管理" Visibility="Collapsed"/>
     </StackPanel>
    </Grid>
    <TextBlock Name="Feedback" Grid.Row="2" Style="{StaticResource Note}" Foreground="#FFDC7F" Margin="32,0,32,20" Visibility="Collapsed"/>
@@ -170,11 +211,11 @@
        <DockPanel>
         <Button DockPanel.Dock="Right" Name="Reissue" Content="再発行" Padding="18,12" Foreground="#16161A"/>
         <Border DockPanel.Dock="Right" Width="1" Background="#DDDEE3" Margin="0,10"/>
-        <TextBlock Name="Protected" Text="官网验证后查看" Foreground="#60616A" VerticalAlignment="Center" Margin="14,0,0,0"/>
+        <TextBlock Text="••••  ••••  ••••" AutomationProperties.Name="引继码已隐藏" Foreground="#60616A" VerticalAlignment="Center" Margin="14,0,0,0"/>
        </DockPanel>
       </Border>
-      <TextBlock Name="TransferHint" Foreground="#666773" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,16"/>
-      <Button Name="Reveal" Style="{StaticResource GoldButton}" Content="在官网查看并复制"/>
+      <TextBlock Text="请在启动器内的 Yostar ID 面板核对游戏和 UID。" Foreground="#666773" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,16"/>
+      <Button Name="Reveal" Style="{StaticResource GoldButton}" Content="確認・コピー" AutomationProperties.Name="查看或复制引继码"/>
      </StackPanel>
     </Border>
     <Border Name="TransferIcon" Width="66" Height="66" VerticalAlignment="Top" HorizontalAlignment="Right" Margin="0,47,56,0" Background="White" CornerRadius="15" Padding="3"/>
@@ -199,7 +240,7 @@
     </DockPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,26,0,0">
      <Button Name="Cancel" Content="キャンセル" Foreground="#18181D" BorderThickness="1" BorderBrush="#444449" Padding="18,0" Margin="0,0,12,0"/>
-     <Button Name="Continue" Style="{StaticResource GoldButton}" Content="前往官网确认" Padding="20,0"/>
+     <Button Name="Continue" Style="{StaticResource GoldButton}" Content="次へ" AutomationProperties.Name="继续确认再发行" Padding="20,0"/>
     </StackPanel>
    </StackPanel>
   </Border>
