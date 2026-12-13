@@ -19,10 +19,19 @@ namespace YostarDesktop {
     const string GameData=Source+"ArknightsAssets/ArknightsGamedata/";
     // The bundled 2026-12-11 snapshot already contains this many Japanese names.
     const int JapaneseBaseline=448;
-    static readonly HttpClient client=new HttpClient(new HttpClientHandler{
-        UseCookies=false,AllowAutoRedirect=false,
-        AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
-    }){Timeout=TimeSpan.FromSeconds(60),MaxResponseContentBufferSize=48*1024*1024};
+    static readonly HttpClient client;
+    static OperatorUpdate(){
+        EnsureTls();
+        client=new HttpClient(new HttpClientHandler{
+            UseCookies=false,AllowAutoRedirect=false,
+            AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
+        }){Timeout=TimeSpan.FromSeconds(60),MaxResponseContentBufferSize=64*1024*1024};
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("YostarLauncher/1.2.5");
+    }
+    // csc.exe builds without TargetFramework 4.7+ default to SSL 3.0 / TLS 1.0, which GitHub rejects.
+    internal static void EnsureTls(){
+        ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+    }
 
     // Avoid materializing skills, attributes and other large nested game data.
     [DataContract] sealed class Character {

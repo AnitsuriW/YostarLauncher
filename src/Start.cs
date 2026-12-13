@@ -658,6 +658,7 @@ namespace YostarDesktop {
     }
     [STAThread]
     static int Main(string[] args){
+        OperatorUpdate.EnsureTls();
         bool testing=args.Contains("--self-test");
         if(testing)Store.Profile=Assembly.GetExecutingAssembly().GetManifestResourceInfo("map.json")==null?
             Path.Combine(Store.Root,"work","preview"):Path.Combine(Store.Root,"work","font-trial","preview");
