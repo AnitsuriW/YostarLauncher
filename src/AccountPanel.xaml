@@ -205,6 +205,9 @@
                     AutomationProperties.Name="显示中文干员名"/>
       </StackPanel>
      </Border>
+     <Button Name="UpdateOperatorNames" Content="更新对照表" Width="100" Height="34" Padding="6,0"
+             Background="#303030" FontSize="13" Margin="12,0,0,0" AutomationProperties.Name="在线更新干员中日文名称对照表"
+             ToolTip="从 GitHub 获取最新干员名，更新后保留一份旧表备份"/>
     </StackPanel>
     <Button Name="Back" Style="{StaticResource Icon}" DockPanel.Dock="Left" Content="&#xE72B;" ToolTip="返回" AutomationProperties.Name="返回"/>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">

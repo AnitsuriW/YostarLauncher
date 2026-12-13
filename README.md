@@ -19,7 +19,11 @@ Windows 11 个人版 · 1.2.5
 
 「ガチャ記録」右上角的「干员名」默认选中「日本語」。选「中文」可在当前页切换干员名，悬停查看日文原名。切换时不会请求官网，卡池和页码保持不变。启动器会记住上次选择。
 
-中文名来自启动器同目录下的 [character-i18n-new.json](character-i18n-new.json)。对照表沿用 [AK-Dataknights](https://github.com/MusicOnline/AK-Dataknights) 的角色键，按 [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata/tree/16e16b9a499d887da24b0d0a3d660d199fa73d66) 的国服和日服角色 ID 配对。未收录或有歧义的名称保留日文。替换文件后点刷新或重新进入「ガチャ記録」即可加载新表。
+中文名来自启动器同目录下的 [character-i18n-new.json](character-i18n-new.json)。点语言开关旁的「更新对照表」可手动联网更新，完成后当前页立即生效。右侧圆形刷新按钮会重新读取本地表和当前卡池记录。未收录或有歧义的名称保留日文。
+
+更新器读取 [AK-Dataknights 跟踪的版本](https://github.com/MusicOnline/AK-Dataknights/blob/main/data/.game-data-sha)，从同一版 [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) 下载中日服干员和职业切换数据。它只请求公开文件，不发送账号和抽卡记录。现有键名保持不变，新条目用游戏 ID 生成键名。日服暂无对应名称的条目写入 `jp: null`，后续更新时补齐。
+
+对照表内容有变化并通过校验时，启动器会保留上一版 `character-i18n-new.json.bak` 并替换原表。下载或校验失败时继续使用本地表。更新需要访问 `raw.githubusercontent.com`。
 
 「ガチャ記録」显示「一時リスト」时，启动器暂时无法获取官网卡池列表。此时保留现有选项，首次加载为空时提供 7 个已知卡池名称。临时列表可能包含已过期的卡池，点右上角刷新可重新获取。每个卡池的抽卡记录都由官网实时返回，单个卡池加载失败时仍可切换。
 

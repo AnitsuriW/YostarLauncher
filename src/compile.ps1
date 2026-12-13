@@ -4,7 +4,7 @@ $root=Split-Path $PSScriptRoot
 & (Join-Path $PSScriptRoot 'webview.ps1')
 $framework = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
-$refs = @('System.Windows.Forms.dll','System.Web.Extensions.dll','System.Net.Http.dll','System.Xaml.dll')
+$refs = @('System.Windows.Forms.dll','System.Web.Extensions.dll','System.Net.Http.dll','System.Xaml.dll','System.Runtime.Serialization.dll')
 $refs += @("$root\Microsoft.Web.WebView2.Core.dll","$root\Microsoft.Web.WebView2.Wpf.dll",'System.Drawing.dll')
 $refs += @('System.Numerics.dll','System.Numerics.Vectors.dll','System.Runtime.dll','System.Runtime.WindowsRuntime.dll')
 foreach ($name in 'Windows.Foundation','Windows.System','Windows.UI','Windows.Graphics') {
@@ -15,7 +15,8 @@ foreach ($dll in 'PresentationCore','PresentationFramework','WindowsBase','UIAut
 }
 $refArgs = $refs | ForEach-Object { '/reference:' + $_ }
 $refArgs += "/resource:$PSScriptRoot\account-read.js,account-read.js"
-$sources = 'Fonts','Start','Content','Artwork','Logos','Updates','YostarId','AccountPanel','Gacha' | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" }
+$refArgs += "/resource:$PSScriptRoot\operator-keys.json,operator-keys.json"
+$sources = 'Fonts','Start','Content','Artwork','Logos','Updates','YostarId','AccountPanel','Gacha','OperatorUpdate' | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" }
 if ($TestYostarId) {
     $sources += Join-Path $PSScriptRoot 'test_yostar_id.cs'
     $refArgs += '/main:YostarDesktop.YostarId'
