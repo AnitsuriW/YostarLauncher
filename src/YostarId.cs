@@ -30,7 +30,7 @@ namespace YostarDesktop {
     public long last;
  }
 
- // Only the official tab handles verification, deletion and transfer credentials.
+ // Only login presents a WebView. Account panels read display fields in that session.
  internal sealed partial class YostarId : IDisposable {
     readonly Window owner;
     readonly Grid panel;
@@ -45,13 +45,9 @@ namespace YostarDesktop {
     bool initializing,disposed,reading,loaded,checking;
     ulong navigation;
     int generation;
-    AccountSection purpose;
     TaskCompletionSource<AccountData> pending;
     T Find<T>(string name) where T:class {return (T)panel.FindName(name);}
     Button Button(string name){return Find<Button>(name);}
-    static string Destination(AccountSection section){
-        return Store.Account+(section==AccountSection.Devices?"device":section==AccountSection.Transfers?"trans-code":"");
-    }
     static bool Https(string url){
         Uri uri;
         return Uri.TryCreate(url,UriKind.Absolute,out uri) && uri.Scheme=="https" &&
@@ -75,25 +71,18 @@ namespace YostarDesktop {
         Button("ClosePage").Click+=(s,e)=>Dismiss();
         Button("Reload").Click+=(s,e)=>Select();
         Button("Retry").Click+=(s,e)=>Select();
-        Button("Finished").Click+=(s,e)=>{if(purpose==AccountSection.Identity)CheckIdentity(true);else Dismiss();};
+        Button("Finished").Click+=(s,e)=>CheckIdentity(true);
     }
 
-    void Context(string game,string instruction){
-        Find<TextBlock>("GameHint").Text=game??"";
-        Find<TextBlock>("Instruction").Text=instruction??"";
-        Find<Border>("Context").Visibility=String.IsNullOrEmpty(game)?Visibility.Collapsed:Visibility.Visible;
+    void LoginHint(string message){
+        Find<TextBlock>("Instruction").Text=message;
+        Find<Border>("Context").Visibility=String.IsNullOrEmpty(message)?Visibility.Collapsed:Visibility.Visible;
     }
 
     // Keep a single browser session attached to the launcher's page slot.
-    public Task<AccountData> OpenAsync(AccountSection section,string game,string instruction){
+    public Task<AccountData> OpenLoginAsync(){
         if(disposed || IsOpen)throw new InvalidOperationException();
-        purpose=section;
-        bool login=section==AccountSection.Identity;
-        panel.Width=login?488:Math.Min(760,owner.ActualWidth-116);
-        Find<TextBlock>("Caption").Text=login?"Yostar ID":section==AccountSection.Devices?"デバイス管理":"引継ぎコード管理";
         Find<TextBlock>("Origin").Text="account.yostar.co.jp";
-        Context(game,instruction);
-        Button("Finished").Content=login?"已完成验证":"完成并刷新";
         Message("正在连接 Yostar ID 中心…",true);
         completion=new TaskCompletionSource<AccountData>(TaskCreationOptions.RunContinuationsAsynchronously);
         panel.Visibility=Visibility.Visible;
@@ -103,6 +92,7 @@ namespace YostarDesktop {
     }
 
     void Message(string text,bool busy){
+        LoginHint("");
         Find<Grid>("PageHost").Visibility=Visibility.Hidden;
         Find<TextBlock>("Notice").Text=text;
         Find<ProgressBar>("Busy").Visibility=busy?Visibility.Visible:Visibility.Collapsed;
@@ -118,7 +108,7 @@ namespace YostarDesktop {
                 initializing=true;
                 await Initialize();
             }
-            if(!disposed && IsOpen)view.CoreWebView2.Navigate(Destination(purpose));
+            if(!disposed && IsOpen)view.CoreWebView2.Navigate(Store.Account);
         } catch(Exception) { if(!disposed)Failed(); }
         finally {initializing=false;}
     }
@@ -163,11 +153,6 @@ namespace YostarDesktop {
         Secure(core);
         core.NavigationStarting+=(s,e)=>{
             if(e.Cancel)return;
-            if(purpose!=AccountSection.Identity && e.Uri!="about:blank" && !Official(e.Uri)){
-                e.Cancel=true;
-                if(IsOpen)Message("管理操作仅限 Yostar ID 中心，请重新加载。",false);
-                return;
-            }
             navigation=e.NavigationId;
             loaded=false;
             CancelRead();
@@ -226,7 +211,7 @@ namespace YostarDesktop {
     }
 
     async void CheckIdentity(bool manual){
-        if(checking || disposed || purpose!=AccountSection.Identity || !IsOpen || popup!=null || view==null)return;
+        if(checking || disposed || !IsOpen || popup!=null || view==null)return;
         var core=view.CoreWebView2;
         if(!loaded || !Official(core.Source))return;
         if(!manual && new Uri(core.Source).AbsolutePath.TrimEnd('/')!="/user")return;
@@ -238,7 +223,7 @@ namespace YostarDesktop {
             if(result.error==null){
                 Dismiss(result);
             } else {
-                Context("Yostar ID",result.error=="guest"?"请先完成邮箱验证。":"资料读取失败，请点「已完成验证」重试。");
+                LoginHint(result.error=="guest"?"请先完成邮箱验证。":"资料读取失败，请点「已完成验证」重试。");
             }
         } finally {checking=false;}
     }
@@ -288,28 +273,9 @@ namespace YostarDesktop {
         }
     }
 
-    // Replace any sensitive management screen with the account landing page before refreshing.
-    public async Task<AccountData> ReturnToProfile(AccountSection section,string gameKey){
-        if(view==null || disposed)return AccountData.Failure();
-        var core=view.CoreWebView2;
-        var ready=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        EventHandler<CoreWebView2NavigationCompletedEventArgs> done=(s,e)=>{
-            if(e.NavigationId==navigation && core.Source!="about:blank" &&
-                e.WebErrorStatus!=CoreWebView2WebErrorStatus.OperationCanceled)ready.TrySetResult(loaded);
-        };
-        core.NavigationCompleted+=done;
-        try {
-            core.Navigate(Store.Account+"user");
-            if(await Task.WhenAny(ready.Task,Task.Delay(12000))!=ready.Task || !await ready.Task)return AccountData.Failure();
-            if(!Official(core.Source) || new Uri(core.Source).AbsolutePath.TrimEnd('/')!="/user")return AccountData.Failure("guest");
-            return await Read(section,gameKey);
-        } catch(Exception){return AccountData.Failure();}
-        finally {if(!disposed && view!=null)core.NavigationCompleted-=done;}
-    }
-
     async void OpenPopup(object sender,CoreWebView2NewWindowRequestedEventArgs e){
         e.Handled=true;
-        if(purpose!=AccountSection.Identity || popup!=null || !IsOpen || (!Https(e.Uri) && e.Uri!="about:blank"))return;
+        if(popup!=null || !IsOpen || (!Https(e.Uri) && e.Uri!="about:blank"))return;
         using(var wait=e.GetDeferral()){
             var child=new WebView2();
             var dialog=new Window{Owner=owner,Title=Https(e.Uri)?new Uri(e.Uri).IdnHost:"",ShowInTaskbar=false,Content=child,
@@ -360,9 +326,9 @@ namespace YostarDesktop {
         completion=null;
         CancelRead();
         if(popup!=null)popup.Close();
-        Context(null,null);
+        LoginHint("");
         panel.Visibility=Visibility.Collapsed;
-        if(!disposed && purpose==AccountSection.Identity && result==null && view!=null && !initializing){
+        if(!disposed && result==null && view!=null && !initializing){
             try{view.CoreWebView2.Navigate("about:blank");}catch(Exception){ResetView();}
         }
         finished.TrySetResult(result);

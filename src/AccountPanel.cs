@@ -16,7 +16,7 @@ namespace YostarDesktop {
     AccountSection section;
     AccountGame selectedGame;
     string nickname;
-    bool busy,accountRail;
+    bool busy,accountRail,openedManagement;
     readonly SemaphoreSlim accountRequests=new SemaphoreSlim(1,1);
     bool CanSwitchAccountGame {get{return accountRail && Stack("Games").IsHitTestVisible && accountPanel.IsEnabled;}}
     int revision;
@@ -44,10 +44,10 @@ namespace YostarDesktop {
         On("SignOut",SignOut);
         On("Verify",VerifyAccount);
         On("CardClose",AccountBack);
-        On("Reveal",()=>ManageAccount("核对游戏和 UID 后，在下方查看或复制引继码。"));
-        On("Reissue",()=>ConfirmTransfer(true));
-        On("Cancel",()=>ConfirmTransfer(false));
-        On("Continue",()=>ManageAccount("请核对游戏和 UID，再选择「再発行」。确认后旧码将失效。"));
+        On("Reveal",OpenManagementSite);
+        On("Reissue",()=>ShowManagementGuide(null));
+        On("Cancel",AccountBack);
+        On("Continue",OpenManagementSite);
         Get<Grid>("Scene").SizeChanged+=(s,e)=>{
             if(accountRail)PositionDrawer();
             if(IsOpen("AccountMenu"))PositionMenu();
@@ -131,7 +131,7 @@ namespace YostarDesktop {
     void AccountBack(){
         if(!accountPanel.IsEnabled)return;
         if(yostar!=null && yostar.IsOpen){yostar.Dismiss();return;}
-        if(IsOpen("Modal") && IsOpen("Confirmation"))ConfirmTransfer(false);
+        if(IsOpen("Modal") && IsOpen("Confirmation"))CloseManagementGuide();
         else if(!IsOpen("AccountMenu") && (section==AccountSection.Devices || section==AccountSection.Transfers))LoadSection(AccountSection.Player);
         else CloseAccount();
     }
@@ -154,20 +154,23 @@ namespace YostarDesktop {
 
     void ClearRows(){
         Part<StackPanel>("Items").Children.Clear();
-        foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","ConfirmHint"})
+        foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","ConfirmHint","GuideNote","TransferNote"})
             AccountText(name).Text="";
+        openedManagement=false;
+        Visible("Confirmation",false);
+        Part<Border>("DeviceBadge").Child=null;
         Part<Border>("GameIcon").Background=null;
         Part<Border>("TransferIcon").Child=null;
         selectedGame=null;
     }
 
-    async Task<AccountData> ShowYostar(AccountSection purpose,string game,string instruction){
+    async Task<AccountData> ShowLogin(){
         busy=true;
         LockGames(true);
         Visible("Modal",false);
         Visible("Drawer",false);
         try {
-            return await yostar.OpenAsync(purpose,game,instruction);
+            return await yostar.OpenLoginAsync();
         } finally {
             busy=false;
             LockGames(false);
@@ -184,7 +187,7 @@ namespace YostarDesktop {
                                          "YostarLauncher","YostarID-JP");
                 yostar=new YostarId(window,accountPanel,Src("YostarId.xaml"),profile);
             }
-            var result=await ShowYostar(AccountSection.Identity,null,null);
+            var result=await ShowLogin();
             if(result==null){Command("Verify").Focus();return;}
             SetNickname(result.nickname);
             CloseAccount();
@@ -206,21 +209,7 @@ namespace YostarDesktop {
         } finally {busy=false;accountPanel.IsEnabled=true;}
     }
 
-    async void ManageAccount(string instruction){
-        if(busy || check || yostar==null || !accountRail ||
-            (section!=AccountSection.Devices && section!=AccountSection.Transfers) ||
-            selectedGame==null || !selectedGame.active || selectedGame.key!=active.accountKey ||
-            String.IsNullOrEmpty(selectedGame.uid))return;
-        try {
-            var page=section;
-            await ShowYostar(page,active.jp+"  ·  UID "+selectedGame.uid,instruction);
-            if(window.IsVisible)await LoadAccount(page,true);
-        }catch(Exception){Feedback("无法载入 Yostar ID 管理面板，请重试。");}
-    }
-
-    async void LoadSection(AccountSection page){await LoadAccount(page,false);}
-
-    async Task LoadAccount(AccountSection page,bool returned){
+    async void LoadSection(AccountSection page){
         int request=++revision;
         var game=active;
         if(busy && yostar!=null)yostar.CancelRead();
@@ -240,7 +229,7 @@ namespace YostarDesktop {
         AccountText("Title").Text=player?"个人中心":page==AccountSection.Devices?"デバイス管理":"引継ぎコード管理";
         Part<Border>("GameIcon").Background=new ImageBrush(Store.Image(Path.Combine(game.Assets,"icon.png"))){Stretch=Stretch.UniformToFill};
         AccountText("GameTitle").Text=game.jp;
-        AccountText("Nickname").Text=returned?"":nickname;
+        AccountText("Nickname").Text=nickname;
         AccountText("Summary").Text="正在读取账号资料…";
         Feedback("");
         Part<ScrollViewer>("ListScroll").ScrollToTop();
@@ -251,8 +240,7 @@ namespace YostarDesktop {
         await accountRequests.WaitAsync();
         try {
             if(request!=revision || game!=active)return;
-            AccountData result=check?TestPlayer(game.accountKey):
-                returned?await yostar.ReturnToProfile(page,game.accountKey):await yostar.Read(page,game.accountKey);
+            AccountData result=check?TestPlayer(game.accountKey):await yostar.Read(page,game.accountKey);
             if(request!=revision || game!=active)return;
             if(result.error=="guest"){
                 SetNickname(null);
@@ -260,7 +248,6 @@ namespace YostarDesktop {
                 return;
             }
             if(result.error!=null){
-                if(returned){SetNickname(null);Welcome("无法确认当前账号，请重新验证。");return;}
                 AccountText("Summary").Text="暂时无法读取资料";
                 Feedback("请检查网络后刷新，或重新登录 Yostar ID。");
                 return;
@@ -346,19 +333,25 @@ namespace YostarDesktop {
         return icon;
     }
 
+    static string DeviceName(AccountDevice device){
+        string name=String.Join(" · ",new[]{device.type,device.model}.Where(v=>!String.IsNullOrEmpty(v)).Distinct());
+        return name.Length==0?"デバイス":name;
+    }
+    static string LastLogin(AccountDevice device){
+        return device.last>0?DateTimeOffset.FromUnixTimeSeconds(device.last).ToLocalTime().ToString("yyyy/MM/dd  HH:mm"):"—";
+    }
     Border DeviceRow(AccountDevice device){
         var row=new DockPanel();
         row.Children.Add(DeviceIcon(device.type));
         var stack=new StackPanel();
-        string name=String.Join(" · ",new[]{device.type,device.model}.Where(v=>!String.IsNullOrEmpty(v)).Distinct());
-        if(name.Length==0)name="デバイス";
+        string name=DeviceName(device);
         stack.Children.Add(RowText(name,14,"#F5F5F8"));
-        string last=device.last>0?DateTimeOffset.FromUnixTimeSeconds(device.last).ToLocalTime().ToString("yyyy/MM/dd  HH:mm"):"—";
+        string last=LastLogin(device);
         var date=RowText("最終ログイン   "+last,12,"#B0B0BB");
         date.Margin=new Thickness(0,4,0,0);
         stack.Children.Add(date);
         string target=name+"  ·  "+last+"（本地时间）";
-        var remove=ButtonFor("削除","删除设备 "+target,()=>ManageAccount("请核对设备后在下方确认删除  "+target));
+        var remove=ButtonFor("削除","核对要删除的设备 "+target,()=>ShowManagementGuide(device));
         remove.Foreground=BrushOf("#FF9288");
         remove.Background=BrushOf("#403037");
         remove.Padding=new Thickness(13,6,13,6);
@@ -378,15 +371,74 @@ namespace YostarDesktop {
         AccountText("TransferTitle").Text=active.jp;
         AccountText("UserId").Text=game.uid;
         Part<Border>("TransferIcon").Child=new Border{CornerRadius=new CornerRadius(12),Background=Part<Border>("GameIcon").Background};
-        ConfirmTransfer(false);
+        AccountText("TransferNote").Text=active.accountKey=="ark"
+            ?"游戏内可在「アカウント管理」→「アカウント引継」查看或再发行，也可在 Yostar ID 中心操作。"
+            :"请在 Yostar ID 中心核对游戏和 UID 后查看或复制引继码。";
+        Visible("Confirmation",false);
+        Visible("Transfer",true);
+        Command("CardClose").Focus();
     }
 
-    void ConfirmTransfer(bool confirm){
-        LockGames(confirm);
-        Visible("Transfer",!confirm);
-        Visible("Confirmation",confirm);
-        AccountText("ConfirmHint").Text=active.jp+"  ·  UID "+selectedGame.uid+"\n下一步由 Yostar ID 中心确认。";
-        Command(confirm?"Cancel":"CardClose").Focus();
+    bool CanManage(){
+        return !busy && accountRail && selectedGame!=null && selectedGame.active &&
+            selectedGame.key==active.accountKey && !String.IsNullOrWhiteSpace(selectedGame.uid) &&
+            (section==AccountSection.Devices || section==AccountSection.Transfers);
+    }
+
+    void ShowManagementGuide(AccountDevice device){
+        bool removing=section==AccountSection.Devices;
+        if(!CanManage() || removing!=(device!=null) ||
+           (removing && (selectedGame.devices==null || !selectedGame.devices.Contains(device))))return;
+        openedManagement=false;
+        LockGames(true);
+        Part<Border>("Drawer").IsEnabled=false;
+        Visible("Modal",true);
+        Visible("Transfer",false);
+        Visible("Confirmation",true);
+        Visible("ReissueBadge",!removing);
+        Visible("DeviceBadge",removing);
+        Part<Border>("DeviceBadge").Child=removing?DeviceIcon(device.type):null;
+        AccountText("GuideTitle").Text=removing?"デバイスの削除":"引継ぎコードの再発行";
+        AccountText("ConfirmHint").Text=active.jp+"  ·  UID "+selectedGame.uid+(removing?
+            "\n"+DeviceName(device)+"\n最終ログイン   "+LastLogin(device)+"（本地时间）":"");
+        AccountText("GuideNote").Text=removing?
+            "请在 Yostar ID 中心核对设备后选择「削除」。":
+            (active.accountKey=="ark"?"游戏内「アカウント管理」→「アカウント引継」":
+            "在 Yostar ID 中心选择对应游戏的「再発行」。")+"\n再发行后，旧码将失效。";
+        Command("Cancel").Content="返回";
+        Command("Cancel").Focus();
+    }
+
+    void CloseManagementGuide(){
+        if(openedManagement){LoadSection(section);return;}
+        LockGames(false);
+        bool transfer=section==AccountSection.Transfers;
+        Visible("Confirmation",false);
+        Visible("Transfer",transfer);
+        Visible("Modal",transfer);
+        Part<Border>("Drawer").IsEnabled=!transfer;
+        Part<Border>("DeviceBadge").Child=null;
+        AccountText("ConfirmHint").Text="";
+        Command(transfer?"Reissue":"Refresh").Focus();
+    }
+
+    // Only the explicitly labelled browser buttons can leave the WPF panel.
+    static string ManagementPage(AccountSection page){
+        if(page==AccountSection.Devices)return Store.Account+"device";
+        if(page==AccountSection.Transfers)return Store.Account+"trans-code";
+        throw new ArgumentOutOfRangeException("page");
+    }
+    void OpenManagementSite(){
+        if(!CanManage() || !IsOpen("Modal") || (section==AccountSection.Devices && !IsOpen("Confirmation")))return;
+        try {
+            if(!check)Store.Open(ManagementPage(section));
+            if(IsOpen("Confirmation")){
+                openedManagement=true;
+                Command("Cancel").Content="返回并刷新";
+            }
+        }catch(Exception){
+            AccountText(IsOpen("Confirmation")?"GuideNote":"TransferNote").Text="无法打开默认浏览器，请检查系统设置。";
+        }
     }
 
     static AccountData TestPlayer(string key){
@@ -482,19 +534,52 @@ namespace YostarDesktop {
         if(platforms.Select(t=>(DeviceIcon(t) as Image).Source).Distinct().Count()!=4)
             throw new Exception("Platform graphics missing");
         if(section!=AccountSection.Devices || rows.Count!=4)throw new Exception("Wrong Arknights devices");
+        var remove=((DockPanel)((Border)rows[0]).Child).Children.OfType<Button>().Single();
+        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Snapshot("yostar-device-guide.png",1000,620);
+        if(!IsOpen("Confirmation") || !IsOpen("DeviceBadge") || IsOpen("Transfer") || CanSwitchAccountGame ||
+           !AccountText("ConfirmHint").Text.Contains("Windows") || !AccountText("ConfirmHint").Text.Contains("DEMO-1003") ||
+           openedManagement || yostar!=null || ManagementPage(section)!="https://account.yostar.co.jp/device")
+            throw new Exception("Expected a local device guide for the current game only");
+        CheckRail();
+        AccountBack();
+        if(IsOpen("Modal") || !CanSwitchAccountGame || rows.Count!=4 || AccountText("ConfirmHint").Text!="")
+            throw new Exception("Cannot return to the device list");
+        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        AccountClick("Continue");
+        if(!openedManagement || yostar!=null)throw new Exception("Expected explicit external device link");
+        AccountClick("Cancel");
+        if(IsOpen("Modal") || openedManagement || section!=AccountSection.Devices || rows.Count!=4 || !CanSwitchAccountGame)
+            throw new Exception("Device refresh after returning");
+        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(IsOpen("Modal"))throw new Exception("Stale device selected after refresh");
         AccountClick("Back");
         AccountClick("Transfers");
-        if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1003")throw new Exception("Transfer selection");
+        if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1003" ||
+            !AccountText("TransferNote").Text.Contains("アカウント引継"))throw new Exception("Transfer selection");
+        AccountClick("Reissue");
+        Snapshot("yostar-ark-guide.png",1000,620);
+        if(!AccountText("GuideNote").Text.Contains("アカウント引継") || openedManagement || yostar!=null)
+            throw new Exception("Expected in-game transfer instructions");
+        AccountClick("Cancel");
         CheckAccountSwitch("StellaSora_JP","nova","DEMO-1000");
         Snapshot("yostar-code.png",1000,620);
         if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1000")throw new Exception("Stale transfer UID");
         AccountClick("Reissue");
         Snapshot("yostar-confirm.png",1000,620);
         CheckRail();
-        if(CanSwitchAccountGame || !AccountText("ConfirmHint").Text.Contains("DEMO-1000"))
+        if(CanSwitchAccountGame || !AccountText("ConfirmHint").Text.Contains("DEMO-1000") ||
+           IsOpen("DeviceBadge") || !IsOpen("ReissueBadge") || AccountText("GuideNote").Text.Contains("アカウント引継") ||
+           openedManagement || yostar!=null || ManagementPage(section)!="https://account.yostar.co.jp/trans-code")
             throw new Exception("Reissue must lock its target");
         AccountBack();
         if(!IsOpen("Transfer") || !CanSwitchAccountGame)throw new Exception("Cancel reissue");
+        AccountClick("Reissue");
+        AccountClick("Continue");
+        if(!openedManagement || yostar!=null)throw new Exception("Expected explicit external transfer link");
+        AccountBack();
+        if(!IsOpen("Transfer") || openedManagement || !CanSwitchAccountGame || AccountText("UserId").Text!="DEMO-1000")
+            throw new Exception("Transfer refresh after returning");
         CheckAccountSwitch("BlueArchive_JP","ba","DEMO-1004");
         if(AccountText("UserId").Text!="DEMO-1004")throw new Exception("Cross-game transfer state");
         AccountClick("CardClose");

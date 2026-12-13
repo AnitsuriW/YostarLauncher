@@ -108,7 +108,7 @@ namespace YostarDesktop {
         Require(!core.Settings.AreHostObjectsAllowed && !core.Settings.IsPasswordAutosaveEnabled &&
                 !core.Settings.IsGeneralAutofillEnabled,"browser settings");
         ServeFixtures(core);
-        var login=OpenAsync(AccountSection.Identity,null,null);
+        var login=OpenLoginAsync();
         await Until(()=>loaded,"account page");
         await Until(FitsPageSlot,"verification panel placement");
         owner.Left+=30;
@@ -126,6 +126,7 @@ namespace YostarDesktop {
         var verified=await login;
         Require(!IsWindowVisible(surface.Handle),"verification surface still visible");
         Require(verified.nickname=="テスト名" && verified.game==null,"identity only");
+        ulong verifiedPage=navigation;
 
         paths.Clear();
         var player=await Read(AccountSection.Player,"ark");
@@ -163,19 +164,11 @@ namespace YostarDesktop {
         Require((await Read(AccountSection.Player,"ark")).error=="unavailable","network failure");
         unavailable=false;
         foreach(var section in new[]{AccountSection.Devices,AccountSection.Transfers}){
-            string route=section==AccountSection.Devices?"device":"trans-code";
-            var managed=OpenAsync(section,"テスト · UID 00042","確認");
-            await Until(()=>panel.IsVisible && loaded && core.Source==Store.Account+route,"management page "+route);
-            await Until(FitsPageSlot,"management panel placement");
-            Require(Window.GetWindow(panel)==owner && Application.Current.Windows.Count==1 &&
-                    view.IsVisible && panel.Width==760 && Find<TextBlock>("GameHint").Text.Contains("00042"),
-                    "management must stay inside the launcher");
-            Button("Finished").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-            await managed;
+            var refreshed=await Read(section,"ark");
+            Require(refreshed.error==null && refreshed.game.key=="ark","refresh "+section);
             Require(!panel.IsVisible && !IsWindowVisible(surface.Handle) && !IsOpen &&
-                    Find<TextBlock>("GameHint").Text=="","clear management context");
-            var refreshed=await ReturnToProfile(section,"ark");
-            Require(refreshed.error==null && refreshed.game.key=="ark" && core.Source==Store.Account+"user","refresh after management "+section+" "+refreshed.error+" "+loaded+" "+core.Source+" "+paths.Count+" "+reading);
+                    navigation==verifiedPage && core.Source==Store.Account+"user" && Application.Current.Windows.Count==1,
+                    "management must not open or navigate the verification panel");
         }
         signed=false;
         Require((await Read(AccountSection.Player,"ark")).error=="guest","expired session");
