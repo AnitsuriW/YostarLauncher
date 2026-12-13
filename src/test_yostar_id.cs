@@ -5,6 +5,7 @@ using System.IO;
 using System.Text;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
@@ -82,8 +83,66 @@ namespace YostarDesktop {
                 AccountClick("Refresh");
                 if(GachaChinese.IsChecked!=true || CheckDrawName(0).Text!="芬")
                     throw new Exception("Saved name preference not restored");
+                await CheckOperatorUpdate(sample);
             }finally{File.Delete(sample);}
         }finally{window.Close();}
+    }
+
+    async Task CheckOperatorUpdate(string file){
+        var keys=Store.Read<Dictionary<string,string>>(Path.Combine(Store.Root,"src","operator-keys.json"));
+        var original=Store.Read<Dictionary<string,OperatorName>>(OperatorFile);
+        var json=new JavaScriptSerializer();
+        var release=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int version=1;
+        nameUpdate=new OperatorUpdate(file,async url=>{
+            await release.Task;
+            string sha=version.ToString("x40");
+            if(url.EndsWith("/data/.game-data-sha"))return Encoding.UTF8.GetBytes(sha+"\n");
+            if(!url.Contains("/"+sha+"/"))throw new Exception("mixed versions");
+            bool jp=url.Contains("/jp/");
+            bool patch=url.EndsWith("/char_patch_table.json");
+            var table=new Dictionary<string,object>();
+            foreach(var pair in keys){
+                if(patch!=(pair.Value=="amiya-guard" || pair.Value=="amiya-medic"))continue;
+                var row=original[pair.Value];
+                var name=jp?row.jp:row.cn;
+                if(name==null)continue;
+                if(version==3 && jp && pair.Value=="fang")continue;
+                if(!jp && pair.Value=="fang")name="测试名字";
+                table.Add(pair.Key,new{name=name,profession="PIONEER"});
+            }
+            if(!patch){
+                table.Add("char_9998_unused",new{name="Trap",profession="TRAP"});
+                if(!jp || version>=2)table.Add("char_9999_test",new{name=jp?"テスト":"测试",profession="CASTER"});
+            }
+            return Encoding.UTF8.GetBytes(patch?json.Serialize(new{patchChars=table}):json.Serialize(table));
+        });
+        Store.Save(file,original);
+        var saved=File.ReadAllText(file);
+        int startRequest=revision,page=gachaIndex;
+        string pool=gachaType;
+        var button=Command("UpdateOperatorNames");
+        try{
+            AccountClick("UpdateOperatorNames");
+            if(button.IsEnabled)throw new Exception("Update button must prevent duplicate requests");
+            release.SetResult(true);
+            await YostarId.Until(()=>button.IsEnabled,"operator update completion");
+            var cnOnly=Store.Read<Dictionary<string,OperatorName>>(file);
+            if(cnOnly.Count!=keys.Count+1 || cnOnly["9999-test"].jp!=null || File.ReadAllText(file+".bak")!=saved ||
+               revision!=startRequest || gachaIndex!=page || gachaType!=pool || CheckDrawName(0).Text!="测试名字")
+                throw new Exception("Local table update did not preserve the record page");
+            version=2;
+            AccountClick("UpdateOperatorNames");
+            await YostarId.Until(()=>button.IsEnabled,"operator release in JP");
+            if(Store.Read<Dictionary<string,OperatorName>>(file)["9999-test"].jp!="テスト")
+                throw new Exception("Missing newly released Japanese name");
+            string good=File.ReadAllText(file);
+            version=3;
+            AccountClick("UpdateOperatorNames");
+            await YostarId.Until(()=>button.IsEnabled,"reject incomplete operator table");
+            if(File.ReadAllText(file)!=good || !AccountText("Feedback").Text.Contains("校验失败"))
+                throw new Exception("Incomplete update replaced the working table");
+        }finally{File.Delete(file+".bak");}
     }
  }
 
@@ -110,7 +169,7 @@ namespace YostarDesktop {
     static void Require(bool value,string failure){
         if(!value)throw new Exception(failure);
     }
-    static async Task Until(Func<bool> condition,string message){
+    internal static async Task Until(Func<bool> condition,string message){
         var watch=Stopwatch.StartNew();
         while(!condition()){
             if(watch.Elapsed.TotalSeconds>8)throw new TimeoutException(message);

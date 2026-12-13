@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -81,6 +83,8 @@ namespace YostarDesktop {
     RadioButton GachaChinese {get{return Part<RadioButton>("GachaChinese");}}
     RadioButton GachaJapanese {get{return Part<RadioButton>("GachaJapanese");}}
     Dictionary<string,string> operatorNames;
+    static readonly string OperatorFile=Path.Combine(Store.Root,"character-i18n-new.json");
+    OperatorUpdate nameUpdate;
     GachaDraw[] gachaDraws;
     bool settingPools;
     string gachaType;
@@ -91,6 +95,8 @@ namespace YostarDesktop {
         On("GachaPrev",()=>LoadGacha(gachaType,gachaIndex-1));
         On("GachaNext",()=>LoadGacha(gachaType,gachaIndex+1));
         On("GachaRetry",RefreshGacha);
+        if(!check)nameUpdate=new OperatorUpdate(OperatorFile);
+        On("UpdateOperatorNames",UpdateOperatorNames);
         GachaJapanese.Checked+=(s,e)=>ChangeNameLanguage(false);
         GachaChinese.Checked+=(s,e)=>ChangeNameLanguage(true);
         GachaPools.SelectionChanged+=(s,e)=>{
@@ -100,6 +106,32 @@ namespace YostarDesktop {
     }
 
     void RefreshGacha(){LoadGacha(gachaType,gachaIndex,true);}
+
+    async void UpdateOperatorNames(){
+        var button=Command("UpdateOperatorNames");
+        if(nameUpdate==null || !button.IsEnabled || !IsOpen("GachaLanguage"))return;
+        button.IsEnabled=false;
+        button.Content="更新中…";
+        Feedback("");
+        string status;
+        try{
+            status=await Task.Run(()=>nameUpdate.Run());
+            // The user may have changed pools, signed out, or left Arknights while downloading.
+            if(IsOpen("GachaLanguage")){
+                LoadOperatorNames(nameUpdate.FilePath);
+                SetGachaDraws(gachaDraws);
+            }
+        }catch(HttpRequestException){status="无法从 GitHub 获取对照表，请检查网络后重试。";}
+        catch(TaskCanceledException){status="下载超时，已保留当前对照表。";}
+        catch(UnauthorizedAccessException){status="无法写入对照表，请检查启动器目录权限。";}
+        catch(IOException){status="对照表文件被占用或已更改，请检查后重试。";}
+        catch(Exception){status="对照表校验失败，已保留当前版本。";}
+        finally{
+            button.Content="更新对照表";
+            button.IsEnabled=true;
+        }
+        if(IsOpen("GachaLanguage"))Feedback(status);
+    }
 
     void LoadOperatorNames(string path){
         operatorNames=OperatorName.Load(path);
@@ -162,6 +194,7 @@ namespace YostarDesktop {
         AccountText("GachaCount").Text="";
         Visible("Gacha",false);
         Visible("GachaLanguage",false);
+        Command("Refresh").ToolTip="刷新资料";
         Visible("GachaPools",false);
         Visible("GachaFallback",false);
         Visible("GachaPanel",false);
@@ -181,6 +214,8 @@ namespace YostarDesktop {
         gachaType=type;
         gachaIndex=index;
         Part<Border>("Drawer").Width=656;
+        Command("Refresh").ToolTip="刷新抽卡记录，重新读取本地对照表";
+        Feedback("");
         AccountText("Title").Text="ガチャ記録";
         AccountText("Summary").Text="UID  "+player.uid;
         Visible("Manage",false);
@@ -201,7 +236,7 @@ namespace YostarDesktop {
         await accountRequests.WaitAsync();
         try {
             if(request!=revision || player!=selectedGame)return;
-            if(refresh || operatorNames==null)LoadOperatorNames(Path.Combine(Store.Root,"character-i18n-new.json"));
+            if(refresh || operatorNames==null)LoadOperatorNames(OperatorFile);
             if(refresh || GachaPools.Items.Count==0){
                 var catalog=check?new AccountData{menu=testGachaMenu}:await yostar.Read(AccountSection.GachaTypes,"ark");
                 if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
