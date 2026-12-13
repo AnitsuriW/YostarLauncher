@@ -84,6 +84,32 @@
    <Setter Property="Background" Value="#2C2C2C"/>
    <Setter Property="Height" Value="45"/>
   </Style>
+  <Style x:Key="NameLanguage" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="#D5D5D5"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="RadioButton">
+      <Border Name="Choice" CornerRadius="6" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"
+              Width="62" Height="28">
+       <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Choice" Property="Background" Value="#464646"/></Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Choice" Property="Background" Value="#EEEEEE"/>
+        <Setter Property="Foreground" Value="#191919"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+       </Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Choice" Property="BorderBrush" Value="#AAAAAA"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Choice" Property="Opacity" Value=".5"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <Style x:Key="GachaSelector" TargetType="ComboBox">
    <Setter Property="Foreground" Value="White"/>
    <Setter Property="ItemContainerStyle">
@@ -168,6 +194,18 @@
    <DockPanel Margin="22,0,18,0">
     <Button Name="Close" Style="{StaticResource Icon}" DockPanel.Dock="Right" Content="&#xE8BB;" ToolTip="关闭 (Esc)" AutomationProperties.Name="关闭"/>
     <Button Name="Refresh" Style="{StaticResource Icon}" DockPanel.Dock="Right" Content="&#xE72C;" ToolTip="刷新资料" AutomationProperties.Name="刷新资料" Margin="0,0,6,0"/>
+    <StackPanel Name="GachaLanguage" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed"
+                Margin="12,0,14,0" VerticalAlignment="Center">
+     <TextBlock Text="干员名" FontSize="13" Foreground="#C8C8C8" VerticalAlignment="Center" Margin="0,0,10,0"/>
+     <Border CornerRadius="9" Background="#303030" Padding="3">
+      <StackPanel Orientation="Horizontal">
+       <RadioButton Name="GachaJapanese" Style="{StaticResource NameLanguage}" Content="日本語" IsChecked="True"
+                    AutomationProperties.Name="显示日文干员名"/>
+       <RadioButton Name="GachaChinese" Style="{StaticResource NameLanguage}" Content="中文" ToolTipService.ShowOnDisabled="True"
+                    AutomationProperties.Name="显示中文干员名"/>
+      </StackPanel>
+     </Border>
+    </StackPanel>
     <Button Name="Back" Style="{StaticResource Icon}" DockPanel.Dock="Left" Content="&#xE72B;" ToolTip="返回" AutomationProperties.Name="返回"/>
     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
      <TextBlock Name="Title" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>

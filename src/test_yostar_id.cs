@@ -54,6 +54,35 @@ namespace YostarDesktop {
             }
             if(box.SelectedIndex!=2 || box.IsDropDownOpen || gachaType!=GachaMenu.Fallback.types[2] ||
                GachaRows.Children.Count!=10)throw new Exception("Gacha item click did not load the chosen pool");
+            int before=revision;
+            foreach(var choice in new[]{GachaChinese,GachaJapanese}){
+                window.UpdateLayout();
+                var p=choice.TranslatePoint(new Point(choice.ActualWidth/2,choice.ActualHeight/2),window);
+                hit=window.InputHitTest(p) as DependencyObject;
+                if(!choice.IsVisible || !choice.IsEnabled || hit==null || (hit!=choice && !choice.IsAncestorOf(hit)))
+                    throw new Exception("Name language switch is covered");
+                var peer=new RadioButtonAutomationPeer(choice);
+                ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)).Select();
+                if(CheckDrawName(2).Text!=(choice==GachaChinese?"阿米娅":"アーミヤ") || revision!=before ||
+                   box.SelectedIndex!=2)throw new Exception("Name language switch reloaded or changed the pool");
+            }
+            var sample=Path.Combine(Store.Profile,Guid.NewGuid().ToString("N")+".json");
+            GachaChinese.IsChecked=true;
+            try{
+                LoadOperatorNames(sample);
+                SetGachaDraws(gachaDraws);
+                if(GachaChinese.IsEnabled || GachaJapanese.IsChecked!=true || CheckDrawName(0).Text!="フェン" ||
+                   !Store.Config.gachaChineseNames)throw new Exception("Missing dictionary must retain Japanese names");
+                File.WriteAllText(sample,@"{""a"":{""jp"":""フェン"",""cn"":""芬""},
+                    ""b"":{""jp"":""フェン"",""cn"":""同名""},""c"":{""jp"":null,""cn"":""新干员""}}");
+                LoadOperatorNames(sample);
+                if(DisplayName("フェン")!="フェン")throw new Exception("Ambiguous operator name");
+                Store.Save(sample,Store.Config);
+                Store.Config=Store.Read<Settings>(sample);
+                AccountClick("Refresh");
+                if(GachaChinese.IsChecked!=true || CheckDrawName(0).Text!="芬")
+                    throw new Exception("Saved name preference not restored");
+            }finally{File.Delete(sample);}
         }finally{window.Close();}
     }
  }
