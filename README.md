@@ -6,6 +6,39 @@ Windows 11 个人版 · 1.2.5
 
 ![蔚蓝档案界面](Preview.png)
 
+## 日本 Yostar ID 和充值中心（功能分支）
+
+本分支基于 1.2.5。下方的 1.2.5 发布包尚未包含登录功能。试用新版请在本分支按「从源码构建」安装。
+
+1. 点击右上角「ログイン」，再点侧栏中的「ログイン」。两个按钮的无障碍名称都是「登录 Yostar ID」。在启动器内的 [日本 Yostar ID 中心](https://account.yostar.co.jp/) 完成邮箱和人机验证。读到昵称后面板自动收起。如果已显示个人资料但面板仍开着，点「已完成验证」重试。
+2. 点昵称 →「个人中心」查看左侧选中游戏的 UID、角色名、等级、服务器或雀魂的三麻和四麻段位。面板打开时也可点左侧游戏图标或按 Ctrl + 1 至 5 换游戏，角色、设备和引继码面板会跟随切换。没有关联角色时，管理入口不可用。
+3. 「デバイス管理」按最近登录时间列出设备，使用账号中心的 PC、Web、iOS 和 Android 图标。点「削除」在本地核对游戏、UID、设备型号和登录时间。删除需在 Yostar ID 中心的[设备管理页](https://account.yostar.co.jp/device)确认。
+4. 「引継ぎコード管理」显示当前游戏的 UID。点「再発行」查看操作说明。可在[引继码管理页](https://account.yostar.co.jp/trans-code)查看、复制或再发行，旧码在再发行后失效。[日服明日方舟](https://www.arknights.jp/contact-1-hint)也支持在游戏内通过「アカウント管理」→「アカウント引継」操作。
+5. 选择「アークナイツ」，点昵称 →「个人中心」→「ガチャ記録」。右上角可切换[账号中心](https://account.yostar.co.jp/game-info?game=ark&tab=gacha)提供的卡池。每页最多 10 条，按官网顺序显示干员、星级、卡池名和日本时间。换池回到第一页，刷新保留当前卡池和页码。切到其他游戏会清空记录并返回该游戏的个人中心。
+6. 换号时点昵称 →「退出登录」，清除本启动器专用的 WebView2 会话。游戏、外部浏览器和其他设备的会话不受影响。再次启动时点「ログイン」重新核验，能否复用会话由官网决定。
+
+「ガチャ記録」右上角的「干员名」默认选中「日本語」。选「中文」可在当前页切换干员名，悬停查看日文原名。切换时不会请求官网，卡池和页码保持不变。启动器会记住上次选择。
+
+中文名来自启动器同目录下的 [character-i18n-new.json](character-i18n-new.json)。点语言开关旁的「更新对照表」可手动联网更新，完成后当前页立即生效。右侧圆形刷新按钮会重新读取本地表和当前卡池记录。未收录或有歧义的名称保留日文。
+
+更新器读取 [AK-Dataknights 跟踪的版本](https://github.com/MusicOnline/AK-Dataknights/blob/main/data/.game-data-sha)，从同一版 [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) 下载中日服干员和职业切换数据。它只请求公开文件，不发送账号和抽卡记录。现有键名保持不变，新条目用游戏 ID 生成键名。日服暂无对应名称的条目写入 `jp: null`，后续更新时补齐。
+
+对照表内容有变化并通过校验时，启动器会保留上一版 `character-i18n-new.json.bak` 并替换原表。下载或校验失败时继续使用本地表。更新需要访问 `raw.githubusercontent.com`。
+
+「ガチャ記録」显示「一時リスト」时，启动器暂时无法获取官网卡池列表。此时保留现有选项，首次加载为空时提供 7 个已知卡池名称。临时列表可能包含已过期的卡池，点右上角刷新可重新获取。每个卡池的抽卡记录都由官网实时返回，单个卡池加载失败时仍可切换。
+
+只有登录验证会显示内嵌网页。「削除」和「再発行」只显示 WPF 核对框，期间暂时锁定游戏切换。需要访问管理页时，手动点「在默认浏览器打开」。浏览器和启动器的会话独立，请再次核对账号、游戏和 UID。操作后可点「返回并刷新」。启动器只打开固定的官网地址，不在链接中传递账号或会话信息，不提交删除或再发行请求，也不提取或保存引继码。
+
+刷新设备列表时，启动器对比同一游戏和 UID 的设备数量。从核对框返回时，如果记录唯一且列表完整，还会按平台、型号和最近登录时间匹配原记录。登录时间变化也可能导致匹配不到，请以 Yostar 的操作结果为准。引继码管理仅能刷新当前游戏是否支持管理，无法从列表确认再发行结果。
+
+「充值中心」通过默认浏览器独立打开 [Yostar 充值网站](https://payment.yostar.co.jp/)。启动器没有接入跨站免登录。请以网页实际显示的账号为准，必要时重新验证。
+
+原生 WPF 面板按需读取账号中心网页使用的同源 GET 接口。角色及管理信息来自 `/api/user/detail`、`/api/user/game-list`、`/api/device` 和 `/api/transcode`。仅打开「ガチャ記録」时才查询 `/api/game/gacha-types` 和 `/api/game/gachas`，翻页只读取所选卡池的目标页。这些网页接口可能变更。启动器仅在内存中展示资料和抽卡记录，不导入 HAR。WebView2 按官网规则将网页数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` 中。请勿上传该目录或包含验证码、会话信息和引继码的网络记录。
+
+**TODO** 在客户端内直接删除设备、再发行引继码。待确认 Yostar 支持的授权方式后再接入。
+
+构建使用 Windows 11 x64、Microsoft Edge WebView2 运行时和 [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45)。首次编译会从 NuGet 下载并校验所需文件。请保留主程序旁的 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.Wpf.dll`、`WebView2Loader.dll` 和 `src` 目录。
+
 ## 1.2.5 发布包
 
 从 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases) 下载附件 YostarLauncher.zip。退出旧版后解压，升级时保留 data 目录。将 YostarLauncher 放在五个原版 *_JP_Gamelauncher 目录旁边，并保留这些目录。
@@ -49,7 +82,7 @@ python -m pip install opencv-python-headless
 
 ## 从源码构建
 
-1. 点击 [下载完整 ZIP](https://github.com/AnitsuriW/YostarLauncher/archive/refs/heads/main.zip)，或在仓库首页选择 **Code → Download ZIP**。
+1. 在 GitHub 选择需要的分支，然后点击 **Code → Download ZIP**。
 2. 解压后，将包含 `src` 和 `assets` 的文件夹改名为 `YostarLauncher`，放到五个原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件需要读取这些原版启动器的本地文件。
 3. 安装 Python 3 和 PowerShell 7，确保系统已启用 .NET Framework 4.x，并安装 Windows 字体 Noto Sans JP 和 Yu Gothic。
 4. 在 `YostarLauncher` 目录打开 PowerShell 7，运行下方命令生成本机组件。首次构建会联网读取官网字体，请确认字体适用于你的使用方式。
@@ -77,4 +110,15 @@ python -m pip install fonttools brotli opencv-python-headless
 | F5 | 刷新官方内容并检查版本 |
 | F8 | 临时切换专属字体和原版字体 |
 | F11 | 切换沉浸模式 |
-| Esc | 关闭设置或退出沉浸模式 |
+| Esc | 关闭账号面板、设置或退出沉浸模式 |
+
+### 离线验证登录流程
+
+在项目目录执行下列命令。测试使用独立的临时配置和模拟官网，检查登录识别、资料筛选、设备排序、卡池选择与分页、验证页位置、刷新时保持网页隐藏、错误处理及退出，不连接真实账号。测试结果写入 `work/yostar-id-tests/result.txt`。运行 `.\src\font-preview\build.ps1 -Verify` 可另外核对各游戏原版启动按钮的常态和悬停图，测试 WPF 核对框、抽卡记录和切换游戏，并生成示例截图。
+
+```powershell
+.\src\compile.ps1 -Target "$PWD\YostarLauncher.build.exe" -TestYostarId
+$test = Start-Process .\YostarLauncher.build.exe -WindowStyle Hidden -Wait -PassThru
+Get-Content .\work\yostar-id-tests\result.txt
+if ($test.ExitCode) { throw 'Yostar ID test failed' }
+```

@@ -1,0 +1,398 @@
+// Compile with -TestYostarId. Only synthetic pages in a fresh, isolated WebView2 profile.
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
+using Microsoft.Web.WebView2.Core;
+
+namespace YostarDesktop {
+ internal sealed partial class Desktop {
+    // Exercise the loaded template and actual items off screen, without moving the user's cursor.
+    public async Task CheckGachaPicker(){
+        window.WindowStartupLocation=WindowStartupLocation.Manual;
+        window.ShowActivated=window.ShowInTaskbar=false;
+        window.Left=window.Top=-5000;
+        window.Width=1000;
+        window.Height=620;
+        try{
+            window.Show();
+            await window.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Loaded);
+            Select(Array.Find(games,g=>g.accountKey=="ark"));
+            SetNickname("テスト");
+            OpenAccount();
+            AccountClick("Personal");
+            AccountClick("Gacha");
+            window.UpdateLayout();
+            var box=GachaPools;
+            var toggle=(ToggleButton)box.Template.FindName("Selector",box);
+            var popup=(Popup)box.Template.FindName("PART_Popup",box);
+            popup.Child.Opacity=0;
+            var center=box.TranslatePoint(new Point(box.ActualWidth/2,box.ActualHeight/2),window);
+            var hit=window.InputHitTest(center) as DependencyObject;
+            if(!box.IsVisible || hit==null || (hit!=toggle && !toggle.IsAncestorOf(hit)))
+                throw new Exception("Gacha selector cannot be reached");
+            ((IToggleProvider)new ToggleButtonAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)).Toggle();
+            await window.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
+            if(!box.IsDropDownOpen || !popup.IsOpen)throw new Exception("Gacha selector did not open");
+            var item=(ComboBoxItem)box.ItemContainerGenerator.ContainerFromIndex(2);
+            var point=item.TranslatePoint(new Point(item.ActualWidth/2,item.ActualHeight/2),popup.Child);
+            hit=popup.Child.InputHitTest(point) as DependencyObject;
+            if(hit==null || (hit!=item && !item.IsAncestorOf(hit)))throw new Exception("Gacha choice is covered");
+            foreach(var action in new[]{Mouse.MouseDownEvent,Mouse.MouseUpEvent}){
+                item.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){
+                    RoutedEvent=action});
+            }
+            if(box.SelectedIndex!=2 || box.IsDropDownOpen || gachaType!=GachaMenu.Fallback.types[2] ||
+               GachaRows.Children.Count!=10)throw new Exception("Gacha item click did not load the chosen pool");
+            int before=revision;
+            foreach(var choice in new[]{GachaChinese,GachaJapanese}){
+                window.UpdateLayout();
+                var p=choice.TranslatePoint(new Point(choice.ActualWidth/2,choice.ActualHeight/2),window);
+                hit=window.InputHitTest(p) as DependencyObject;
+                if(!choice.IsVisible || !choice.IsEnabled || hit==null || (hit!=choice && !choice.IsAncestorOf(hit)))
+                    throw new Exception("Name language switch is covered");
+                var peer=new RadioButtonAutomationPeer(choice);
+                ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)).Select();
+                if(CheckDrawName(2).Text!=(choice==GachaChinese?"阿米娅":"アーミヤ") || revision!=before ||
+                   box.SelectedIndex!=2)throw new Exception("Name language switch reloaded or changed the pool");
+            }
+            var sample=Path.Combine(Store.Profile,Guid.NewGuid().ToString("N")+".json");
+            GachaChinese.IsChecked=true;
+            try{
+                LoadOperatorNames(sample);
+                SetGachaDraws(gachaDraws);
+                if(GachaChinese.IsEnabled || GachaJapanese.IsChecked!=true || CheckDrawName(0).Text!="フェン" ||
+                   !Store.Config.gachaChineseNames)throw new Exception("Missing dictionary must retain Japanese names");
+                File.WriteAllText(sample,@"{""a"":{""jp"":""フェン"",""cn"":""芬""},
+                    ""b"":{""jp"":""フェン"",""cn"":""同名""},""c"":{""jp"":null,""cn"":""新干员""}}");
+                LoadOperatorNames(sample);
+                if(DisplayName("フェン")!="フェン")throw new Exception("Ambiguous operator name");
+                Store.Save(sample,Store.Config);
+                Store.Config=Store.Read<Settings>(sample);
+                AccountClick("Refresh");
+                if(GachaChinese.IsChecked!=true || CheckDrawName(0).Text!="芬")
+                    throw new Exception("Saved name preference not restored");
+                await CheckOperatorUpdate(sample);
+            }finally{File.Delete(sample);}
+        }finally{window.Close();}
+    }
+
+    async Task CheckOperatorUpdate(string file){
+        var keys=Store.Read<Dictionary<string,string>>(Path.Combine(Store.Root,"src","operator-keys.json"));
+        var original=Store.Read<Dictionary<string,OperatorName>>(OperatorFile);
+        var json=new JavaScriptSerializer();
+        var release=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int version=1;
+        nameUpdate=new OperatorUpdate(file,async url=>{
+            await release.Task;
+            string sha=version.ToString("x40");
+            if(url.EndsWith("/data/.game-data-sha"))return Encoding.UTF8.GetBytes(sha+"\n");
+            if(!url.Contains("/"+sha+"/"))throw new Exception("mixed versions");
+            bool jp=url.Contains("/jp/");
+            bool patch=url.EndsWith("/char_patch_table.json");
+            var table=new Dictionary<string,object>();
+            foreach(var pair in keys){
+                if(patch!=(pair.Value=="amiya-guard" || pair.Value=="amiya-medic"))continue;
+                var row=original[pair.Value];
+                var name=jp?row.jp:row.cn;
+                if(name==null)continue;
+                if(version==3 && jp && pair.Value=="fang")continue;
+                if(!jp && pair.Value=="fang")name="测试名字";
+                table.Add(pair.Key,new{name=name,profession="PIONEER"});
+            }
+            if(!patch){
+                table.Add("char_9998_unused",new{name="Trap",profession="TRAP"});
+                if(!jp || version>=2)table.Add("char_9999_test",new{name=jp?"テスト":"测试",profession="CASTER"});
+            }
+            return Encoding.UTF8.GetBytes(patch?json.Serialize(new{patchChars=table}):json.Serialize(table));
+        });
+        Store.Save(file,original);
+        var saved=File.ReadAllText(file);
+        int startRequest=revision,page=gachaIndex;
+        string pool=gachaType;
+        var button=Command("UpdateOperatorNames");
+        try{
+            AccountClick("UpdateOperatorNames");
+            if(button.IsEnabled)throw new Exception("Update button must prevent duplicate requests");
+            release.SetResult(true);
+            await YostarId.Until(()=>button.IsEnabled,"operator update completion");
+            var cnOnly=Store.Read<Dictionary<string,OperatorName>>(file);
+            if(cnOnly.Count!=keys.Count+1 || cnOnly["9999-test"].jp!=null || File.ReadAllText(file+".bak")!=saved ||
+               revision!=startRequest || gachaIndex!=page || gachaType!=pool || CheckDrawName(0).Text!="测试名字")
+                throw new Exception("Local table update did not preserve the record page");
+            version=2;
+            AccountClick("UpdateOperatorNames");
+            await YostarId.Until(()=>button.IsEnabled,"operator release in JP");
+            if(Store.Read<Dictionary<string,OperatorName>>(file)["9999-test"].jp!="テスト")
+                throw new Exception("Missing newly released Japanese name");
+            string good=File.ReadAllText(file);
+            version=3;
+            AccountClick("UpdateOperatorNames");
+            await YostarId.Until(()=>button.IsEnabled,"reject incomplete operator table");
+            if(File.ReadAllText(file)!=good || !AccountText("Feedback").Text.Contains("校验失败"))
+                throw new Exception("Incomplete update replaced the working table");
+        }finally{File.Delete(file+".bak");}
+    }
+ }
+
+ internal sealed partial class YostarId {
+    [StructLayout(LayoutKind.Sequential)]
+    struct ScreenBounds {public int Left,Top,Right,Bottom;}
+    [DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hwnd,out ScreenBounds bounds);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr hwnd,uint command);
+    bool FitsPageSlot(){
+        var slot=Find<Grid>("PageHost");
+        ScreenBounds bounds;
+        if(surface==null || !IsWindowVisible(surface.Handle) ||
+           GetWindow(surface.Handle,4)!=new WindowInteropHelper(owner).Handle ||
+           !GetWindowRect(surface.Handle,out bounds) || slot.ActualHeight<150 || slot.ActualWidth<350)return false;
+        var top=slot.PointToScreen(new Point());
+        var bottom=slot.PointToScreen(new Point(slot.ActualWidth,slot.ActualHeight));
+        return Math.Abs(top.X-bounds.Left)<=1 && Math.Abs(top.Y-bounds.Top)<=1 &&
+               Math.Abs(bottom.X-bounds.Right)<=1 && Math.Abs(bottom.Y-bounds.Bottom)<=1;
+    }
+    static void Require(bool value,string failure){
+        if(!value)throw new Exception(failure);
+    }
+    internal static async Task Until(Func<bool> condition,string message){
+        var watch=Stopwatch.StartNew();
+        while(!condition()){
+            if(watch.Elapsed.TotalSeconds>8)throw new TimeoutException(message);
+            await Task.Delay(60);
+        }
+    }
+
+    bool signed,unavailable,redirect,unexpected,leaked,missingDeviceList,emptyGachaMenu;
+    readonly List<string> paths=new List<string>();
+    void ServeFixtures(CoreWebView2 core){
+        core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+        core.WebMessageReceived+=(s,e)=>{
+            string raw=e.WebMessageAsJson;
+            if(raw.Contains("SENSITIVE"))leaked=true;
+        };
+        core.WebResourceRequested+=(s,e)=>{
+            string url=e.Request.Uri;
+            bool official=Official(url);
+            string path=new Uri(url).AbsolutePath;
+            int status=200;
+            string headers="Cache-Control: no-store\r\n";
+            string body="<title>test</title>";
+            if(!official || e.Request.Method!="GET")unexpected=true;
+            if(path.StartsWith("/api/")){
+                paths.Add(path);
+                if(path.StartsWith("/api/game/gacha")){
+                    var h=e.Request.Headers;
+                    if(!h.Contains("lang") || h.GetHeader("lang")!="ja" ||
+                       !h.Contains("Accept") || h.GetHeader("Accept")!="application/json, text/plain, */*")unexpected=true;
+                }
+                string data="";
+                switch(path){
+                    case "/api/user/detail":
+                        data=@"{""yostar"":{""nickname"":""テスト名"",""email"":""SENSITIVE""}}";
+                        break;
+                    case "/api/user/game-list":
+                        data=@"[{""key"":""azur"",""playerInfo"":{""uid"":""SENSITIVE""}},
+                                {""key"":""ark"",""playerInfo"":{""uid"":""00042"",""level"":72,""serverName"":""A"",""nickname"":""Player""},""userInfo"":{""transCode"":""SENSITIVE""}},
+                                {""key"":""mj"",""playerInfo"":{""uid"":""0400"",""level3"":""three"",""level4"":""four""}},
+                                {""key"":""unknown"",""playerInfo"":null}]";
+                        break;
+                    case "/api/device":
+                        if(missingDeviceList){
+                            data=@"[{""key"":""ark"",""isActive"":true}]";
+                            break;
+                        }
+                        data=@"[{""key"":""mj"",""isActive"":false,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
+                                {""key"":""azur"",""isActive"":true,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
+                                {""key"":""ark"",""isActive"":true,""deviceList"":[
+                            {""deviceId"":""SENSITIVE"",""id"":""SENSITIVE"",""deviceType"":""iOS"",""deviceModel"":""Phone"",""lastLoginAt"":1},
+                            {""deviceType"":""Windows"",""deviceModel"":""PC"",""lastLoginAt"":1700000000}]}]";
+                        break;
+                    case "/api/game/gacha-types":
+                        if(new Uri(url).Query!="?key=ark")unexpected=true;
+                        data=emptyGachaMenu?@"{""types"":[],""default"":0}":
+                            @"{""types"":[""テスト + & 限定"",""空のスカウト""],""default"":1}";
+                        break;
+                    case "/api/game/gachas":
+                        string query=Uri.UnescapeDataString(new Uri(url).Query.Replace("+"," "));
+                        if(query=="?key=ark&index=1&size=10&type=空のスカウト")data=@"{""count"":0,""rows"":[]}";
+                        else if(query=="?key=ark&index=2&size=10&type=テスト + & 限定")
+                            data=@"{""count"":11,""rows"":[{""charName"":""テスト"",""star"":""6星"",""poolName"":""池"",
+                                 ""typeName"":""テスト + & 限定"",""atStr"":""2026-12-01 18:30:00"",""charId"":""SENSITIVE""}]}";
+                        else if(query=="?key=ark&index=3&size=10&type=テスト + & 限定" ||
+                                query=="?key=ark&index=1&size=10&type=テスト + & 限定")data=@"{""count"":11,""rows"":[]}";
+                        else unexpected=true;
+                        break;
+                    case "/api/transcode":
+                        data=@"[{""key"":""ark"",""isActive"":true,""userInfo"":{""transCode"":""SENSITIVE""}}]";
+                        break;
+                    default: unexpected=true;break;
+                }
+                headers+="Content-Type: application/json; charset=utf-8\r\n";
+                body=signed?"{\"code\":0,\"data\":"+data+"}":"{\"code\":401}";
+                if(unavailable)status=503;
+                if(redirect){status=302;headers+="Location: https://example.invalid/blocked\r\n";}
+            }else{
+                headers+="Content-Type: text/html; charset=utf-8\r\n";
+                if(path=="/")body+="<button>登録&amp;ログイン</button>";
+                if(path=="/user")body+="<button>ログアウト</button>";
+            }
+            e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(body)),
+                status,status==200?"OK":"Other",headers);
+        };
+    }
+
+    async Task CheckSession(){
+        Require(!Official("file:///C:/test") && !Official("http://account.yostar.co.jp/") &&
+                !Official("https://example.test@account.yostar.co.jp/") && !Official("javascript:void(0)") &&
+                !Official(Store.Payment) && !Official("https://account.yostar.co.jp.example.test/") &&
+                !Official("https://account.yostar.co.jp:444/"),"origin filtering");
+        await Initialize();
+        var core=view.CoreWebView2;
+        Require(!core.Settings.AreHostObjectsAllowed && !core.Settings.IsPasswordAutosaveEnabled &&
+                !core.Settings.IsGeneralAutofillEnabled,"browser settings");
+        ServeFixtures(core);
+        var login=OpenLoginAsync();
+        await Until(()=>loaded,"account page");
+        await Until(FitsPageSlot,"verification panel placement");
+        owner.Left+=30;
+        owner.Height+=42;
+        await Until(FitsPageSlot,"follow launcher position and size");
+        Require(Window.GetWindow(panel)==owner && panel.IsVisible && panel.Width==488,
+                "verification must be hosted in the launcher");
+        Require(paths.Count==0 && !login.IsCompleted,"no requests while entering verification");
+        CheckIdentity(true);
+        await Until(()=>!checking,"guest response");
+        Require(panel.IsVisible && !login.IsCompleted,"guest is not signed in");
+        signed=true;
+        core.Navigate(Store.Account+"user");
+        await Until(()=>login.IsCompleted && !panel.IsVisible,"verified account");
+        var verified=await login;
+        Require(!IsWindowVisible(surface.Handle),"verification surface still visible");
+        Require(verified.nickname=="テスト名" && verified.game==null,"identity only");
+        ulong verifiedPage=navigation;
+
+        paths.Clear();
+        var player=await Read(AccountSection.Player,"ark");
+        Require(player.error==null && player.game.key=="ark" && player.game.uid=="00042" &&
+                player.game.server=="A" && player.game.level=="72","only selected player");
+        Require(paths.Count==2 && paths[1]=="/api/user/game-list","on-demand read");
+        var mahjong=await Read(AccountSection.Player,"mj");
+        Require(mahjong.game.uid=="0400" && mahjong.game.level3=="three" && mahjong.game.level4=="four","mahjong ranks");
+        var devices=await Read(AccountSection.Devices,"ark");
+        Require(devices.error==null && devices.game.active && devices.game.uid=="00042" &&
+                devices.game.deviceCount==2 && devices.game.devices.Length==2 && devices.game.devices[0].model=="PC" &&
+                devices.game.devices[1].last==1,"join devices by key, not list position");
+        missingDeviceList=true;
+        Require((await Read(AccountSection.Devices,"ark")).error=="unavailable","missing list is not evidence of deletion");
+        missingDeviceList=false;
+        var inactive=await Read(AccountSection.Devices,"mj");
+        Require(!inactive.game.active && inactive.game.devices==null,"inactive page leaked devices");
+        var codes=await Read(AccountSection.Transfers,"ark");
+        Require(codes.error==null && codes.game.active && codes.game.uid=="00042" &&
+                codes.game.devices==null && !leaked,"safe fields only");
+        var absent=await Read(AccountSection.Transfers,"mj");
+        Require(!absent.game.active && absent.game.uid=="0400","no fallback to another game");
+        paths.Clear();
+        var unlinked=await Read(AccountSection.Devices,"ba");
+        Require(unlinked.error==null && unlinked.game==null && paths.Count==2,"unlinked game should not request devices");
+        var empty=await Read(AccountSection.Transfers,"unknown");
+        Require(empty.game.uid=="" && !empty.game.active && paths.Count==4,"no player, no management");
+        Require((await Read(AccountSection.Player,"")).error=="unavailable" && paths.Count==4,"empty game key");
+        paths.Clear();
+        var drawQuery=new GachaQuery{type="空のスカウト",index=1};
+        Require((await Read(AccountSection.GachaTypes,"mj")).error!=null &&
+                (await Read(AccountSection.Gacha,"mj",drawQuery)).error!=null &&
+                (await Read(AccountSection.Gacha,"ark",new GachaQuery())).error!=null && paths.Count==0,"gacha guards");
+        var menu=(await Read(AccountSection.GachaTypes,"ark")).menu;
+        Require(menu!=null && menu.types.Length==2 && menu.types[menu.defaultIndex]==drawQuery.type &&
+                paths.Count==1 && !unexpected,"Japanese gacha menu, no implicit records query");
+        var initial=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
+        Require(initial!=null && initial.type=="空のスカウト" && initial.count==0 &&
+                initial.rows.Length==0 && paths.Count==2 && paths[0]=="/api/game/gacha-types" &&
+                paths[1]=="/api/game/gachas","gacha default, empty records");
+        drawQuery=new GachaQuery{type=menu.types[0],index=2};
+        var page=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
+        Require(page!=null && page.index==2 && page.count==11 && page.rows.Length==1 && page.rows[0].name=="テスト" &&
+                page.rows[0].stars==6 && page.rows[0].pool=="池" && page.rows[0].time=="2026-12-01 18:30:00" &&
+                paths.Count==3 && !leaked && !unexpected,"gacha query and fields");
+        drawQuery.index=3;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.index==2 && paths.Count==5,"shrinking gacha history");
+        drawQuery.index=1;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).error=="unavailable","incomplete gacha page");
+        emptyGachaMenu=true;
+        Require((await Read(AccountSection.GachaTypes,"ark")).error=="unavailable","empty catalog needs fallback");
+        drawQuery.index=2;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.count==11,"can still read a pool without menu");
+        emptyGachaMenu=false;
+        Require(!panel.IsVisible && !IsWindowVisible(surface.Handle) && navigation==verifiedPage,"gacha opened a browser");
+        var superseded=Read(AccountSection.Gacha,"ark",drawQuery);
+        CancelRead();
+        Require((await superseded).error!=null,"cancel previous game read");
+        var switched=await Read(AccountSection.Devices,"mj");
+        Require(switched.game.key=="mj" && switched.game.devices==null,"late result after a switch");
+        redirect=true;
+        Require((await Read(AccountSection.Player,"ark")).error=="unavailable" && !unexpected,"no redirect");
+        redirect=false;
+        unavailable=true;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).error=="unavailable","gacha fetch failed");
+        Require((await Read(AccountSection.Player,"ark")).error=="unavailable","network failure");
+        unavailable=false;
+        foreach(var section in new[]{AccountSection.Devices,AccountSection.Transfers}){
+            var refreshed=await Read(section,"ark");
+            Require(refreshed.error==null && refreshed.game.key=="ark","refresh "+section);
+            Require(!panel.IsVisible && !IsWindowVisible(surface.Handle) && !IsOpen &&
+                    navigation==verifiedPage && core.Source==Store.Account+"user" && Application.Current.Windows.Count==1,
+                    "management must not open or navigate the verification panel");
+        }
+        signed=false;
+        Require((await Read(AccountSection.GachaTypes,"ark")).error=="guest" &&
+                (await Read(AccountSection.Gacha,"ark",drawQuery)).error=="guest","gacha expired session");
+        Require((await Read(AccountSection.Player,"ark")).error=="guest","expired session");
+        Require(!leaked && !unexpected,"unexpected data or requests");
+        await ClearSession();
+        Require(view==null && surface==null && !panel.IsVisible,"clear session");
+    }
+    [STAThread]
+    static int Main(){
+        string work=Path.Combine(Store.Root,"work","yostar-id-tests");
+        Directory.CreateDirectory(work);
+        string log=Path.Combine(work,"result.txt");
+        File.WriteAllText(log,"Starting");
+        var app=new Application();
+        var owner=new Window{Width=1000,Height=620,WindowStyle=WindowStyle.None,AllowsTransparency=true,
+            ShowInTaskbar=false,ShowActivated=false,Left=-5000,Top=-5000};
+        app.DispatcherUnhandledException+=(s,e)=>{File.WriteAllText(log,e.Exception.ToString());e.Handled=true;app.Shutdown(2);};
+        var host=new Grid();
+        owner.Content=host;
+        owner.Loaded+=async(s,e)=>{
+            try {
+                File.WriteAllText(log,"Loaded");
+                using(var test=new YostarId(owner,host,Path.Combine(Store.Root,"src","YostarId.xaml"),
+                      Path.Combine(work,Guid.NewGuid().ToString("N")))){
+                    await test.CheckSession();
+                }
+                Store.Profile=Path.Combine(work,"preview");
+                await new Desktop(true).CheckGachaPicker();
+                File.WriteAllText(log,"OK");
+                app.Shutdown(0);
+            }catch(Exception ex){File.WriteAllText(log,ex.ToString());app.Shutdown(1);}
+        };
+        return app.Run(owner);
+    }
+ }
+}
