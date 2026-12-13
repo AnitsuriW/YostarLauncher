@@ -227,9 +227,9 @@ namespace YostarDesktop {
         foreach(Button b in Stack("Games").Children)
             ((Border)b.Content).BorderBrush=b.Tag==g?selectedBrush:Brushes.Transparent;
         window.Title="悠星启动器 · "+g.name;
-        startArt=Artwork.ButtonFace(Store.Image(Path.Combine(g.Assets,"start.png")));
+        startArt=Store.Image(Path.Combine(g.Assets,"start.png"));
         string hover=Path.Combine(g.Assets,"start-hover.png");
-        hoverArt=File.Exists(hover)?Artwork.ButtonFace(Store.Image(hover)):startArt;
+        hoverArt=File.Exists(hover)?Store.Image(hover):startArt;
         var art=Get<Image>("PlayArt");
         Artwork.PositionButton(art,startArt,Btn("Play"));
         art.Source=Btn("Play").IsMouseOver?hoverArt:startArt;
@@ -526,6 +526,17 @@ namespace YostarDesktop {
         try{Dispatcher.PushFrame(frame);}finally{timer.Stop();}
         if(selector.ToolTip==null)throw new TimeoutException("Logo detection timed out: "+active.id);
     }
+    static void CheckStartArtwork(BitmapSource face,string path){
+        var original=Store.Image(path);
+        if(face.PixelWidth!=original.PixelWidth || face.PixelHeight!=original.PixelHeight || face.Format!=original.Format)
+            throw new Exception("Start artwork format changed: "+path);
+        int stride=(original.PixelWidth*original.Format.BitsPerPixel+7)/8;
+        var expected=new byte[stride*original.PixelHeight];
+        var actual=new byte[expected.Length];
+        original.CopyPixels(expected,stride,0);
+        face.CopyPixels(actual,stride,0);
+        if(!actual.SequenceEqual(expected))throw new Exception("Start artwork recoloured: "+path);
+    }
     void Check(){
         // Exercise the initial request made before the dispatcher loop starts.
         WaitForLogo();
@@ -565,6 +576,10 @@ namespace YostarDesktop {
             if(!File.Exists(entry.FileName)||groups.Count<1||g.Links().Count<3)throw new Exception("Missing game data: "+g.id);
             if(Get<Image>("PlayArt").Visibility!=Visibility.Visible || startArt==null || hoverArt==null)
                 throw new Exception("Missing start artwork: "+g.id);
+            var normal=Path.Combine(g.Assets,"start.png");
+            var hover=Path.Combine(g.Assets,"start-hover.png");
+            CheckStartArtwork(startArt,normal);
+            CheckStartArtwork(hoverArt,File.Exists(hover)?hover:normal);
             if(!Text("Version").Text.Contains(g.Inspect(g.Folder).version) ||
                (!String.IsNullOrEmpty(g.Current.updated)&&!Text("Updated").Text.Contains(g.Current.updated)))
                 throw new Exception("Incorrect settings for "+g.id);
