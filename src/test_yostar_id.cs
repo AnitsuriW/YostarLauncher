@@ -43,7 +43,7 @@ namespace YostarDesktop {
         }
     }
 
-    bool signed,unavailable,redirect,unexpected,leaked;
+    bool signed,unavailable,redirect,unexpected,leaked,missingDeviceList;
     readonly List<string> paths=new List<string>();
     void ServeFixtures(CoreWebView2 core){
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
@@ -73,6 +73,10 @@ namespace YostarDesktop {
                                 {""key"":""unknown"",""playerInfo"":null}]";
                         break;
                     case "/api/device":
+                        if(missingDeviceList){
+                            data=@"[{""key"":""ark"",""isActive"":true}]";
+                            break;
+                        }
                         data=@"[{""key"":""mj"",""isActive"":false,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
                                 {""key"":""azur"",""isActive"":true,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
                                 {""key"":""ark"",""isActive"":true,""deviceList"":[
@@ -137,8 +141,11 @@ namespace YostarDesktop {
         Require(mahjong.game.uid=="0400" && mahjong.game.level3=="three" && mahjong.game.level4=="four","mahjong ranks");
         var devices=await Read(AccountSection.Devices,"ark");
         Require(devices.error==null && devices.game.active && devices.game.uid=="00042" &&
-                devices.game.devices.Length==2 && devices.game.devices[0].model=="PC" &&
+                devices.game.deviceCount==2 && devices.game.devices.Length==2 && devices.game.devices[0].model=="PC" &&
                 devices.game.devices[1].last==1,"join devices by key, not list position");
+        missingDeviceList=true;
+        Require((await Read(AccountSection.Devices,"ark")).error=="unavailable","missing list is not evidence of deletion");
+        missingDeviceList=false;
         var inactive=await Read(AccountSection.Devices,"mj");
         Require(!inactive.game.active && inactive.game.devices==null,"inactive page leaked devices");
         var codes=await Read(AccountSection.Transfers,"ark");

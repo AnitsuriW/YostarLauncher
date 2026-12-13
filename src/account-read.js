@@ -50,7 +50,9 @@ async (section, requestId, gameKey) => {
                 const row = current(await read(section === "Devices" ? "/api/device" : "/api/transcode"));
                 game.active = !!row && row.isActive === true;
                 if (game.active && section === "Devices") {
-                    const devices = Array.isArray(row.deviceList) ? row.deviceList : [];
+                    const devices = row.deviceList;
+                    if (!Array.isArray(devices)) throw "unavailable";
+                    game.deviceCount = devices.length;
                     game.devices = devices.slice(0, 256).map(device).sort((a,b) => b.last - a.last);
                 }
             }

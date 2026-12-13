@@ -23,6 +23,7 @@ namespace YostarDesktop {
  internal sealed class AccountGame {
     public string key,uid,name,level,server,level3,level4;
     public bool active;
+    public int deviceCount;
     public AccountDevice[] devices;
  }
  internal sealed class AccountDevice {
