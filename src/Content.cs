@@ -13,7 +13,7 @@ using System.Windows.Media.Imaging;
 
 namespace YostarDesktop {
  public sealed class Game {
-    public string id, name, jp, en, site, news, cdn, exe, process;
+    public string id, accountKey, name, jp, en, site, news, cdn, exe, process;
     public string[] args;
     public string Assets { get {return Path.Combine(Store.Root,"assets",id);} }
     public string LocalFile { get {return Path.Combine(Store.Profile,id+".json");} }
@@ -141,6 +141,7 @@ namespace YostarDesktop {
     public Dictionary<string,string> logoModes=new Dictionary<string,string>();
     public string selected="Arknights_JP";
     public bool online=true,minimize=true;
+    public bool gachaChineseNames;
     public Dictionary<string,string> folders=new Dictionary<string,string>();
  }
  public sealed class Content {
@@ -175,7 +176,8 @@ namespace YostarDesktop {
  public sealed class NoticeRow {public string notice_time,jump_url,notice_title;}
 
  internal static partial class Store {
-    public const string Payment="https://payment.yostar.co.jp";
+    public const string Account="https://account.yostar.co.jp/";
+    public const string Payment="https://payment.yostar.co.jp/";
     public static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
     public static string Profile=Path.Combine(Root,"data");
     public static Settings Config;
