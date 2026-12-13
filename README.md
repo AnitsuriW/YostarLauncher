@@ -12,8 +12,8 @@ Windows 11 个人版 · 1.2.5
 
 1. 点击右上角「ログイン」，再点侧栏中的「ログイン」。两个按钮的无障碍名称都是「登录 Yostar ID」。在启动器内的 [日本 Yostar ID 中心](https://account.yostar.co.jp/) 完成邮箱和人机验证。读到昵称后面板自动收起。如果已显示个人资料但面板仍开着，点「已完成验证」重试。
 2. 点昵称 →「个人中心」查看左侧选中游戏的 UID、角色名、等级、服务器或雀魂的三麻和四麻段位。面板打开时也可点左侧游戏图标或按 Ctrl + 1 至 5 换游戏，角色、设备和引继码面板会跟随切换。没有关联角色时，管理入口不可用。
-3. 「デバイス管理」按最近登录时间列出设备，使用账号中心的 PC、Web、iOS 和 Android 图标。点「削除」在本地核对游戏、UID、设备型号和登录时间。删除需在 Yostar ID 中心的[设备管理页](https://account.yostar.co.jp/device)确认。
-4. 「引継ぎコード管理」显示当前游戏的 UID。点「再発行」查看操作说明。可在[引继码管理页](https://account.yostar.co.jp/trans-code)查看、复制或再发行，旧码在再发行后失效。[日服明日方舟](https://www.arknights.jp/contact-1-hint)也支持在游戏内通过「アカウント管理」→「アカウント引継」操作。
+3. 「デバイス管理」按最近登录时间列出设备，使用账号中心的 PC、Web、iOS 和 Android 图标。点「削除」在原生 WPF 确认框内核对游戏、UID、设备型号和登录时间，确认后直接调用官网接口删除并自动刷新设备列表。
+4. 「引継ぎコード管理」读取当前游戏的 SDK UID（`ゲームユーザーID`）和引继码，可直接点「コピーする」按官网格式复制，或点「再発行」在原生确认框内确认后直接再发行并即时更新。旧码在再发行后立即失效。
 5. 选择「アークナイツ」，点昵称 →「个人中心」→「ガチャ記録」。右上角可切换[账号中心](https://account.yostar.co.jp/game-info?game=ark&tab=gacha)提供的卡池。每页最多 10 条，按官网顺序显示干员、星级、卡池名和日本时间。换池回到第一页，刷新保留当前卡池和页码。切到其他游戏会清空记录并返回该游戏的个人中心。
 6. 换号时点昵称 →「退出登录」，清除本启动器专用的 WebView2 会话。游戏、外部浏览器和其他设备的会话不受影响。再次启动时点「ログイン」重新核验，能否复用会话由官网决定。
 
@@ -27,15 +27,11 @@ Windows 11 个人版 · 1.2.5
 
 「ガチャ記録」显示「一時リスト」时，启动器暂时无法获取官网卡池列表。此时保留现有选项，首次加载为空时提供 7 个已知卡池名称。临时列表可能包含已过期的卡池，点右上角刷新可重新获取。每个卡池的抽卡记录都由官网实时返回，单个卡池加载失败时仍可切换。
 
-只有登录验证会显示内嵌网页。「削除」和「再発行」只显示 WPF 核对框，期间暂时锁定游戏切换。需要访问管理页时，手动点「在默认浏览器打开」。浏览器和启动器的会话独立，请再次核对账号、游戏和 UID。操作后可点「返回并刷新」。启动器只打开固定的官网地址，不在链接中传递账号或会话信息，不提交删除或再发行请求，也不提取或保存引继码。
-
-刷新设备列表时，启动器对比同一游戏和 UID 的设备数量。从核对框返回时，如果记录唯一且列表完整，还会按平台、型号和最近登录时间匹配原记录。登录时间变化也可能导致匹配不到，请以 Yostar 的操作结果为准。引继码管理仅能刷新当前游戏是否支持管理，无法从列表确认再发行结果。
+只有登录验证会显示内嵌网页。「削除」和「再発行」在原生 WPF 确认框内完成，确认期间暂时锁定游戏切换，确认后在当前已验证的同源会话内直接提交请求并刷新结果，不会跳出到外部浏览器。
 
 「充值中心」通过默认浏览器独立打开 [Yostar 充值网站](https://payment.yostar.co.jp/)。启动器没有接入跨站免登录。请以网页实际显示的账号为准，必要时重新验证。
 
-原生 WPF 面板按需读取账号中心网页使用的同源 GET 接口。角色及管理信息来自 `/api/user/detail`、`/api/user/game-list`、`/api/device` 和 `/api/transcode`。仅打开「ガチャ記録」时才查询 `/api/game/gacha-types` 和 `/api/game/gachas`，翻页只读取所选卡池的目标页。这些网页接口可能变更。启动器仅在内存中展示资料和抽卡记录，不导入 HAR。WebView2 按官网规则将网页数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` 中。请勿上传该目录或包含验证码、会话信息和引继码的网络记录。
-
-**TODO** 在客户端内直接删除设备、再发行引继码。待确认 Yostar 支持的授权方式后再接入。
+原生 WPF 面板按需调用账号中心网页使用的同源接口：角色、设备与引继码查询来自 `/api/user/detail`、`/api/user/game-list`、`/api/device`、`/api/transcode` 和 `/api/transcode/detail`；设备删除和引继码再发行分别调用 `POST /api/device/delete` 和 `POST /api/transcode/gen`；仅打开「ガチャ記録」时才查询 `/api/game/gacha-types` 和 `/api/game/gachas`，翻页只读取所选卡池的目标页。这些网页接口可能变更。启动器仅在内存中展示资料、引继码和抽卡记录，不写入本地文件，也不导入 HAR。WebView2 按官网规则将网页数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` 中。请勿上传该目录或包含验证码、会话信息和引继码的网络记录。
 
 构建使用 Windows 11 x64、Microsoft Edge WebView2 运行时和 [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45)。首次编译会从 NuGet 下载并校验所需文件。请保留主程序旁的 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.Wpf.dll`、`WebView2Loader.dll` 和 `src` 目录。
 
@@ -114,7 +110,7 @@ python -m pip install fonttools brotli opencv-python-headless
 
 ### 离线验证登录流程
 
-在项目目录执行下列命令。测试使用独立的临时配置和模拟官网，检查登录识别、资料筛选、设备排序、卡池选择与分页、验证页位置、刷新时保持网页隐藏、错误处理及退出，不连接真实账号。测试结果写入 `work/yostar-id-tests/result.txt`。运行 `.\src\font-preview\build.ps1 -Verify` 可另外核对各游戏原版启动按钮的常态和悬停图，测试 WPF 核对框、抽卡记录和切换游戏，并生成示例截图。
+在项目目录执行下列命令。测试使用独立的临时配置和模拟官网，检查登录识别、资料筛选、设备排序与删除、引继码读取与再发行、卡池选择与分页、验证页位置、刷新时保持网页隐藏、错误处理及退出，不连接真实账号。测试结果写入 `work/yostar-id-tests/result.txt`。运行 `.\src\font-preview\build.ps1 -Verify` 可另外核对各游戏原版启动按钮的常态和悬停图，测试 WPF 确认框、设备删除、引继码复制/再发行、抽卡记录和切换游戏，并生成示例截图。
 
 ```powershell
 .\src\compile.ps1 -Target "$PWD\YostarLauncher.build.exe" -TestYostarId
