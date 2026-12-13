@@ -41,7 +41,8 @@ namespace YostarDesktop {
         On("Personal",()=>LoadSection(AccountSection.Player));
         On("Devices",()=>LoadSection(AccountSection.Devices));
         On("Transfers",()=>LoadSection(AccountSection.Transfers));
-        On("Refresh",()=>LoadSection(section));
+        InitGacha();
+        On("Refresh",()=>{if(section==AccountSection.Gacha)RefreshGacha();else LoadSection(section);});
         On("SignOut",SignOut);
         On("Verify",VerifyAccount);
         On("CardClose",AccountBack);
@@ -132,8 +133,10 @@ namespace YostarDesktop {
     void AccountBack(){
         if(!accountPanel.IsEnabled)return;
         if(yostar!=null && yostar.IsOpen){yostar.Dismiss();return;}
+        if(section==AccountSection.Gacha && GachaPools.IsDropDownOpen){GachaPools.IsDropDownOpen=false;return;}
         if(IsOpen("Modal") && IsOpen("Confirmation"))CloseManagementGuide();
-        else if(!IsOpen("AccountMenu") && (section==AccountSection.Devices || section==AccountSection.Transfers))LoadSection(AccountSection.Player);
+        else if(!IsOpen("AccountMenu") && (section==AccountSection.Devices || section==AccountSection.Transfers ||
+                section==AccountSection.Gacha))LoadSection(AccountSection.Player);
         else CloseAccount();
     }
 
@@ -154,6 +157,7 @@ namespace YostarDesktop {
     }
 
     void ClearRows(){
+        ClearGacha();
         Part<StackPanel>("Items").Children.Clear();
         foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","ConfirmHint","GuideNote","TransferNote"})
             AccountText(name).Text="";
@@ -212,6 +216,8 @@ namespace YostarDesktop {
     }
 
     async void LoadSection(AccountSection page){
+        // A game switch out of Arknights leaves its exclusive history view.
+        if(page==AccountSection.Gacha)page=AccountSection.Player;
         int request=++revision;
         var game=active;
         var previous=page==section && selectedGame!=null && selectedGame.key==game.accountKey?selectedGame:null;
@@ -227,6 +233,7 @@ namespace YostarDesktop {
         Visible("Welcome",false);
         Visible("Profile",true);
         Visible("Manage",player);
+        Visible("Gacha",player && game.accountKey=="ark");
         Visible("Back",!player);
         Visible("Refresh",true);
         Visible("Loading",true);
@@ -541,6 +548,7 @@ namespace YostarDesktop {
         var rows=Part<StackPanel>("Items").Children;
         if(rows.Count!=1 || selectedGame.key!="ark" || Text("LoginLabel").Text!="テスト")
             throw new Exception("Expected the current player only");
+        CheckGacha();
         CloseAccount();
         Snapshot("yostar-before-menu.png",1000,620);
         OpenAccount();

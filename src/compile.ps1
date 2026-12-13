@@ -15,7 +15,7 @@ foreach ($dll in 'PresentationCore','PresentationFramework','WindowsBase','UIAut
 }
 $refArgs = $refs | ForEach-Object { '/reference:' + $_ }
 $refArgs += "/resource:$PSScriptRoot\account-read.js,account-read.js"
-$sources = 'Fonts','Start','Content','Artwork','Logos','Updates','YostarId','AccountPanel' | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" }
+$sources = 'Fonts','Start','Content','Artwork','Logos','Updates','YostarId','AccountPanel','Gacha' | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" }
 if ($TestYostarId) {
     $sources += Join-Path $PSScriptRoot 'test_yostar_id.cs'
     $refArgs += '/main:YostarDesktop.YostarId'
