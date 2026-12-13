@@ -29,7 +29,7 @@ namespace YostarDesktop {
     readonly Dictionary<string,DateTime> started=new Dictionary<string,DateTime>();
     readonly DispatcherTimer slide=new DispatcherTimer(), running=new DispatcherTimer();
     readonly bool check;
-    readonly Brush cyan=BrushOf("#73DFFF");
+    readonly Brush selectedBrush=BrushOf("#F2F2F2");
     readonly FontFamily japanese=new FontFamily("Noto Sans JP, Meiryo, Yu Gothic Medium, Yu Gothic");
     readonly XmlLanguage japan=XmlLanguage.GetLanguage("ja-JP");
     BitmapSource startArt,hoverArt;
@@ -225,16 +225,19 @@ namespace YostarDesktop {
         active=g;tab=page=0;
         Store.Config.selected=g.id;if(!check)Save();
         foreach(Button b in Stack("Games").Children)
-            ((Border)b.Content).BorderBrush=b.Tag==g?cyan:Brushes.Transparent;
+            ((Border)b.Content).BorderBrush=b.Tag==g?selectedBrush:Brushes.Transparent;
         window.Title="悠星启动器 · "+g.name;
-        startArt=Store.Image(Path.Combine(g.Assets,"start.png"));
+        startArt=Artwork.ButtonFace(Store.Image(Path.Combine(g.Assets,"start.png")));
         string hover=Path.Combine(g.Assets,"start-hover.png");
-        hoverArt=File.Exists(hover)?Store.Image(hover):startArt;
+        hoverArt=File.Exists(hover)?Artwork.ButtonFace(Store.Image(hover)):startArt;
         var art=Get<Image>("PlayArt");
         Artwork.PositionButton(art,startArt,Btn("Play"));
         art.Source=Btn("Play").IsMouseOver?hoverArt:startArt;
         Paint();
-        if(accountRail)LoadSection(section);
+        if(accountRail){
+            if(IsOpen("AccountMenu"))CloseAccount();
+            else if(section!=AccountSection.Identity)LoadSection(section);
+        }
         if(!check && DateTime.UtcNow-g.Checked>TimeSpan.FromMinutes(10))
             window.Dispatcher.InvokeAsync(()=>Refresh(g));
     }
@@ -338,7 +341,7 @@ namespace YostarDesktop {
         var tabs=Stack("Tabs").Children;
         for(int i=0;i<tabs.Count;i++){
             var b=(Button)tabs[i];b.Foreground=i==tab?Brushes.White:BrushOf("#C4FFFFFF");
-            ((Border)b.Content).BorderBrush=i==tab?cyan:Brushes.Transparent;
+            ((Border)b.Content).BorderBrush=i==tab?selectedBrush:Brushes.Transparent;
             var caption=(TextBlock)((Border)b.Content).Child;
             var normal=siteFonts&&!Original("tab")?FontWeight.FromOpenTypeWeight(Face("tab").weight):FontWeights.Normal;
             caption.FontWeight=i==tab&&normal.ToOpenTypeWeight()<700?FontWeights.Bold:normal;
@@ -383,7 +386,7 @@ namespace YostarDesktop {
         if(banners.Count==1)return;
         for(int i=0;i<banners.Count;i++){
             int pos=i;
-            var point=new Border{Background=i==page?cyan:Brushes.White,Height=5,Width=i==page?14:5,CornerRadius=new CornerRadius(3)};
+            var point=new Border{Background=i==page?selectedBrush:BrushOf("#80FFFFFF"),Height=5,Width=i==page?14:5,CornerRadius=new CornerRadius(3)};
             var button=ButtonFor(point,banners[i].articleTitle??"活动 "+(i+1),()=>ShowBanner(pos));
             if(siteFonts&&banners[i].articleTitle!=null)button.ToolTip=StyleNews(new TextBlock{Text=banners[i].articleTitle,MaxWidth=440,TextWrapping=TextWrapping.Wrap},"title");
             button.Padding=new Thickness(4,7,4,7);dots.Add(button);
@@ -486,10 +489,11 @@ namespace YostarDesktop {
             Store.Config.folders[active.id]=dialog.SelectedPath;Save();Paint();
         }
     }
-    void Options(){
-        var menu=new ContextMenu{PlacementTarget=Btn("Options"),Placement=System.Windows.Controls.Primitives.PlacementMode.Top};
+    ContextMenu OptionsMenu(){
+        var menu=new ContextMenu{PlacementTarget=Btn("Options"),Placement=System.Windows.Controls.Primitives.PlacementMode.Top,
+            Background=BrushOf("#191919"),BorderBrush=BrushOf("#3B3B3B"),Padding=new Thickness(5)};
         Action<string,Action> add=(title,action)=>{
-            var item=new MenuItem{Header=title,Padding=new Thickness(12,8,12,8)};
+            var item=new MenuItem{Header=title,Style=(Style)window.FindResource("LauncherMenuItem")};
             item.Click+=(s,e)=>action();menu.Items.Add(item);
         };
         add("选择游戏目录",Locate);
@@ -498,8 +502,9 @@ namespace YostarDesktop {
         menu.Items.Add(new Separator());
         add("最大化或还原",Maximize);
         add("沉浸模式    F11",ToggleImmersive);
-        menu.IsOpen=true;
+        return menu;
     }
+    void Options(){OptionsMenu().IsOpen=true;}
     void Snapshot(string file,int width,int height) {
         var grid=Get<Grid>("Scene");
         grid.Measure(new Size(width,height));grid.Arrange(new Rect(0,0,width,height));grid.UpdateLayout();
@@ -568,7 +573,7 @@ namespace YostarDesktop {
                 for(int j=0;j<groups.Count;j++){
                     var t=(Button)Stack("Tabs").Children[j];
                     var border=(Border)t.Content;
-                    if(border.BorderBrush!=(j==i?cyan:Brushes.Transparent) ||
+                    if(border.BorderBrush!=(j==i?selectedBrush:Brushes.Transparent) ||
                        (j==i && (t.Foreground!=Brushes.White || ((TextBlock)border.Child).FontWeight.ToOpenTypeWeight()<700)))
                         throw new Exception("Tab highlight failed: "+g.id);
                 }
@@ -604,6 +609,9 @@ namespace YostarDesktop {
         ToggleImmersive();
         if(Btn("Login").Visibility!=Visibility.Visible || Btn("Pay").Visibility!=Visibility.Visible)
             throw new Exception("Missing account buttons");
+        var option=(MenuItem)OptionsMenu().Items[0];
+        if(!option.ApplyTemplate() || option.Template.FindName("Body",option)==null)
+            throw new Exception("Missing game options style");
         CheckAccount();
         SettingsOpen(true);
         var scroll=Get<ScrollViewer>("SettingsScroll");

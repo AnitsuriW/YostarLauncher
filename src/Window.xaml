@@ -24,7 +24,7 @@
        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="#3663B6E9"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="#28FFFFFF"/></Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".72"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".55"/></Trigger>
       </ControlTemplate.Triggers>
@@ -41,7 +41,7 @@
   </Style>
   <Style x:Key="Round" TargetType="Button" BasedOn="{StaticResource Tool}">
    <Setter Property="Width" Value="42"/><Setter Property="Height" Value="42"/>
-   <Setter Property="Background" Value="#F0142032"/>
+   <Setter Property="Background" Value="#F21A1A1A"/>
    <Setter Property="Effect" Value="{StaticResource Shadow}"/>
    <Setter Property="FontSize" Value="17"/>
    <Setter Property="Template">
@@ -51,15 +51,32 @@
        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Disk" Property="Background" Value="#265A79"/></Trigger>
-       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Disk" Property="Background" Value="#087EA8"/></Trigger>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Disk" Property="Background" Value="#474747"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Disk" Property="Background" Value="#646464"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="LauncherMenuItem" TargetType="MenuItem">
+   <Setter Property="Foreground" Value="White"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Padding" Value="12,8"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="MenuItem">
+      <Border Name="Body" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="6">
+       <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Body" Property="Background" Value="#414141"/></Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
    </Setter>
   </Style>
   <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-   <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#454547"/>
+   <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#454545"/>
    <Setter Property="Padding" Value="10,5"/>
   </Style>
   <Style x:Key="PageButton" TargetType="RepeatButton">
@@ -104,7 +121,7 @@
   </Border>
   <Grid Name="Layout" HorizontalAlignment="Center" VerticalAlignment="Center">
   <Grid.ColumnDefinitions><ColumnDefinition Width="100"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-  <Border Name="Rail" Margin="12,12,8,12" CornerRadius="17" Background="#F51B202A" BorderBrush="#30FFFFFF" BorderThickness="1" Effect="{StaticResource Lift}">
+  <Border Name="Rail" Margin="12,12,8,12" CornerRadius="17" Background="#F51B1B1B" BorderBrush="#30FFFFFF" BorderThickness="1" Effect="{StaticResource Lift}">
    <Grid>
     <Border Name="Emblem" Width="38" Height="38" VerticalAlignment="Top" Margin="0,26,0,0"
      RenderOptions.BitmapScalingMode="HighQuality" ToolTip="悠星启动器 · 个人版"/>
@@ -125,26 +142,26 @@
    <Grid Name="DragZone" Height="105" VerticalAlignment="Top" Background="Transparent"/>
    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,18,0">
     <Button Name="Login" Style="{StaticResource Round}" Width="Auto" MinWidth="82" Margin="0,0,14,0"
-            ToolTip="登录日本 Yostar ID" AutomationProperties.Name="登录日本 Yostar ID">
+             ToolTip="登录 Yostar ID" AutomationProperties.Name="登录 Yostar ID">
      <StackPanel Orientation="Horizontal" Margin="15,0">
       <Grid Width="16" Height="17" VerticalAlignment="Center">
        <Ellipse Width="6.8" Height="6.8" VerticalAlignment="Top" Stroke="White" StrokeThickness="1.6"/>
        <Path Stroke="White" StrokeThickness="1.6" StrokeLineJoin="Round" Data="M1,16 V12 Q1,10 4,10 H12 Q15,10 15,12 V16 M1,14 H15 M8,7 V10"/>
        <Ellipse Name="LoginDot" Width="7" Height="7" Margin="0,0,-3,-1" VerticalAlignment="Bottom" HorizontalAlignment="Right"
-                Fill="#73DFFF" Stroke="#142032" StrokeThickness="1" Visibility="Collapsed"/>
+                Fill="#F5F5F5" Stroke="#191919" StrokeThickness="1" Visibility="Collapsed"/>
       </Grid>
-       <TextBlock Name="LoginLabel" Text="登录" MaxWidth="146" TextTrimming="CharacterEllipsis"
-          FontFamily="Microsoft YaHei UI, Yu Gothic UI" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0"/>
+       <TextBlock Name="LoginLabel" Text="ログイン" MaxWidth="146" TextTrimming="CharacterEllipsis"
+          FontFamily="Yu Gothic UI, Microsoft YaHei UI" FontSize="14" VerticalAlignment="Center" Margin="8,0,0,0"/>
      </StackPanel>
     </Button>
     <Button Name="Pay" Style="{StaticResource Round}" ToolTip="充值中心" AutomationProperties.Name="充值中心">
      <Grid Width="22" Height="19">
       <Path Stroke="White" StrokeThickness="1.6" Data="M18,8 V3 H1 V16 H12 M1,7 H18 M4,12 H8"/>
-      <Ellipse Fill="#91E8FF" Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
-      <Path Stroke="#132435" StrokeThickness="1.1" Data="M16,15 H20 M18,13 V17"/>
+      <Ellipse Fill="#FFFFFF" Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+      <Path Stroke="#191919" StrokeThickness="1.1" Data="M16,15 H20 M18,13 V17"/>
      </Grid>
     </Button>
-    <Border Name="Divider" Width="1" Height="23" Margin="15,0" Background="#A6D6E3F1"/>
+    <Border Name="Divider" Width="1" Height="23" Margin="15,0" Background="#70FFFFFF"/>
     <Button Name="Settings" Style="{StaticResource Round}" Content="&#xE713;" ToolTip="启动器设置" AutomationProperties.Name="启动器设置"/>
     <Button Name="Min" Style="{StaticResource Round}" Margin="11,0" ToolTip="最小化" AutomationProperties.Name="最小化">
      <Path Stroke="White" StrokeThickness="2" Data="M0,1 H15"/>
@@ -155,7 +172,7 @@
    </StackPanel>
    <Grid Name="SocialBox" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-16,42" Effect="{StaticResource Lift}">
     <Border Name="SocialGlass" Margin="-22" Effect="{StaticResource Frost}" IsHitTestVisible="False"/>
-    <Border Background="#64121925" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="16" Padding="6,7,22,7">
+    <Border Background="#70181818" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="16" Padding="6,7,22,7">
      <StackPanel Name="Social" Effect="{StaticResource Shadow}"/>
     </Border>
    </Grid>
@@ -171,19 +188,19 @@
        <Button Name="Banner" Padding="0" HorizontalContentAlignment="Stretch">
         <Button.Template><ControlTemplate TargetType="Button"><Border Background="{TemplateBinding Background}"/></ControlTemplate></Button.Template>
        </Button>
-       <Border Name="Pager" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="#A3091626" CornerRadius="10" Margin="7,0,7,4" Padding="4,0">
+       <Border Name="Pager" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="#AA151515" CornerRadius="10" Margin="7,0,7,4" Padding="4,0">
         <StackPanel Name="Dots" Orientation="Horizontal"/>
        </Border>
       </Grid>
       <Grid Grid.Column="1">
        <Grid.RowDefinitions><RowDefinition Height="42"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-       <DockPanel Background="#C512151D">
+       <DockPanel Background="#C5181818">
         <Button DockPanel.Dock="Right" Name="More" Style="{StaticResource Tool}" Margin="0,0,9,0" FontSize="14" Content="&#xE8A7;" ToolTip="查看全部公告" AutomationProperties.Name="查看全部公告"/>
         <Viewbox Name="TabFit" Margin="12,0,0,0" StretchDirection="DownOnly" HorizontalAlignment="Left">
          <StackPanel Name="Tabs" Orientation="Horizontal"/>
         </Viewbox>
        </DockPanel>
-       <Border Grid.Row="1" Background="#9410141C" IsHitTestVisible="False"/>
+       <Border Grid.Row="1" Background="#94161616" IsHitTestVisible="False"/>
        <ScrollViewer Name="ArticleScroll" Grid.Row="1" Margin="14,7,15,8" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Name="Articles" xml:lang="ja-JP" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale"/>
        </ScrollViewer>
@@ -205,8 +222,8 @@
      </Button.Template>
      <Grid Width="264" Height="84">
       <Canvas><Image Name="PlayArt" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Canvas>
-      <Border Name="PlayMessage" Background="#F073DFFF" Padding="18,14" Width="244" CornerRadius="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
-       <TextBlock Name="PlayLabel" Foreground="#0D1C29" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+      <Border Name="PlayMessage" Background="#F0F0F0F0" Padding="18,14" Width="244" CornerRadius="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+       <TextBlock Name="PlayLabel" Foreground="#171717" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
       </Border>
      </Grid>
     </Button>
@@ -231,9 +248,9 @@
            <ContentPresenter VerticalAlignment="Center"/>
           </Border>
           <ControlTemplate.Triggers>
-           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#2D2D30"/></Trigger>
+           <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#303030"/></Trigger>
            <Trigger Property="IsChecked" Value="True">
-            <Setter TargetName="Row" Property="Background" Value="#454547"/>
+            <Setter TargetName="Row" Property="Background" Value="#454545"/>
             <Setter Property="Foreground" Value="White"/>
            </Trigger>
           </ControlTemplate.Triggers>
@@ -273,14 +290,14 @@
         <Setter.Value>
          <ControlTemplate TargetType="CheckBox">
           <StackPanel Orientation="Horizontal" Background="Transparent">
-           <Border Name="Box" Width="16" Height="16" Background="#59595C" CornerRadius="4">
+           <Border Name="Box" Width="16" Height="16" Background="#595959" CornerRadius="4">
             <Path Name="Tick" Visibility="Hidden" Data="M3,8 L7,11.5 L13,4.5" Stroke="#202022" StrokeThickness="2" StrokeLineJoin="Round"/>
            </Border>
            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
           </StackPanel>
           <ControlTemplate.Triggers>
            <Trigger Property="IsChecked" Value="True">
-            <Setter TargetName="Box" Property="Background" Value="#E4E4E6"/>
+            <Setter TargetName="Box" Property="Background" Value="#E4E4E4"/>
             <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
            </Trigger>
            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".8"/></Trigger>
