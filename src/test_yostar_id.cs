@@ -6,12 +6,58 @@ using System.Text;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Interop;
 using System.Runtime.InteropServices;
 using Microsoft.Web.WebView2.Core;
 
 namespace YostarDesktop {
+ internal sealed partial class Desktop {
+    // Exercise the loaded template and actual items off screen, without moving the user's cursor.
+    public async Task CheckGachaPicker(){
+        window.WindowStartupLocation=WindowStartupLocation.Manual;
+        window.ShowActivated=window.ShowInTaskbar=false;
+        window.Left=window.Top=-5000;
+        window.Width=1000;
+        window.Height=620;
+        try{
+            window.Show();
+            await window.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.Loaded);
+            Select(Array.Find(games,g=>g.accountKey=="ark"));
+            SetNickname("テスト");
+            OpenAccount();
+            AccountClick("Personal");
+            AccountClick("Gacha");
+            window.UpdateLayout();
+            var box=GachaPools;
+            var toggle=(ToggleButton)box.Template.FindName("Selector",box);
+            var popup=(Popup)box.Template.FindName("PART_Popup",box);
+            popup.Child.Opacity=0;
+            var center=box.TranslatePoint(new Point(box.ActualWidth/2,box.ActualHeight/2),window);
+            var hit=window.InputHitTest(center) as DependencyObject;
+            if(!box.IsVisible || hit==null || (hit!=toggle && !toggle.IsAncestorOf(hit)))
+                throw new Exception("Gacha selector cannot be reached");
+            ((IToggleProvider)new ToggleButtonAutomationPeer(toggle).GetPattern(PatternInterface.Toggle)).Toggle();
+            await window.Dispatcher.InvokeAsync(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
+            if(!box.IsDropDownOpen || !popup.IsOpen)throw new Exception("Gacha selector did not open");
+            var item=(ComboBoxItem)box.ItemContainerGenerator.ContainerFromIndex(2);
+            var point=item.TranslatePoint(new Point(item.ActualWidth/2,item.ActualHeight/2),popup.Child);
+            hit=popup.Child.InputHitTest(point) as DependencyObject;
+            if(hit==null || (hit!=item && !item.IsAncestorOf(hit)))throw new Exception("Gacha choice is covered");
+            foreach(var action in new[]{Mouse.MouseDownEvent,Mouse.MouseUpEvent}){
+                item.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){
+                    RoutedEvent=action});
+            }
+            if(box.SelectedIndex!=2 || box.IsDropDownOpen || gachaType!=GachaMenu.Fallback.types[2] ||
+               GachaRows.Children.Count!=10)throw new Exception("Gacha item click did not load the chosen pool");
+        }finally{window.Close();}
+    }
+ }
+
  internal sealed partial class YostarId {
     [StructLayout(LayoutKind.Sequential)]
     struct ScreenBounds {public int Left,Top,Right,Bottom;}
@@ -43,7 +89,7 @@ namespace YostarDesktop {
         }
     }
 
-    bool signed,unavailable,redirect,unexpected,leaked,missingDeviceList;
+    bool signed,unavailable,redirect,unexpected,leaked,missingDeviceList,emptyGachaMenu;
     readonly List<string> paths=new List<string>();
     void ServeFixtures(CoreWebView2 core){
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
@@ -61,6 +107,11 @@ namespace YostarDesktop {
             if(!official || e.Request.Method!="GET")unexpected=true;
             if(path.StartsWith("/api/")){
                 paths.Add(path);
+                if(path.StartsWith("/api/game/gacha")){
+                    var h=e.Request.Headers;
+                    if(!h.Contains("lang") || h.GetHeader("lang")!="ja" ||
+                       !h.Contains("Accept") || h.GetHeader("Accept")!="application/json, text/plain, */*")unexpected=true;
+                }
                 string data="";
                 switch(path){
                     case "/api/user/detail":
@@ -85,7 +136,8 @@ namespace YostarDesktop {
                         break;
                     case "/api/game/gacha-types":
                         if(new Uri(url).Query!="?key=ark")unexpected=true;
-                        data=@"{""types"":[""テスト + & 限定"",""空のスカウト""],""default"":1}";
+                        data=emptyGachaMenu?@"{""types"":[],""default"":0}":
+                            @"{""types"":[""テスト + & 限定"",""空のスカウト""],""default"":1}";
                         break;
                     case "/api/game/gachas":
                         string query=Uri.UnescapeDataString(new Uri(url).Query.Replace("+"," "));
@@ -174,14 +226,18 @@ namespace YostarDesktop {
         Require(empty.game.uid=="" && !empty.game.active && paths.Count==4,"no player, no management");
         Require((await Read(AccountSection.Player,"")).error=="unavailable" && paths.Count==4,"empty game key");
         paths.Clear();
-        var menu=new GachaQuery{refresh=true,index=1};
-        Require((await Read(AccountSection.Gacha,"mj",menu)).error!=null &&
+        var drawQuery=new GachaQuery{type="空のスカウト",index=1};
+        Require((await Read(AccountSection.GachaTypes,"mj")).error!=null &&
+                (await Read(AccountSection.Gacha,"mj",drawQuery)).error!=null &&
                 (await Read(AccountSection.Gacha,"ark",new GachaQuery())).error!=null && paths.Count==0,"gacha guards");
-        var initial=(await Read(AccountSection.Gacha,"ark",menu)).gacha;
-        Require(initial!=null && initial.types.Length==2 && initial.type=="空のスカウト" && initial.count==0 &&
+        var menu=(await Read(AccountSection.GachaTypes,"ark")).menu;
+        Require(menu!=null && menu.types.Length==2 && menu.types[menu.defaultIndex]==drawQuery.type &&
+                paths.Count==1 && !unexpected,"Japanese gacha menu, no implicit records query");
+        var initial=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
+        Require(initial!=null && initial.type=="空のスカウト" && initial.count==0 &&
                 initial.rows.Length==0 && paths.Count==2 && paths[0]=="/api/game/gacha-types" &&
                 paths[1]=="/api/game/gachas","gacha default, empty records");
-        var drawQuery=new GachaQuery{type=initial.types[0],index=2};
+        drawQuery=new GachaQuery{type=menu.types[0],index=2};
         var page=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
         Require(page!=null && page.index==2 && page.count==11 && page.rows.Length==1 && page.rows[0].name=="テスト" &&
                 page.rows[0].stars==6 && page.rows[0].pool=="池" && page.rows[0].time=="2026-12-01 18:30:00" &&
@@ -190,11 +246,13 @@ namespace YostarDesktop {
         Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.index==2 && paths.Count==5,"shrinking gacha history");
         drawQuery.index=1;
         Require((await Read(AccountSection.Gacha,"ark",drawQuery)).error=="unavailable","incomplete gacha page");
-        drawQuery.type="期限切れ";
-        drawQuery.refresh=true;
-        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.type==initial.type,"removed pool fallback");
+        emptyGachaMenu=true;
+        Require((await Read(AccountSection.GachaTypes,"ark")).error=="unavailable","empty catalog needs fallback");
+        drawQuery.index=2;
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.count==11,"can still read a pool without menu");
+        emptyGachaMenu=false;
         Require(!panel.IsVisible && !IsWindowVisible(surface.Handle) && navigation==verifiedPage,"gacha opened a browser");
-        var superseded=Read(AccountSection.Gacha,"ark",menu);
+        var superseded=Read(AccountSection.Gacha,"ark",drawQuery);
         CancelRead();
         Require((await superseded).error!=null,"cancel previous game read");
         var switched=await Read(AccountSection.Devices,"mj");
@@ -203,7 +261,7 @@ namespace YostarDesktop {
         Require((await Read(AccountSection.Player,"ark")).error=="unavailable" && !unexpected,"no redirect");
         redirect=false;
         unavailable=true;
-        Require((await Read(AccountSection.Gacha,"ark",menu)).error=="unavailable","gacha fetch failed");
+        Require((await Read(AccountSection.Gacha,"ark",drawQuery)).error=="unavailable","gacha fetch failed");
         Require((await Read(AccountSection.Player,"ark")).error=="unavailable","network failure");
         unavailable=false;
         foreach(var section in new[]{AccountSection.Devices,AccountSection.Transfers}){
@@ -214,7 +272,8 @@ namespace YostarDesktop {
                     "management must not open or navigate the verification panel");
         }
         signed=false;
-        Require((await Read(AccountSection.Gacha,"ark",menu)).error=="guest","gacha expired session");
+        Require((await Read(AccountSection.GachaTypes,"ark")).error=="guest" &&
+                (await Read(AccountSection.Gacha,"ark",drawQuery)).error=="guest","gacha expired session");
         Require((await Read(AccountSection.Player,"ark")).error=="guest","expired session");
         Require(!leaked && !unexpected,"unexpected data or requests");
         await ClearSession();
@@ -239,6 +298,8 @@ namespace YostarDesktop {
                       Path.Combine(work,Guid.NewGuid().ToString("N")))){
                     await test.CheckSession();
                 }
+                Store.Profile=Path.Combine(work,"preview");
+                await new Desktop(true).CheckGachaPicker();
                 File.WriteAllText(log,"OK");
                 app.Shutdown(0);
             }catch(Exception ex){File.WriteAllText(log,ex.ToString());app.Shutdown(1);}

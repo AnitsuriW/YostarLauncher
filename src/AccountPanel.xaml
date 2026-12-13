@@ -229,6 +229,9 @@
      </DockPanel>
      <DockPanel Margin="0,0,0,10">
       <TextBlock Name="GachaCount" DockPanel.Dock="Right" Foreground="#D9D9D9" FontSize="13" Visibility="Collapsed"/>
+      <TextBlock Name="GachaFallback" DockPanel.Dock="Right" Visibility="Collapsed" Foreground="#FFDB86" FontSize="12"
+                 VerticalAlignment="Center" Margin="6,0,14,0" Text="一時リスト"
+                 ToolTip="最新の一覧を取得できないため、既知のスカウトを表示しています。右上の更新ボタンで再取得できます。"/>
       <TextBlock Name="Summary" Style="{StaticResource Note}"/>
      </DockPanel>
      <ProgressBar Name="Loading" Visibility="Collapsed" Height="2" BorderThickness="0" Background="#35353C" Foreground="{StaticResource Gold}" IsIndeterminate="True" Margin="0,0,0,10"/>

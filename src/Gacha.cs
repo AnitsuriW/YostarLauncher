@@ -6,10 +6,25 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace YostarDesktop {
+ internal sealed class GachaMenu {
+    public string[] types;
+    public int defaultIndex;
+
+    public bool Valid(){
+        return types!=null && types.Length>0 && types.Distinct().Count()==types.Length &&
+            types.All(t=>!String.IsNullOrWhiteSpace(t) && t.Length<=96);
+    }
+
+    // Only the public pool labels from the ID Center. History is always fetched for the selected pool.
+    public static readonly GachaMenu Fallback=new GachaMenu{defaultIndex=1,types=new[]{
+        "スタンダードスカウト","中堅スカウト","リミテッドスカウト","スペシャルスカウト",
+        "仮面舞踏会スカウト","泡影に迷いてスカウト","ハンター凱旋スカウト"
+    }};
+ }
+
  internal sealed class GachaQuery {
     public string type;
     public int index;
-    public bool refresh;
  }
 
  internal sealed class GachaDraw {
@@ -19,7 +34,6 @@ namespace YostarDesktop {
 
  internal sealed class GachaPage {
     public const int Size=10;
-    public string[] types;
     public string type;
     public int index,count;
     public GachaDraw[] rows;
@@ -28,12 +42,7 @@ namespace YostarDesktop {
     public bool Valid(GachaQuery query){
         if(count<0 || index<1 || index>Pages || rows==null ||
            rows.Length!=Math.Min(Size,count-(index-1)*Size))return false;
-        if(types!=null){
-            if(types.Length==0)return type=="" && count==0;
-            if(!types.Contains(type) || types.Any(t=>String.IsNullOrWhiteSpace(t) || t.Length>96))return false;
-            if(type!=query.type && (types.Contains(query.type) || index!=1))return false;
-        }else if(query.refresh || String.IsNullOrWhiteSpace(query.type) || type!=query.type)return false;
-        if(type==query.type && index!=Math.Min(query.index,Pages))return false;
+        if(type!=query.type || index!=Math.Min(query.index,Pages))return false;
         return rows.All(row=>row!=null && !String.IsNullOrWhiteSpace(row.name) && row.name.Length<=96 &&
             row.pool!=null && row.pool.Length<=96 && row.time!=null && row.time.Length==19 &&
             row.stars>=0 && row.stars<=6);
@@ -61,6 +70,25 @@ namespace YostarDesktop {
 
     void RefreshGacha(){LoadGacha(gachaType,gachaIndex,true);}
 
+    void SetGachaPools(GachaMenu menu){
+        // Keep the current menu on a failed refresh, or show known choices on a cold start.
+        bool usePrevious=menu==null && GachaPools.Items.Count>0;
+        Visible("GachaFallback",menu==null);
+        if(usePrevious)return;
+        menu=menu??GachaMenu.Fallback;
+        if(!menu.types.Contains(gachaType)){
+            int index=menu.defaultIndex;
+            gachaType=menu.types[index>=0 && index<menu.types.Length?index:0];
+            gachaIndex=1;
+        }
+        settingPools=true;
+        try{
+            GachaPools.ItemsSource=menu.types;
+            GachaPools.SelectedItem=gachaType;
+            Visible("GachaPools",true);
+        }finally{settingPools=false;}
+    }
+
     void ClearGacha(){
         gachaType=null;
         gachaIndex=1;
@@ -72,6 +100,7 @@ namespace YostarDesktop {
         AccountText("GachaCount").Text="";
         Visible("Gacha",false);
         Visible("GachaPools",false);
+        Visible("GachaFallback",false);
         Visible("GachaPanel",false);
         Visible("GachaCount",false);
         Visible("ListScroll",true);
@@ -81,7 +110,6 @@ namespace YostarDesktop {
     async void LoadGacha(string type,int index,bool refresh=false){
         if(!accountRail || active.accountKey!="ark" || selectedGame==null || selectedGame.key!="ark" ||
            (section!=AccountSection.Player && section!=AccountSection.Gacha) || index<1)return;
-        var query=new GachaQuery{type=type,index=index,refresh=refresh};
         var player=selectedGame;
         int request=++revision;
         if(busy && yostar!=null)yostar.CancelRead();
@@ -110,12 +138,18 @@ namespace YostarDesktop {
         await accountRequests.WaitAsync();
         try {
             if(request!=revision || player!=selectedGame)return;
+            if(refresh || GachaPools.Items.Count==0){
+                var catalog=check?new AccountData{menu=testGachaMenu}:await yostar.Read(AccountSection.GachaTypes,"ark");
+                if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
+                if(catalog.error=="guest"){GachaExpired();return;}
+                SetGachaPools(catalog.menu);
+            }
+            GachaPools.ToolTip=gachaType;
+            var query=new GachaQuery{type=gachaType,index=gachaIndex};
             var data=check?TestGacha(query):await yostar.Read(AccountSection.Gacha,"ark",query);
             if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
             if(data.error=="guest"){
-                ClearRows();
-                SetNickname(null);
-                Welcome(AccountGuest);
+                GachaExpired();
             }else if(data.error!=null || data.gacha==null){
                 GachaNotice("ガチャ記録を読み込めませんでした。",true);
             }else RenderGacha(data.gacha);
@@ -131,6 +165,12 @@ namespace YostarDesktop {
         }
     }
 
+    void GachaExpired(){
+        ClearRows();
+        SetNickname(null);
+        Welcome(AccountGuest);
+    }
+
     void GachaNotice(string message,bool retry){
         Visible("GachaTable",false);
         Visible("GachaPages",false);
@@ -140,17 +180,7 @@ namespace YostarDesktop {
     }
 
     void RenderGacha(GachaPage result){
-        gachaType=result.type;
         gachaIndex=result.index;
-        settingPools=true;
-        try {
-            if(result.types!=null)GachaPools.ItemsSource=result.types;
-            GachaPools.SelectedItem=gachaType;
-            GachaPools.ToolTip=gachaType;
-            Visible("GachaPools",GachaPools.Items.Count>0);
-        }finally{settingPools=false;}
-        if(GachaPools.Items.Count==0){GachaNotice("現在選択できるスカウトはありません。",false);return;}
-        if(GachaPools.SelectedIndex<0){GachaNotice("スカウトの一覧を更新してください。",true);return;}
         int first=(gachaIndex-1)*GachaPage.Size;
         AccountText("GachaCount").Text=result.count==0?"0 件":
             (first+1)+"–"+(first+result.rows.Length)+"  /  "+result.count+" 件";
@@ -210,15 +240,15 @@ namespace YostarDesktop {
     }
 
     // Synthetic data for the launcher's offline --self-test only.
+    GachaMenu testGachaMenu;
     static AccountData TestGacha(GachaQuery query){
-        var types=new[]{"スタンダードスカウト","中堅スカウト","リミテッドスカウト","スペシャルスカウト"};
-        int slot=Array.IndexOf(types,query.type);
-        if(slot<0)slot=1;
-        int count=new[]{5,0,94,30}[slot];
+        int slot=Array.IndexOf(GachaMenu.Fallback.types,query.type);
+        if(slot<0)return AccountData.Failure();
+        int count=new[]{5,0,94,30,0,0,0}[slot];
         int first=(query.index-1)*GachaPage.Size;
         var names=new[]{"フェン","クオーラ","アーミヤ","メランサ","エクシア","カーディ","ジェシカ","クルース","アズリウス","ビーグル"};
         var stars=new[]{3,4,5,3,6,3,4,3,5,3};
-        var page=new GachaPage{types=query.refresh?types:null, type=types[slot], index=query.index, count=count,
+        var page=new GachaPage{type=query.type, index=query.index, count=count,
             rows=Enumerable.Range(first,Math.Min(GachaPage.Size,count-first)).Select(i=>new GachaDraw{
                 name=names[i%10],stars=stars[i%10],pool=i%10<6?"テストスカウト A":"テストスカウト B",
                 time=new DateTime(2026,12,1,18,30,0).AddMinutes(-i*3).ToString("yyyy-MM-dd HH:mm:ss")
@@ -227,9 +257,11 @@ namespace YostarDesktop {
     }
 
     void CheckGacha(){
+        testGachaMenu=new GachaMenu{defaultIndex=1,types=GachaMenu.Fallback.types.Take(4).ToArray()};
         AccountClick("Gacha");
         Snapshot("yostar-gacha-empty.png",1000,620);
         if(section!=AccountSection.Gacha || GachaPools.SelectedIndex!=1 || !IsOpen("GachaBlank") ||
+           !IsOpen("GachaPools") || GachaPools.Items.Count!=4 || IsOpen("GachaFallback") ||
            IsOpen("GachaPages") || IsOpen("GachaRetry"))throw new Exception("Empty default pool");
         GachaPools.SelectedIndex=2;
         Snapshot("yostar-gacha.png",1392,758);
@@ -250,10 +282,26 @@ namespace YostarDesktop {
         if(gachaIndex!=1 || GachaRows.Children.Count!=10)throw new Exception("Gacha pool change");
         AccountBack();
         if(section!=AccountSection.Player || !IsOpen("Gacha") || IsOpen("GachaPanel"))throw new Exception("Gacha back");
+        testGachaMenu=null;
         AccountClick("Gacha");
+        if(!IsOpen("GachaPools") || !IsOpen("GachaFallback") || GachaPools.Items.Count!=7 ||
+           !GachaPools.IsEnabled || !GachaPools.IsHitTestVisible)throw new Exception("No picker after missing catalog");
         GachaPools.SelectedIndex=0;
+        Snapshot("yostar-gacha-fallback.png",1000,620);
+        if(GachaRows.Children.Count!=5 || !IsOpen("GachaTable"))throw new Exception("Cannot change fallback pool");
+        testGachaMenu=new GachaMenu{defaultIndex=0,types=new[]{"新規スカウト","中堅スカウト"}};
+        AccountClick("Refresh");
+        if(!IsOpen("GachaRetry") || !IsOpen("GachaPools") || IsOpen("GachaFallback") ||
+           GachaPools.Items.Count!=2 || gachaType!="新規スカウト")throw new Exception("Record failure hid current menu");
+        GachaPools.SelectedIndex=1;
+        if(IsOpen("GachaRetry") || gachaType!="中堅スカウト")throw new Exception("Cannot change pool after record error");
+        testGachaMenu=null;
+        AccountClick("Refresh");
+        if(GachaPools.Items.Count!=2 || !IsOpen("GachaFallback") || GachaPools.SelectedIndex!=1)
+            throw new Exception("Lost existing pool list during refresh");
         CheckAccountSwitch("MajSoul_JP","mj","DEMO-1002");
-        if(section!=AccountSection.Player || IsOpen("Gacha") || GachaPools.Items.Count!=0 || GachaRows.Children.Count!=0)
+        if(section!=AccountSection.Player || IsOpen("Gacha") || IsOpen("GachaFallback") ||
+           GachaPools.Items.Count!=0 || GachaRows.Children.Count!=0)
             throw new Exception("Gacha data visible in another game");
         CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
     }
