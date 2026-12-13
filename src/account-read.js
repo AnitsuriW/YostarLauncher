@@ -7,9 +7,11 @@ async (section, requestId, gameKey, query) => {
     const send = data => window.chrome.webview.postMessage(requestId + JSON.stringify(data));
     const text = v => typeof v === "string" || typeof v === "number"
         ? String(v).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, 96) : "";
-    async function read(path) {
+    // The Japanese ID Center specifies the locale on both gacha requests.
+    const gachaHeaders = { lang: "ja", Accept: "application/json, text/plain, */*" };
+    async function read(path, headers) {
         const response = await fetch(path, {
-            method: "GET", mode: "same-origin", credentials: "same-origin",
+            method: "GET", headers, mode: "same-origin", credentials: "same-origin",
             cache: "no-store", redirect: "error", signal: controller.signal
         });
         if (response.status === 401 || response.status === 403) throw "guest";
@@ -51,25 +53,24 @@ async (section, requestId, gameKey, query) => {
         }
         return { name: text(row.charName), pool: text(row.poolName), stars: stars ? Number(stars[1]) : 0, time };
     }
+    async function gachaTypes() {
+        if (gameKey !== "ark") throw "unavailable";
+        const menu = await read("/api/game/gacha-types?key=ark", gachaHeaders);
+        if (!Array.isArray(menu.types)) throw "unavailable";
+        const types = menu.types.map(text);
+        if (types.some(t => !t) || new Set(types).size !== types.length) throw "unavailable";
+        return {types, defaultIndex: Number.isInteger(menu.default) ? menu.default : 0};
+    }
     async function gacha() {
-        if (gameKey !== "ark" || !query || !Number.isInteger(query.index) || query.index < 1) throw "unavailable";
-        let type = text(query.type), index = query.index, types = null;
-        if (!type || query.refresh) {
-            const menu = await read("/api/game/gacha-types?key=ark");
-            if (!Array.isArray(menu.types)) throw "unavailable";
-            types = menu.types.map(text);
-            if (!types.length) return {types, type:"", index:1, count:0, rows:[]};
-            if (types.some(t => !t) || new Set(types).size !== types.length) throw "unavailable";
-            if (!types.includes(type)) {
-                type = types[menu.default] || types[0];
-                index = 1;
-            }
-        }
+        if (gameKey !== "ark" || !query || !text(query.type) || !Number.isInteger(query.index) || query.index < 1)
+            throw "unavailable";
+        const type = text(query.type);
+        let index = query.index;
         // Pool names are the API keys. The menu default is zero-based, pages start at 1.
         const size = 10;
         async function page(i) {
             const params = new URLSearchParams({key:"ark", index:i, size, type});
-            const data = await read("/api/game/gachas?" + params);
+            const data = await read("/api/game/gachas?" + params, gachaHeaders);
             if (!Array.isArray(data.rows) || data.rows.length > size || !Number.isInteger(data.count) ||
                 data.count < 0 || data.count > 2147483647) throw "unavailable";
             return data;
@@ -81,9 +82,13 @@ async (section, requestId, gameKey, query) => {
             if (data.count) data = await page(index);
         }
         if (data.rows.length !== Math.min(size, data.count - (index - 1) * size)) throw "unavailable";
-        return {types, type, index, count:data.count, rows:data.rows.map(row => draw(row, type))};
+        return {type, index, count:data.count, rows:data.rows.map(row => draw(row, type))};
     }
     try {
+        if (section === "GachaTypes") {
+            send({menu: await gachaTypes()});
+            return;
+        }
         if (section === "Gacha") {
             send({gacha: await gacha()});
             return;
