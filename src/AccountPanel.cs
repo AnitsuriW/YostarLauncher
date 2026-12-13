@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -16,10 +17,10 @@ namespace YostarDesktop {
     AccountSection section;
     AccountGame selectedGame;
     AccountDevice reviewedDevice;
-    string nickname;
-    bool busy,accountRail,openedManagement;
+    string nickname,copiedTransfer;
+    bool busy,mutating,accountRail;
     readonly SemaphoreSlim accountRequests=new SemaphoreSlim(1,1);
-    bool CanSwitchAccountGame {get{return accountRail && Stack("Games").IsHitTestVisible && accountPanel.IsEnabled;}}
+    bool CanSwitchAccountGame {get{return accountRail && !mutating && Stack("Games").IsHitTestVisible && accountPanel.IsEnabled;}}
     int revision;
     const string AccountGuest="登录已失效，请重新验证。";
     T Part<T>(string name) where T:class {return (T)accountPanel.FindName(name);}
@@ -34,7 +35,7 @@ namespace YostarDesktop {
         using(var input=File.OpenRead(Src("AccountPanel.xaml")))accountPanel=(Grid)XamlReader.Load(input);
         Get<Border>("AccountShade").Child=accountPanel;
         Part<Image>("Brand").Source=sidebarLogo;
-        Part<Border>("Backdrop").MouseLeftButtonDown+=(s,e)=>{if(yostar==null || !yostar.IsOpen)CloseAccount();};
+        Part<Border>("Backdrop").MouseLeftButtonDown+=(s,e)=>{if(!mutating && (yostar==null || !yostar.IsOpen))CloseAccount();};
         Part<Border>("Dim").MouseLeftButtonDown+=(s,e)=>AccountBack();
         On("Close",CloseAccount);
         On("Back",AccountBack);
@@ -46,10 +47,10 @@ namespace YostarDesktop {
         On("SignOut",SignOut);
         On("Verify",VerifyAccount);
         On("CardClose",AccountBack);
-        On("Reveal",OpenManagementSite);
-        On("Reissue",()=>ShowManagementGuide(null));
+        On("Copy",CopyTransfer);
+        On("Reissue",()=>ShowConfirmation(null));
         On("Cancel",AccountBack);
-        On("Continue",OpenManagementSite);
+        On("Continue",ConfirmAction);
         Get<Grid>("Scene").SizeChanged+=(s,e)=>{
             if(accountRail)PositionDrawer();
             if(IsOpen("AccountMenu"))PositionMenu();
@@ -68,7 +69,7 @@ namespace YostarDesktop {
     }
 
     void OpenAccount(){
-        if(closing || busy)return;
+        if(closing || busy || mutating)return;
         InitAccount();
         if(nickname==null){Welcome("");return;}
         DisplayAccount(true);
@@ -130,11 +131,16 @@ namespace YostarDesktop {
         Command("Verify").Focus();
     }
 
+    void ConfirmMessage(string message){
+        AccountText("ConfirmError").Text=message;
+        Visible("ConfirmError",!String.IsNullOrEmpty(message));
+    }
+
     void AccountBack(){
-        if(!accountPanel.IsEnabled)return;
+        if(!accountPanel.IsEnabled || mutating)return;
         if(yostar!=null && yostar.IsOpen){yostar.Dismiss();return;}
         if(section==AccountSection.Gacha && GachaPools.IsDropDownOpen){GachaPools.IsDropDownOpen=false;return;}
-        if(IsOpen("Modal") && IsOpen("Confirmation"))CloseManagementGuide();
+        if(IsOpen("Modal") && IsOpen("Confirmation"))CloseConfirmation();
         else if(!IsOpen("AccountMenu") && (section==AccountSection.Devices || section==AccountSection.Transfers ||
                 section==AccountSection.Gacha))LoadSection(AccountSection.Player);
         else CloseAccount();
@@ -142,8 +148,8 @@ namespace YostarDesktop {
 
     void CloseAccount(){
         revision++;
-        if(busy && accountPanel.IsEnabled && yostar!=null)yostar.CancelRead();
-        busy=accountRail=false;
+        if((busy || mutating) && accountPanel.IsEnabled && yostar!=null)yostar.CancelRead();
+        busy=mutating=accountRail=false;
         ClearRows();
         Visible("AccountMenu",false);
         Visible("Modal",false);
@@ -159,10 +165,10 @@ namespace YostarDesktop {
     void ClearRows(){
         ClearGacha();
         Part<StackPanel>("Items").Children.Clear();
-        foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","ConfirmHint","GuideNote","TransferNote"})
+        foreach(string name in new[]{"Nickname","Summary","GameTitle","UserId","TransferTitle","TransferCode","ConfirmHint","GuideNote","ConfirmError","TransferNote"})
             AccountText(name).Text="";
-        openedManagement=false;
         Visible("Confirmation",false);
+        Visible("ConfirmError",false);
         Part<Border>("DeviceBadge").Child=null;
         Part<Border>("GameIcon").Background=null;
         Part<Border>("TransferIcon").Child=null;
@@ -186,7 +192,7 @@ namespace YostarDesktop {
     }
 
     async void VerifyAccount(){
-        if(check || busy)return;
+        if(check || busy || mutating)return;
         try {
             if(yostar==null){
                 var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -201,7 +207,7 @@ namespace YostarDesktop {
     }
 
     async void SignOut(){
-        if(busy)return;
+        if(busy || mutating)return;
         if(!check && MessageBox.Show(window,"清除启动器保存的官网会话和本次显示的资料？游戏和外部浏览器不受影响。",
             "退出登录",MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
         busy=true;
@@ -215,15 +221,12 @@ namespace YostarDesktop {
         } finally {busy=false;accountPanel.IsEnabled=true;}
     }
 
-    async void LoadSection(AccountSection page){
+    async void LoadSection(AccountSection page,string successNotice=null,string failureNotice=null){
         // A game switch out of Arknights leaves its exclusive history view.
         if(page==AccountSection.Gacha)page=AccountSection.Player;
+        if(mutating)return;
         int request=++revision;
         var game=active;
-        var previous=page==section && selectedGame!=null && selectedGame.key==game.accountKey?selectedGame:null;
-        var previousName=nickname;
-        var target=reviewedDevice;
-        bool returning=openedManagement;
         if(busy && yostar!=null)yostar.CancelRead();
         busy=true;
         section=page;
@@ -262,19 +265,18 @@ namespace YostarDesktop {
             }
             if(result.error!=null){
                 AccountText("Summary").Text="暂时无法读取资料";
-                Feedback("请检查网络后刷新，或重新登录 Yostar ID。");
+                Feedback(failureNotice??"请检查网络后刷新，或重新登录 Yostar ID。");
                 return;
             }
             SetNickname(result.nickname);
             AccountText("Nickname").Text=String.IsNullOrWhiteSpace(nickname)?"—":nickname;
             RenderAccount(result.game);
-            if(previous!=null && selectedGame!=null && previous.uid==selectedGame.uid && previousName==nickname){
-                if(page==AccountSection.Devices)Feedback(DeviceChange(previous,selectedGame,target));
-                if(page==AccountSection.Transfers && returning)
-                    AccountText("TransferNote").Text="已刷新管理状态。列表不显示再发行结果，请在游戏或 Yostar ID 中心核对。";
-            }
+            if(!String.IsNullOrEmpty(successNotice) && selectedGame!=null)Feedback(successNotice);
         } catch(Exception) {
-            if(request==revision)AccountText("Summary").Text="资料读取失败，请刷新后重试。";
+            if(request==revision){
+                AccountText("Summary").Text="资料读取失败，请刷新后重试。";
+                if(!String.IsNullOrEmpty(failureNotice))Feedback(failureNotice);
+            }
         } finally {
             accountRequests.Release();
             if(request==revision){
@@ -352,18 +354,6 @@ namespace YostarDesktop {
         return icon;
     }
 
-    // A display record can change on login. Never infer a successful revocation from a missing row.
-    static string DeviceChange(AccountGame before,AccountGame after,AccountDevice target){
-        string count=before.deviceCount==after.deviceCount?"刷新前后均为 "+after.deviceCount+" 台设备。":
-            "设备数量从 "+before.deviceCount+" 台变为 "+after.deviceCount+" 台。";
-        if(target==null || before.devices==null || after.devices==null ||
-           before.deviceCount!=before.devices.Length || after.deviceCount!=after.devices.Length)
-            return count;
-        Func<AccountDevice,bool> matches=d=>d.type==target.type && d.model==target.model && d.last==target.last;
-        if(before.devices.Count(matches)!=1)return count;
-        return count+(after.devices.Any(matches)?"所选记录仍在列表中。":"未找到与原型号和登录时间相符的记录。");
-    }
-
     static string DeviceName(AccountDevice device){
         string name=String.Join(" · ",new[]{device.type,device.model}.Where(v=>!String.IsNullOrEmpty(v)).Distinct());
         return name.Length==0?"デバイス":name;
@@ -382,7 +372,8 @@ namespace YostarDesktop {
         date.Margin=new Thickness(0,4,0,0);
         stack.Children.Add(date);
         string target=name+"  ·  "+last+"（本地时间）";
-        var remove=ButtonFor("削除","核对要删除的设备 "+target,()=>ShowManagementGuide(device));
+        var remove=ButtonFor("削除","删除设备 "+target,()=>ShowConfirmation(device));
+        remove.IsEnabled=!String.IsNullOrWhiteSpace(device.id) && !String.IsNullOrWhiteSpace(device.deviceId);
         remove.Foreground=BrushOf("#FF9288");
         remove.Background=BrushOf("#403037");
         remove.Padding=new Thickness(13,6,13,6);
@@ -396,18 +387,50 @@ namespace YostarDesktop {
     }
 
     void ShowTransfer(){
-        var game=selectedGame;
         Visible("Modal",true);
         Part<Border>("Drawer").IsEnabled=false;
         AccountText("TransferTitle").Text=active.jp;
-        AccountText("UserId").Text=game.uid;
         Part<Border>("TransferIcon").Child=new Border{CornerRadius=new CornerRadius(12),Background=Part<Border>("GameIcon").Background};
-        AccountText("TransferNote").Text=active.accountKey=="ark"
-            ?"游戏内可在「アカウント管理」→「アカウント引継」查看或再发行，也可在 Yostar ID 中心操作。"
-            :"请在 Yostar ID 中心核对游戏和 UID 后查看或复制引继码。";
         Visible("Confirmation",false);
         Visible("Transfer",true);
-        Command("CardClose").Focus();
+        RenderTransfer();
+        Command(Command("Copy").IsEnabled?"Copy":"CardClose").Focus();
+    }
+
+    void RenderTransfer(string note=null){
+        var game=selectedGame;
+        bool hasUid=!String.IsNullOrWhiteSpace(game.sdkUid);
+        bool hasCode=!String.IsNullOrWhiteSpace(game.transCode);
+        AccountText("UserId").Text=hasUid?game.sdkUid:"—";
+        var code=AccountText("TransferCode");
+        code.Text=hasCode?game.transCode:"未発行";
+        code.Foreground=BrushOf(hasCode?"#17171B":"#60616A");
+        code.FontWeight=hasCode?FontWeights.SemiBold:FontWeights.Normal;
+        Command("Reissue").IsEnabled=hasUid && !String.IsNullOrWhiteSpace(game.pid);
+        Command("Copy").IsEnabled=hasUid && hasCode;
+        if(note!=null)AccountText("TransferNote").Text=note;
+        else if(!hasUid || String.IsNullOrWhiteSpace(game.pid))
+            AccountText("TransferNote").Text="未能获取该游戏的 SDK UID，请刷新后重试。";
+        else if(!hasCode)
+            AccountText("TransferNote").Text="当前尚未生成引继码，可点击「再発行」生成。";
+        else AccountText("TransferNote").Text="请妥善保管引继码。再发行后，旧码将立即失效。";
+    }
+
+    void CopyTransfer(){
+        if(mutating || !CanManage() || section!=AccountSection.Transfers || !IsOpen("Transfer"))return;
+        if(String.IsNullOrWhiteSpace(selectedGame.sdkUid) || String.IsNullOrWhiteSpace(selectedGame.transCode))return;
+        string payload="ゲームユーザーID:"+selectedGame.sdkUid+"\n引継ぎコード:"+selectedGame.transCode;
+        if(check){
+            copiedTransfer=payload;
+            AccountText("TransferNote").Text="已复制到剪贴板（コピーしました）。";
+            return;
+        }
+        try {
+            Clipboard.SetText(payload);
+            AccountText("TransferNote").Text="已复制到剪贴板（コピーしました）。";
+        } catch(Exception) {
+            AccountText("TransferNote").Text="无法访问剪贴板，请重试。";
+        }
     }
 
     bool CanManage(){
@@ -416,11 +439,15 @@ namespace YostarDesktop {
             (section==AccountSection.Devices || section==AccountSection.Transfers);
     }
 
-    void ShowManagementGuide(AccountDevice device){
+    void ShowConfirmation(AccountDevice device){
         bool removing=section==AccountSection.Devices;
-        if(!CanManage() || removing!=(device!=null) ||
-           (removing && (selectedGame.devices==null || !selectedGame.devices.Contains(device))))return;
-        openedManagement=false;
+        if(mutating || !CanManage() || removing!=(device!=null))return;
+        if(removing){
+            if(selectedGame.devices==null || !selectedGame.devices.Contains(device) ||
+               String.IsNullOrWhiteSpace(device.id) || String.IsNullOrWhiteSpace(device.deviceId))return;
+        }else if(String.IsNullOrWhiteSpace(selectedGame.pid) || String.IsNullOrWhiteSpace(selectedGame.sdkUid)){
+            return;
+        }
         reviewedDevice=device;
         LockGames(true);
         Part<Border>("Drawer").IsEnabled=false;
@@ -430,19 +457,27 @@ namespace YostarDesktop {
         Visible("ReissueBadge",!removing);
         Visible("DeviceBadge",removing);
         Part<Border>("DeviceBadge").Child=removing?DeviceIcon(device.type):null;
-        AccountText("GuideTitle").Text=removing?"デバイスの削除":"引継ぎコードの再発行";
-        AccountText("ConfirmHint").Text=active.jp+"  ·  UID "+selectedGame.uid+(removing?
-            "\n"+DeviceName(device)+"\n最終ログイン   "+LastLogin(device)+"（本地时间）":"");
-        AccountText("GuideNote").Text=removing?
-            "请在 Yostar ID 中心核对设备后选择「削除」。":
-            (active.accountKey=="ark"?"游戏内「アカウント管理」→「アカウント引継」":
-            "在 Yostar ID 中心选择对应游戏的「再発行」。")+"\n再发行后，旧码将失效。";
-        Command("Cancel").Content="返回";
-        Command("Cancel").Focus();
+        AccountText("GuideTitle").Text=removing?"このデバイスの情報を削除しますか？":"再発行しますか？";
+        AccountText("ConfirmHint").Text=removing
+            ? active.jp+"  ·  UID "+selectedGame.uid+"\n"+DeviceName(device)+"\n最終ログイン   "+LastLogin(device)+"（本地时间）"
+            : active.jp+"  ·  ゲームユーザーID "+selectedGame.sdkUid;
+        AccountText("GuideNote").Text=removing
+            ? "次回のログイン時、改めてログイン情報を入力する必要があります。"
+            : "再発行すると、以前の引継ぎコードは使用できなくなります。";
+        ConfirmMessage("");
+        var cancel=Command("Cancel");
+        cancel.Content="キャンセル";
+        cancel.IsEnabled=true;
+        var confirm=Command("Continue");
+        confirm.Content=removing?"削除":"再発行";
+        confirm.Background=removing?BrushOf("#D93832"):(Brush)accountPanel.FindResource("Gold");
+        confirm.Foreground=removing?Brushes.White:BrushOf("#17171B");
+        confirm.IsEnabled=true;
+        System.Windows.Automation.AutomationProperties.SetName(confirm,removing?"确认删除该设备":"确认再发行引继码");
+        cancel.Focus();
     }
 
-    void CloseManagementGuide(){
-        if(openedManagement){LoadSection(section);return;}
+    void CloseConfirmation(){
         reviewedDevice=null;
         LockGames(false);
         bool transfer=section==AccountSection.Transfers;
@@ -452,47 +487,132 @@ namespace YostarDesktop {
         Part<Border>("Drawer").IsEnabled=!transfer;
         Part<Border>("DeviceBadge").Child=null;
         AccountText("ConfirmHint").Text="";
+        ConfirmMessage("");
         Command(transfer?"Reissue":"Refresh").Focus();
     }
 
-    // Only the explicitly labelled browser buttons can leave the WPF panel.
-    static string ManagementPage(AccountSection page){
-        if(page==AccountSection.Devices)return Store.Account+"device";
-        if(page==AccountSection.Transfers)return Store.Account+"trans-code";
-        throw new ArgumentOutOfRangeException("page");
-    }
-    void OpenManagementSite(){
-        if(!CanManage() || !IsOpen("Modal") || (section==AccountSection.Devices && !IsOpen("Confirmation")))return;
+    async void ConfirmAction(){
+        if(mutating || !CanManage() || !IsOpen("Modal") || !IsOpen("Confirmation"))return;
+        bool removing=section==AccountSection.Devices;
+        var game=active;
+        var current=selectedGame;
+        var target=reviewedDevice;
+        if(removing && (target==null || String.IsNullOrWhiteSpace(target.id) || String.IsNullOrWhiteSpace(target.deviceId)))return;
+        if(!removing && (String.IsNullOrWhiteSpace(current.pid) || String.IsNullOrWhiteSpace(current.sdkUid)))return;
+
+        mutating=true;
+        int request=++revision;
+        var cancel=Command("Cancel");
+        var confirm=Command("Continue");
+        cancel.IsEnabled=false;
+        confirm.IsEnabled=false;
+        confirm.Content=removing?"削除中…":"再発行中…";
+        ConfirmMessage("");
+
+        await accountRequests.WaitAsync();
+        AccountData result=null;
         try {
-            if(!check)Store.Open(ManagementPage(section));
-            if(IsOpen("Confirmation")){
-                openedManagement=true;
-                Command("Cancel").Content="返回并刷新";
+            if(request!=revision || game!=active || current!=selectedGame)return;
+            if(removing)
+                result=check?TestDeleteDevice(game.accountKey,target):await yostar.DeleteDevice(game.accountKey,target.id,target.deviceId);
+            else
+                result=check?TestReissueTransfer(game.accountKey,current.pid,current.sdkUid):await yostar.ReissueTransfer(game.accountKey,current.pid,current.sdkUid);
+        } catch(Exception) {
+            result=AccountData.Failure();
+        } finally {
+            accountRequests.Release();
+            if(request==revision){
+                mutating=false;
+                cancel.IsEnabled=true;
+                confirm.IsEnabled=true;
+                confirm.Content=removing?"削除":"再発行";
             }
-        }catch(Exception){
-            AccountText(IsOpen("Confirmation")?"GuideNote":"TransferNote").Text="无法打开默认浏览器，请检查系统设置。";
+        }
+        if(result==null || request!=revision || game!=active || current!=selectedGame)return;
+        if(result.error=="guest"){
+            ClearRows();
+            SetNickname(null);
+            Welcome(AccountGuest);
+            return;
+        }
+        if(result.error!=null || !result.ok){
+            ConfirmMessage(removing?"删除设备失败，请检查网络或刷新列表后重试。":"再发行失败，请检查网络或刷新后重试。");
+            confirm.Focus();
+            return;
+        }
+        if(removing){
+            string label=DeviceName(target);
+            CloseConfirmation();
+            LoadSection(AccountSection.Devices,"已删除设备："+label,"设备已删除，但刷新列表失败，请点击刷新。");
+            return;
+        }
+        if(result.game!=null){
+            current.sdkUid=result.game.sdkUid;
+            current.transCode=result.game.transCode;
+        }
+        CloseConfirmation();
+        RenderTransfer("引继码已再发行，旧码已失效。");
+        Command("Copy").Focus();
+    }
+
+    Dictionary<string,List<AccountDevice>> testDevices;
+    Dictionary<string,string> testCodes;
+    bool testActionFail;
+    int testReissueSeq;
+
+    void ResetAccountTestState(){
+        testActionFail=false;
+        testReissueSeq=0;
+        copiedTransfer=null;
+        testDevices=new Dictionary<string,List<AccountDevice>>();
+        testCodes=new Dictionary<string,string>{
+            {"nova","STELLA-CODE-001"},
+            {"mj","MJ-CODE-001"},
+            {"ark",""},
+            {"ba","BA-CODE-001"},
+            {"azurpro","AZUPRO-CODE-001"}
+        };
+        foreach(var key in new[]{"nova","mj","ark","ba","azurpro"}){
+            testDevices[key]=new[]{
+                new AccountDevice{id="1001",deviceId="dev-"+key+"-1",type="PC",model="Windows",last=1796682600},
+                new AccountDevice{id="1002",deviceId="dev-"+key+"-2",type="Web",model="Chrome",last=1796641200},
+                new AccountDevice{id="1003",deviceId="dev-"+key+"-3",type="iOS",model="iPhone",last=1796534700},
+                new AccountDevice{id="1004",deviceId="dev-"+key+"-4",type="Android",model="Pixel",last=1796484700}
+            }.Take(key=="mj"?1:key=="ark"?4:2).ToList();
         }
     }
 
-    static AccountData TestPlayer(string key){
+    AccountData TestDeleteDevice(string key,AccountDevice target){
+        if(testActionFail)return AccountData.Failure();
+        List<AccountDevice> list;
+        if(testDevices==null || !testDevices.TryGetValue(key,out list))return AccountData.Failure();
+        int removed=list.RemoveAll(d=>d.id==target.id && d.deviceId==target.deviceId);
+        return removed==1?new AccountData{ok=true}:AccountData.Failure();
+    }
+
+    AccountData TestReissueTransfer(string key,string pid,string sdkUid){
+        if(testActionFail || testCodes==null || !testCodes.ContainsKey(key))return AccountData.Failure();
+        string fresh="REISSUED-"+key.ToUpperInvariant()+"-"+(++testReissueSeq);
+        testCodes[key]=fresh;
+        return new AccountData{ok=true,game=new AccountGame{key=key,pid=pid,sdkUid=sdkUid,transCode=fresh,active=true}};
+    }
+
+    AccountData TestPlayer(string key){
+        if(testDevices==null)ResetAccountTestState();
         AccountGame game;
         switch(key){
-            case "nova":game=new AccountGame{uid="DEMO-1000",name="Hikari",level="53"};break;
-            case "mj":game=new AccountGame{uid="DEMO-1002",name="Hikari",level3="雀士 2",level4="雀傑 1"};break;
-            case "ark":game=new AccountGame{uid="DEMO-1003",name="ドクター",level="96"};break;
-            case "ba":game=new AccountGame{uid="DEMO-1004",name="先生",level="88"};break;
-            case "azurpro":game=new AccountGame{uid="DEMO-1005",name="Hikari",level="35"};break;
+            case "nova":game=new AccountGame{uid="DEMO-1000",name="Hikari",level="53",pid="JP-NOVA",sdkUid="90000000001"};break;
+            case "mj":game=new AccountGame{uid="DEMO-1002",name="Hikari",level3="雀士 2",level4="雀傑 1",pid="JP-MJ",sdkUid="90000000002"};break;
+            case "ark":game=new AccountGame{uid="DEMO-1003",name="ドクター",level="96",pid="JP-AK",sdkUid="90000000003"};break;
+            case "ba":game=new AccountGame{uid="DEMO-1004",name="先生",level="88",pid="JP-BA",sdkUid="90000000004"};break;
+            case "azurpro":game=new AccountGame{uid="DEMO-1005",name="Hikari",level="35",pid="JP-AZUPRO",sdkUid="90000000005"};break;
             default:return new AccountData{nickname="テスト"};
         }
         game.key=key;
         game.active=true;
-        game.devices=new[]{
-            new AccountDevice{type="PC",model="Windows",last=1796682600},
-            new AccountDevice{type="Web",model="Chrome",last=1796641200},
-            new AccountDevice{type="iOS",model="iPhone",last=1796534700},
-            new AccountDevice{type="Android",model="Pixel",last=1796484700}
-        }.Take(key=="mj"?1:key=="ark"?4:2).ToArray();
+        game.devices=testDevices[key].Select(d=>new AccountDevice{id=d.id,deviceId=d.deviceId,type=d.type,model=d.model,last=d.last}).ToArray();
         game.deviceCount=game.devices.Length;
+        game.transCode=testCodes[key];
         return new AccountData{nickname="テスト",game=game};
     }
 
@@ -533,6 +653,7 @@ namespace YostarDesktop {
             if(!button.IsEnabled || button.Opacity!=1)throw new Exception("Game icon dimmed");
     }
     void CheckAccount(){
+        ResetAccountTestState();
         OpenAccount();
         Snapshot("yostar-login.png",1392,758);
         if(accountPanel.FindName("Preview")!=null || Text("LoginLabel").Text!="ログイン" ||
@@ -569,75 +690,83 @@ namespace YostarDesktop {
         if(platforms.Select(t=>(DeviceIcon(t) as Image).Source).Distinct().Count()!=4)
             throw new Exception("Platform graphics missing");
         if(section!=AccountSection.Devices || rows.Count!=4)throw new Exception("Wrong Arknights devices");
-        if(IsOpen("Feedback"))throw new Exception("Compared two different games");
         var remove=((DockPanel)((Border)rows[0]).Child).Children.OfType<Button>().Single();
         remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Snapshot("yostar-device-guide.png",1000,620);
         if(!IsOpen("Confirmation") || !IsOpen("DeviceBadge") || IsOpen("Transfer") || CanSwitchAccountGame ||
            !AccountText("ConfirmHint").Text.Contains("Windows") || !AccountText("ConfirmHint").Text.Contains("DEMO-1003") ||
-           openedManagement || yostar!=null || ManagementPage(section)!="https://account.yostar.co.jp/device")
-            throw new Exception("Expected a local device guide for the current game only");
+           (string)Command("Continue").Content!="削除" || yostar!=null)
+            throw new Exception("Expected native device delete confirmation");
         CheckRail();
         AccountBack();
         if(IsOpen("Modal") || !CanSwitchAccountGame || rows.Count!=4 || AccountText("ConfirmHint").Text!="")
-            throw new Exception("Cannot return to the device list");
+            throw new Exception("Cannot cancel device delete");
         remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        testActionFail=true;
         AccountClick("Continue");
-        if(!openedManagement || yostar!=null)throw new Exception("Expected explicit external device link");
-        AccountClick("Cancel");
-        if(IsOpen("Modal") || openedManagement || section!=AccountSection.Devices || rows.Count!=4 || !CanSwitchAccountGame)
-            throw new Exception("Device refresh after returning");
-        if(!AccountText("Feedback").Text.Contains("仍在列表中") || reviewedDevice!=null)
-            throw new Exception("Unchanged device not reported");
-        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(IsOpen("Modal"))throw new Exception("Stale device selected after refresh");
-        var extra=new AccountDevice{type="Android",model="Test",last=1};
-        selectedGame.devices=selectedGame.devices.Concat(new[]{extra}).ToArray();
-        selectedGame.deviceCount=selectedGame.devices.Length;
-        ShowManagementGuide(extra);
+        if(!IsOpen("Confirmation") || !IsOpen("ConfirmError") || rows.Count!=4)
+            throw new Exception("Device delete failure should remain on confirmation");
+        testActionFail=false;
         AccountClick("Continue");
-        AccountClick("Cancel");
-        if(!AccountText("Feedback").Text.Contains("5 台变为 4 台") || !AccountText("Feedback").Text.Contains("未找到"))
-            throw new Exception("Missing server list comparison");
+        if(IsOpen("Modal") || section!=AccountSection.Devices || rows.Count!=3 || !CanSwitchAccountGame ||
+           !AccountText("Feedback").Text.Contains("已删除设备") || reviewedDevice!=null)
+            throw new Exception("Device delete did not refresh list");
         Snapshot("yostar-devices-refreshed.png",1000,620);
-        selectedGame.uid="OTHER";
-        AccountClick("Refresh");
-        if(IsOpen("Feedback"))throw new Exception("Compared different players");
+        remove.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(IsOpen("Modal"))throw new Exception("Stale device selected after delete");
         AccountClick("Back");
         AccountClick("Transfers");
-        if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1003" ||
-            !AccountText("TransferNote").Text.Contains("アカウント引継"))throw new Exception("Transfer selection");
-        AccountClick("Reissue");
+        if(!IsOpen("Modal") || AccountText("UserId").Text!="90000000003" ||
+           AccountText("TransferCode").Text!="未発行" || Command("Copy").IsEnabled || !Command("Reissue").IsEnabled)
+            throw new Exception("Unissued transfer code state");
         Snapshot("yostar-ark-guide.png",1000,620);
-        if(!AccountText("GuideNote").Text.Contains("アカウント引継") || openedManagement || yostar!=null)
-            throw new Exception("Expected in-game transfer instructions");
-        AccountClick("Cancel");
+        AccountClick("Reissue");
+        if(!IsOpen("Confirmation") || CanSwitchAccountGame || !AccountText("ConfirmHint").Text.Contains("90000000003"))
+            throw new Exception("Arknights reissue confirmation");
+        AccountClick("Continue");
+        if(!IsOpen("Transfer") || IsOpen("Confirmation") || !CanSwitchAccountGame ||
+           AccountText("TransferCode").Text!="REISSUED-ARK-1" || !Command("Copy").IsEnabled ||
+           !AccountText("TransferNote").Text.Contains("已再发行"))
+            throw new Exception("Arknights reissue did not update code");
         CheckAccountSwitch("StellaSora_JP","nova","DEMO-1000");
         Snapshot("yostar-code.png",1000,620);
-        if(!IsOpen("Modal") || AccountText("UserId").Text!="DEMO-1000")throw new Exception("Stale transfer UID");
+        if(!IsOpen("Modal") || AccountText("UserId").Text!="90000000001" ||
+           AccountText("TransferCode").Text!="STELLA-CODE-001" || !Command("Copy").IsEnabled)
+            throw new Exception("Stale transfer code or UID");
+        AccountClick("Copy");
+        if(copiedTransfer!="ゲームユーザーID:90000000001\n引継ぎコード:STELLA-CODE-001" ||
+           !AccountText("TransferNote").Text.Contains("已复制"))
+            throw new Exception("Transfer copy payload mismatch");
         AccountClick("Reissue");
         Snapshot("yostar-confirm.png",1000,620);
         CheckRail();
-        if(CanSwitchAccountGame || !AccountText("ConfirmHint").Text.Contains("DEMO-1000") ||
-           IsOpen("DeviceBadge") || !IsOpen("ReissueBadge") || AccountText("GuideNote").Text.Contains("アカウント引継") ||
-           openedManagement || yostar!=null || ManagementPage(section)!="https://account.yostar.co.jp/trans-code")
+        if(CanSwitchAccountGame || !AccountText("ConfirmHint").Text.Contains("90000000001") ||
+           IsOpen("DeviceBadge") || !IsOpen("ReissueBadge") || (string)Command("Continue").Content!="再発行" || yostar!=null)
             throw new Exception("Reissue must lock its target");
         AccountBack();
-        if(!IsOpen("Transfer") || !CanSwitchAccountGame)throw new Exception("Cancel reissue");
+        if(!IsOpen("Transfer") || !CanSwitchAccountGame || AccountText("TransferCode").Text!="STELLA-CODE-001")
+            throw new Exception("Cancel reissue changed code");
         AccountClick("Reissue");
+        testActionFail=true;
         AccountClick("Continue");
-        if(!openedManagement || yostar!=null)throw new Exception("Expected explicit external transfer link");
-        AccountBack();
-        if(!IsOpen("Transfer") || openedManagement || !CanSwitchAccountGame || AccountText("UserId").Text!="DEMO-1000")
-            throw new Exception("Transfer refresh after returning");
-        if(!AccountText("TransferNote").Text.Contains("不显示再发行结果"))
-            throw new Exception("Availability is not evidence of reissue");
+        if(!IsOpen("Confirmation") || !IsOpen("ConfirmError") || AccountText("TransferCode").Text!="STELLA-CODE-001")
+            throw new Exception("Reissue failure should remain on confirmation");
+        testActionFail=false;
+        AccountClick("Continue");
+        if(!IsOpen("Transfer") || IsOpen("Confirmation") || !CanSwitchAccountGame ||
+           AccountText("TransferCode").Text!="REISSUED-NOVA-2" || !AccountText("TransferNote").Text.Contains("已再发行"))
+            throw new Exception("Reissue did not update transfer card");
+        AccountClick("Copy");
+        if(copiedTransfer!="ゲームユーザーID:90000000001\n引継ぎコード:REISSUED-NOVA-2")
+            throw new Exception("Copy did not use reissued code");
         CheckAccountSwitch("BlueArchive_JP","ba","DEMO-1004");
-        if(AccountText("UserId").Text!="DEMO-1004" || AccountText("TransferNote").Text.Contains("不显示再发行结果"))
+        if(AccountText("UserId").Text!="90000000004" || AccountText("TransferCode").Text!="BA-CODE-001" ||
+           AccountText("TransferNote").Text.Contains("已再发行"))
             throw new Exception("Cross-game transfer state");
         AccountClick("CardClose");
         CheckAccountSwitch("AZUPRO_JP","azurpro","DEMO-1005");
-        if(IsOpen("Modal") || AccountText("UserId").Text!="")throw new Exception("Stale transfer content");
+        if(IsOpen("Modal") || AccountText("UserId").Text!="" || AccountText("TransferCode").Text!="")
+            throw new Exception("Stale transfer content");
         CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
         CloseAccount();
         OpenAccount();

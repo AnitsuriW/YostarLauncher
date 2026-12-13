@@ -17,23 +17,24 @@ namespace YostarDesktop {
  internal enum AccountSection { Identity, Player, Devices, Transfers, GachaTypes, Gacha }
  internal sealed class AccountData {
     public string nickname,error;
+    public bool ok;
     public AccountGame game;
     public GachaMenu menu;
     public GachaPage gacha;
     public static AccountData Failure(string error="unavailable"){return new AccountData{error=error};}
  }
  internal sealed class AccountGame {
-    public string key,uid,name,level,server,level3,level4;
+    public string key,uid,name,level,server,level3,level4,pid,sdkUid,transCode;
     public bool active;
     public int deviceCount;
     public AccountDevice[] devices;
  }
  internal sealed class AccountDevice {
-    public string type,model;
+    public string id,deviceId,type,model;
     public long last;
  }
 
- // Only login presents a WebView. Account panels read display fields in that session.
+ // Only login presents a WebView. Account panels call official ID Center APIs in that session.
  internal sealed partial class YostarId : IDisposable {
     readonly Window owner;
     readonly Grid panel;
@@ -236,13 +237,61 @@ namespace YostarDesktop {
         if(pending!=null)pending.TrySetResult(AccountData.Failure());
     }
 
+    static bool ValidToken(string value){
+        return !String.IsNullOrWhiteSpace(value) && value.Length<=128;
+    }
+
     // Fetch in the original tab. No cookie access, auth requests or replay of HAR traffic.
-    public async Task<AccountData> Read(AccountSection section,string gameKey,GachaQuery query=null){
-        if(disposed || reading || view==null || !loaded)return AccountData.Failure();
-        if(section!=AccountSection.Identity && String.IsNullOrWhiteSpace(gameKey))return AccountData.Failure();
-        if((section==AccountSection.GachaTypes || section==AccountSection.Gacha) && gameKey!="ark")return AccountData.Failure();
+    public Task<AccountData> Read(AccountSection section,string gameKey,GachaQuery query=null){
+        if(section!=AccountSection.Identity && String.IsNullOrWhiteSpace(gameKey))return Task.FromResult(AccountData.Failure());
+        if((section==AccountSection.GachaTypes || section==AccountSection.Gacha) && gameKey!="ark")
+            return Task.FromResult(AccountData.Failure());
         if(section==AccountSection.Gacha && (query==null || query.index<1 || String.IsNullOrWhiteSpace(query.type)))
-            return AccountData.Failure();
+            return Task.FromResult(AccountData.Failure());
+        return Invoke(section.ToString(),gameKey,query,data=>{
+            if(section==AccountSection.GachaTypes)
+                return data.menu!=null && data.menu.Valid()?data:AccountData.Failure();
+            if(section==AccountSection.Gacha)
+                return data.gacha!=null && data.gacha.Valid(query)?data:AccountData.Failure();
+            if(data.nickname==null || data.nickname.Length>96)return AccountData.Failure();
+            if(data.game!=null){
+                if(section==AccountSection.Identity || data.game.key!=gameKey)return AccountData.Failure();
+                if(section!=AccountSection.Transfers && data.game.transCode!=null)return AccountData.Failure();
+                if(section==AccountSection.Devices && data.game.active){
+                    if(data.game.devices==null)return AccountData.Failure();
+                    foreach(var d in data.game.devices){
+                        if(d==null || (d.id!=null && d.id.Length>128) || (d.deviceId!=null && d.deviceId.Length>128))
+                            return AccountData.Failure();
+                    }
+                }
+                if(section==AccountSection.Transfers && data.game.active){
+                    if(!ValidToken(data.game.pid) || (data.game.sdkUid!=null && data.game.sdkUid.Length>128) ||
+                       (data.game.transCode!=null && data.game.transCode.Length>128))
+                        return AccountData.Failure();
+                }
+            }
+            return data;
+        });
+    }
+
+    public Task<AccountData> DeleteDevice(string gameKey,string id,string deviceId){
+        if(String.IsNullOrWhiteSpace(gameKey) || !ValidToken(id) || !ValidToken(deviceId))
+            return Task.FromResult(AccountData.Failure());
+        return Invoke("DeleteDevice",gameKey,new{id=id,deviceId=deviceId},
+            data=>data.ok?data:AccountData.Failure());
+    }
+
+    public Task<AccountData> ReissueTransfer(string gameKey,string pid,string sdkUid){
+        if(String.IsNullOrWhiteSpace(gameKey) || !ValidToken(pid) || !ValidToken(sdkUid))
+            return Task.FromResult(AccountData.Failure());
+        return Invoke("ReissueTransfer",gameKey,new{pid=pid,uid=sdkUid},
+            data=>data.ok && data.game!=null && data.game.key==gameKey && data.game.pid==pid &&
+                  ValidToken(data.game.sdkUid) && ValidToken(data.game.transCode)
+                ? data : AccountData.Failure());
+    }
+
+    async Task<AccountData> Invoke(string action,string gameKey,object payload,Func<AccountData,AccountData> validate){
+        if(disposed || reading || view==null || !loaded)return AccountData.Failure();
         var core=view.CoreWebView2;
         if(!Official(core.Source))return AccountData.Failure("guest");
         int current=generation;
@@ -256,22 +305,15 @@ namespace YostarDesktop {
                 var data=new JavaScriptSerializer{RecursionLimit=10}.Deserialize<AccountData>(msg.Substring(nonce.Length));
                 if(data==null || data.error!=null)
                     next.TrySetResult(AccountData.Failure(data!=null && data.error=="guest"?"guest":"unavailable"));
-                else if(section==AccountSection.GachaTypes)
-                    next.TrySetResult(data.menu!=null && data.menu.Valid()?data:AccountData.Failure());
-                else if(section==AccountSection.Gacha)
-                    next.TrySetResult(data.gacha!=null && data.gacha.Valid(query)?data:AccountData.Failure());
-                else if(data.nickname==null || data.nickname.Length>96 ||
-                    (data.game!=null && (section==AccountSection.Identity || data.game.key!=gameKey)))
-                    next.TrySetResult(AccountData.Failure());
-                else next.TrySetResult(data);
+                else next.TrySetResult(validate(data));
             } catch(Exception){ /* Ignore unrelated messages from site scripts. */ }
         };
         reading=true;
         pending=next;
         try {
             core.WebMessageReceived+=handler;
-            var deadline=Task.Delay(13000);
-            string args=new JavaScriptSerializer().Serialize(new object[]{section.ToString(),nonce,gameKey,query});
+            var deadline=Task.Delay(18000);
+            string args=new JavaScriptSerializer().Serialize(new object[]{action,nonce,gameKey,payload});
             var script=core.ExecuteScriptAsync("void ("+reader+").apply(null,"+args+")");
             if(await Task.WhenAny(script,deadline)!=script)return AccountData.Failure();
             await script;
