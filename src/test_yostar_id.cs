@@ -117,6 +117,8 @@ namespace YostarDesktop {
             }
             return Encoding.UTF8.GetBytes(patch?json.Serialize(new{patchChars=table}):json.Serialize(table));
         });
+        if((System.Net.ServicePointManager.SecurityProtocol & System.Net.SecurityProtocolType.Tls12)==0)
+            throw new Exception("OperatorUpdate must enable TLS 1.2");
         Store.Save(file,original);
         var saved=File.ReadAllText(file);
         int startRequest=revision,page=gachaIndex;
@@ -177,8 +179,15 @@ namespace YostarDesktop {
         }
     }
 
-    bool signed,unavailable,redirect,unexpected,leaked,missingDeviceList,emptyGachaMenu;
+    bool signed,unavailable,redirect,unexpected,leaked,missingDeviceList,emptyGachaMenu,detailUnavailable,sessionTimeout;
+    bool arkSecondDeviceDeleted;
+    string arkTransCode="",novaTransCode="NOVA-INIT-CODE";
+    int reissueCount;
     readonly List<string> paths=new List<string>();
+    static string ReadRequestBody(CoreWebView2WebResourceRequest request){
+        if(request.Content==null)return "";
+        using(var reader=new StreamReader(request.Content,Encoding.UTF8))return reader.ReadToEnd();
+    }
     void ServeFixtures(CoreWebView2 core){
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
         core.WebMessageReceived+=(s,e)=>{
@@ -189,18 +198,21 @@ namespace YostarDesktop {
             string url=e.Request.Uri;
             bool official=Official(url);
             string path=new Uri(url).AbsolutePath;
+            string method=e.Request.Method;
             int status=200;
             string headers="Cache-Control: no-store\r\n";
             string body="<title>test</title>";
-            if(!official || e.Request.Method!="GET")unexpected=true;
+            bool writeApi=path=="/api/device/delete" || path=="/api/transcode/gen";
+            if(!official || (writeApi?method!="POST":method!="GET"))unexpected=true;
             if(path.StartsWith("/api/")){
-                paths.Add(path);
-                if(path.StartsWith("/api/game/gacha")){
-                    var h=e.Request.Headers;
-                    if(!h.Contains("lang") || h.GetHeader("lang")!="ja" ||
-                       !h.Contains("Accept") || h.GetHeader("Accept")!="application/json, text/plain, */*")unexpected=true;
-                }
-                string data="";
+                paths.Add(method+" "+path);
+                var h=e.Request.Headers;
+                if(!h.Contains("lang") || h.GetHeader("lang")!="ja" ||
+                   !h.Contains("Accept") || h.GetHeader("Accept")!="application/json, text/plain, */*")unexpected=true;
+                if(writeApi && (!h.Contains("Content-Type") || !h.GetHeader("Content-Type").StartsWith("application/json")))
+                    unexpected=true;
+                string data="null";
+                bool rawResponse=false;
                 switch(path){
                     case "/api/user/detail":
                         data=@"{""yostar"":{""nickname"":""テスト名"",""email"":""SENSITIVE""}}";
@@ -208,20 +220,38 @@ namespace YostarDesktop {
                     case "/api/user/game-list":
                         data=@"[{""key"":""azur"",""playerInfo"":{""uid"":""SENSITIVE""}},
                                 {""key"":""ark"",""playerInfo"":{""uid"":""00042"",""level"":72,""serverName"":""A"",""nickname"":""Player""},""userInfo"":{""transCode"":""SENSITIVE""}},
+                                {""key"":""nova"",""playerInfo"":{""uid"":""00099"",""level"":53,""nickname"":""Hikari""},""userInfo"":{""transCode"":""SENSITIVE""}},
                                 {""key"":""mj"",""playerInfo"":{""uid"":""0400"",""level3"":""three"",""level4"":""four""}},
                                 {""key"":""unknown"",""playerInfo"":null}]";
                         break;
                     case "/api/device":
                         if(missingDeviceList){
-                            data=@"[{""key"":""ark"",""isActive"":true}]";
+                            data=@"[{""key"":""ark"",""pid"":""JP-AK"",""isActive"":true}]";
                             break;
                         }
-                        data=@"[{""key"":""mj"",""isActive"":false,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
-                                {""key"":""azur"",""isActive"":true,""deviceList"":[{""deviceModel"":""SENSITIVE""}]},
-                                {""key"":""ark"",""isActive"":true,""deviceList"":[
-                            {""deviceId"":""SENSITIVE"",""id"":""SENSITIVE"",""deviceType"":""iOS"",""deviceModel"":""Phone"",""lastLoginAt"":1},
-                            {""deviceType"":""Windows"",""deviceModel"":""PC"",""lastLoginAt"":1700000000}]}]";
+                        string arkDevices=arkSecondDeviceDeleted
+                            ? @"[{""id"":""1000000002"",""deviceId"":""uuid-pc-2"",""deviceType"":""Windows"",""deviceModel"":""PC"",""lastLoginAt"":1700000000}]"
+                            : @"[{""id"":""1000000001"",""deviceId"":""uuid-ios-1"",""deviceType"":""iOS"",""deviceModel"":""Phone"",""lastLoginAt"":1},
+                                 {""id"":""1000000002"",""deviceId"":""uuid-pc-2"",""deviceType"":""Windows"",""deviceModel"":""PC"",""lastLoginAt"":1700000000}]";
+                        data=@"[{""key"":""mj"",""pid"":""JP-MJ"",""isActive"":false,""deviceList"":[{""id"":""SENSITIVE"",""deviceId"":""SENSITIVE"",""deviceModel"":""SENSITIVE""}]},
+                                {""key"":""azur"",""pid"":""JP-AZURLANE"",""isActive"":true,""deviceList"":[{""id"":""SENSITIVE"",""deviceId"":""SENSITIVE"",""deviceModel"":""SENSITIVE""}]},
+                                {""key"":""ark"",""pid"":""JP-AK"",""isActive"":true,""deviceList"":"+arkDevices+@"}]";
                         break;
+                    case "/api/device/delete": {
+                        var payload=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(ReadRequestBody(e.Request));
+                        if(payload==null || payload.Count!=2 || !payload.ContainsKey("id") || !payload.ContainsKey("deviceId"))
+                            unexpected=true;
+                        else if(signed && !unavailable && !redirect && !sessionTimeout &&
+                                (string)payload["id"]=="1000000001" && (string)payload["deviceId"]=="uuid-ios-1"){
+                            arkSecondDeviceDeleted=true;
+                            status=201;
+                            data="null";
+                        }else if(signed && !unavailable && !redirect && !sessionTimeout){
+                            rawResponse=true;
+                            body=@"{""code"":500001,""message"":""not found"",""data"":null}";
+                        }
+                        break;
+                    }
                     case "/api/game/gacha-types":
                         if(new Uri(url).Query!="?key=ark")unexpected=true;
                         data=emptyGachaMenu?@"{""types"":[],""default"":0}":
@@ -238,12 +268,51 @@ namespace YostarDesktop {
                         else unexpected=true;
                         break;
                     case "/api/transcode":
-                        data=@"[{""key"":""ark"",""isActive"":true,""userInfo"":{""transCode"":""SENSITIVE""}}]";
+                        data=@"[{""key"":""azur"",""pid"":""JP-AZURLANE"",""isActive"":true,""ver"":""2"",""userInfo"":{""uid2"":1,""uid4"":""SENSITIVE"",""transCode"":""SENSITIVE""}},
+                                {""key"":""mj"",""pid"":""JP-MJ"",""isActive"":false,""ver"":""2"",""userInfo"":{""uid2"":2,""uid4"":""SENSITIVE"",""transCode"":""SENSITIVE""}},
+                                {""key"":""ark"",""pid"":""JP-AK"",""isActive"":true,""ver"":""2"",""userInfo"":{""uid2"":10000001,""uid4"":""90000000003"",""transCode"":""""}},
+                                {""key"":""nova"",""pid"":""JP-NOVA"",""isActive"":true,""ver"":""4"",""userInfo"":{""uid2"":0,""uid4"":""90000000001"",""transCode"":"""+novaTransCode+@"""}}]";
                         break;
+                    case "/api/transcode/detail": {
+                        if(detailUnavailable){status=503;break;}
+                        string q=new Uri(url).Query;
+                        if(q=="?pid=JP-AK")
+                            data=@"{""key"":""ark"",""pid"":""JP-AK"",""isActive"":true,""ver"":""2"",""userInfo"":{""uid2"":10000001,""uid4"":""90000000003"",""transCode"":"""+arkTransCode+@"""}}";
+                        else if(q=="?pid=JP-NOVA")
+                            data=@"{""key"":""nova"",""pid"":""JP-NOVA"",""isActive"":true,""ver"":""4"",""userInfo"":{""uid2"":0,""uid4"":""90000000001"",""transCode"":"""+novaTransCode+@"""}}";
+                        else unexpected=true;
+                        break;
+                    }
+                    case "/api/transcode/gen": {
+                        var payload=new JavaScriptSerializer().Deserialize<Dictionary<string,object>>(ReadRequestBody(e.Request));
+                        if(payload==null || payload.Count!=2 || !payload.ContainsKey("uid") || !payload.ContainsKey("pid"))
+                            unexpected=true;
+                        else if(signed && !unavailable && !redirect && !sessionTimeout){
+                            string pid=(string)payload["pid"];
+                            string uid=(string)payload["uid"];
+                            if(pid=="JP-AK" && uid=="90000000003"){
+                                arkTransCode="ARK-FRESH-"+(++reissueCount);
+                                status=201;
+                                data=@"{""transCode"":"""+arkTransCode+@"""}";
+                            }else if(pid=="JP-NOVA" && uid=="90000000001"){
+                                novaTransCode="NOVA-FRESH-"+(++reissueCount);
+                                status=201;
+                                data=@"{""transCode"":"""+novaTransCode+@"""}";
+                            }else{
+                                rawResponse=true;
+                                body=@"{""code"":100150,""message"":""invalid uid"",""data"":null}";
+                            }
+                        }
+                        break;
+                    }
                     default: unexpected=true;break;
                 }
                 headers+="Content-Type: application/json; charset=utf-8\r\n";
-                body=signed?"{\"code\":0,\"data\":"+data+"}":"{\"code\":401}";
+                if(!rawResponse){
+                    if(!signed)body="{\"code\":401}";
+                    else if(sessionTimeout)body="{\"code\":100403}";
+                    else body="{\"code\":0,\"message\":\"ok\",\"data\":"+data+"}";
+                }
                 if(unavailable)status=503;
                 if(redirect){status=302;headers+="Location: https://example.invalid/blocked\r\n";}
             }else{
@@ -252,7 +321,7 @@ namespace YostarDesktop {
                 if(path=="/user")body+="<button>ログアウト</button>";
             }
             e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(body)),
-                status,status==200?"OK":"Other",headers);
+                status,status==200?"OK":status==201?"Created":"Other",headers);
         };
     }
 
@@ -289,24 +358,64 @@ namespace YostarDesktop {
         paths.Clear();
         var player=await Read(AccountSection.Player,"ark");
         Require(player.error==null && player.game.key=="ark" && player.game.uid=="00042" &&
-                player.game.server=="A" && player.game.level=="72","only selected player");
-        Require(paths.Count==2 && paths[1]=="/api/user/game-list","on-demand read");
+                player.game.server=="A" && player.game.level=="72" && player.game.transCode==null,"only selected player");
+        Require(paths.Count==2 && paths[1]=="GET /api/user/game-list","on-demand read");
         var mahjong=await Read(AccountSection.Player,"mj");
         Require(mahjong.game.uid=="0400" && mahjong.game.level3=="three" && mahjong.game.level4=="four","mahjong ranks");
         var devices=await Read(AccountSection.Devices,"ark");
         Require(devices.error==null && devices.game.active && devices.game.uid=="00042" &&
-                devices.game.deviceCount==2 && devices.game.devices.Length==2 && devices.game.devices[0].model=="PC" &&
-                devices.game.devices[1].last==1,"join devices by key, not list position");
+                devices.game.deviceCount==2 && devices.game.devices.Length==2 &&
+                devices.game.devices[0].id=="1000000002" && devices.game.devices[0].deviceId=="uuid-pc-2" &&
+                devices.game.devices[0].model=="PC" && devices.game.devices[1].id=="1000000001" &&
+                devices.game.devices[1].deviceId=="uuid-ios-1" && devices.game.devices[1].last==1,
+                "join devices by key, not list position");
+        paths.Clear();
+        Require((await DeleteDevice("ark","","uuid-ios-1")).error=="unavailable" &&
+                (await DeleteDevice("","1000000001","uuid-ios-1")).error=="unavailable" && paths.Count==0,
+                "device delete guards");
+        Require((await DeleteDevice("ark","9999999999","missing")).error=="unavailable" && paths.Count==1 &&
+                paths[0]=="POST /api/device/delete","reject missing device delete");
+        var deleted=await DeleteDevice("ark","1000000001","uuid-ios-1");
+        Require(deleted.error==null && deleted.ok && arkSecondDeviceDeleted,"delete device via API");
+        var afterDelete=await Read(AccountSection.Devices,"ark");
+        Require(afterDelete.error==null && afterDelete.game.deviceCount==1 &&
+                afterDelete.game.devices.Length==1 && afterDelete.game.devices[0].id=="1000000002",
+                "device list refreshed after delete");
         missingDeviceList=true;
         Require((await Read(AccountSection.Devices,"ark")).error=="unavailable","missing list is not evidence of deletion");
         missingDeviceList=false;
         var inactive=await Read(AccountSection.Devices,"mj");
         Require(!inactive.game.active && inactive.game.devices==null,"inactive page leaked devices");
+
+        paths.Clear();
         var codes=await Read(AccountSection.Transfers,"ark");
-        Require(codes.error==null && codes.game.active && codes.game.uid=="00042" &&
-                codes.game.devices==null && !leaked,"safe fields only");
+        Require(codes.error==null && codes.game.active && codes.game.uid=="00042" && codes.game.pid=="JP-AK" &&
+                codes.game.sdkUid=="90000000003" && codes.game.transCode=="" && codes.game.devices==null &&
+                paths.Count==4 && paths[2]=="GET /api/transcode" && paths[3]=="GET /api/transcode/detail" && !leaked,
+                "read unissued transfer detail");
+        var novaCodes=await Read(AccountSection.Transfers,"nova");
+        Require(novaCodes.error==null && novaCodes.game.active && novaCodes.game.pid=="JP-NOVA" &&
+                novaCodes.game.sdkUid=="90000000001" && novaCodes.game.transCode=="NOVA-INIT-CODE","read issued transfer detail");
+        paths.Clear();
+        Require((await ReissueTransfer("ark","","90000000003")).error=="unavailable" &&
+                (await ReissueTransfer("ark","JP-AK","")).error=="unavailable" && paths.Count==0,
+                "reissue guards");
+        var arkReissued=await ReissueTransfer("ark","JP-AK","90000000003");
+        Require(arkReissued.error==null && arkReissued.ok && arkReissued.game.key=="ark" &&
+                arkReissued.game.pid=="JP-AK" && arkReissued.game.sdkUid=="90000000003" &&
+                arkReissued.game.transCode=="ARK-FRESH-1" && paths.Count==2 &&
+                paths[0]=="POST /api/transcode/gen" && paths[1]=="GET /api/transcode/detail",
+                "reissue transfer code and refresh detail");
+        detailUnavailable=true;
+        var novaReissued=await ReissueTransfer("nova","JP-NOVA","90000000001");
+        Require(novaReissued.error==null && novaReissued.ok && novaReissued.game.transCode=="NOVA-FRESH-2",
+                "preserve freshly generated code when follow-up detail fails");
+        detailUnavailable=false;
+        Require((await ReissueTransfer("nova","JP-NOVA","00000")).error=="unavailable","reject invalid reissue uid");
+        paths.Clear();
         var absent=await Read(AccountSection.Transfers,"mj");
-        Require(!absent.game.active && absent.game.uid=="0400","no fallback to another game");
+        Require(!absent.game.active && absent.game.uid=="0400" && absent.game.transCode==null &&
+                paths.Count==3 && paths[2]=="GET /api/transcode","inactive transfer should not query detail");
         paths.Clear();
         var unlinked=await Read(AccountSection.Devices,"ba");
         Require(unlinked.error==null && unlinked.game==null && paths.Count==2,"unlinked game should not request devices");
@@ -323,8 +432,8 @@ namespace YostarDesktop {
                 paths.Count==1 && !unexpected,"Japanese gacha menu, no implicit records query");
         var initial=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
         Require(initial!=null && initial.type=="空のスカウト" && initial.count==0 &&
-                initial.rows.Length==0 && paths.Count==2 && paths[0]=="/api/game/gacha-types" &&
-                paths[1]=="/api/game/gachas","gacha default, empty records");
+                initial.rows.Length==0 && paths.Count==2 && paths[0]=="GET /api/game/gacha-types" &&
+                paths[1]=="GET /api/game/gachas","gacha default, empty records");
         drawQuery=new GachaQuery{type=menu.types[0],index=2};
         var page=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
         Require(page!=null && page.index==2 && page.count==11 && page.rows.Length==1 && page.rows[0].name=="テスト" &&
@@ -349,6 +458,8 @@ namespace YostarDesktop {
         Require((await Read(AccountSection.Player,"ark")).error=="unavailable" && !unexpected,"no redirect");
         redirect=false;
         unavailable=true;
+        Require((await DeleteDevice("ark","1000000002","uuid-pc-2")).error=="unavailable","delete network failure");
+        Require((await ReissueTransfer("ark","JP-AK","90000000003")).error=="unavailable","reissue network failure");
         Require((await Read(AccountSection.Gacha,"ark",drawQuery)).error=="unavailable","gacha fetch failed");
         Require((await Read(AccountSection.Player,"ark")).error=="unavailable","network failure");
         unavailable=false;
@@ -359,6 +470,10 @@ namespace YostarDesktop {
                     navigation==verifiedPage && core.Source==Store.Account+"user" && Application.Current.Windows.Count==1,
                     "management must not open or navigate the verification panel");
         }
+        sessionTimeout=true;
+        Require((await DeleteDevice("ark","1000000002","uuid-pc-2")).error=="guest","delete timeout session");
+        Require((await ReissueTransfer("ark","JP-AK","90000000003")).error=="guest","reissue timeout session");
+        sessionTimeout=false;
         signed=false;
         Require((await Read(AccountSection.GachaTypes,"ark")).error=="guest" &&
                 (await Read(AccountSection.Gacha,"ark",drawQuery)).error=="guest","gacha expired session");
