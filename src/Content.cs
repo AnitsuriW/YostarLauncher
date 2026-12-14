@@ -141,7 +141,7 @@ namespace YostarDesktop {
     public Dictionary<string,string> logoModes=new Dictionary<string,string>();
     public string selected="Arknights_JP";
     public bool online=true,minimize=true;
-    public bool gachaChineseNames;
+    public bool gachaChineseNames,stellaMonitorMute;
     public Dictionary<string,string> folders=new Dictionary<string,string>();
  }
  public sealed class Content {
