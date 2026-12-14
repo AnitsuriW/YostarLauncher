@@ -91,17 +91,19 @@ namespace YostarDesktop {
     int gachaIndex=1;
 
     void InitGacha(){
-        On("Gacha",()=>LoadGacha(null,1,true));
-        On("GachaPrev",()=>LoadGacha(gachaType,gachaIndex-1));
-        On("GachaNext",()=>LoadGacha(gachaType,gachaIndex+1));
-        On("GachaRetry",RefreshGacha);
+        On("Gacha",()=>{if(active.accountKey=="nova")OpenStellaGacha(false);else LoadGacha(null,1,true);});
+        On("GachaPrev",()=>{if(stellaGachaMode){if(stellaPage>1){stellaPage--;RenderStellaView();}}else LoadGacha(gachaType,gachaIndex-1);});
+        On("GachaNext",()=>{if(stellaGachaMode){stellaPage++;RenderStellaView();}else LoadGacha(gachaType,gachaIndex+1);});
+        On("GachaRetry",()=>{if(stellaGachaMode)RefreshStellaGacha();else RefreshGacha();});
         if(!check)nameUpdate=new OperatorUpdate(OperatorFile);
-        On("UpdateOperatorNames",UpdateOperatorNames);
+        On("UpdateOperatorNames",()=>{if(stellaGachaMode)UpdateStellaCatalog();else UpdateOperatorNames();});
         GachaJapanese.Checked+=(s,e)=>ChangeNameLanguage(false);
         GachaChinese.Checked+=(s,e)=>ChangeNameLanguage(true);
         GachaPools.SelectionChanged+=(s,e)=>{
+            if(settingPools)return;
+            if(stellaGachaMode){OnStellaPoolSelected(GachaPools.SelectedIndex);return;}
             var choice=GachaPools.SelectedItem as string;
-            if(!settingPools && choice!=null && choice!=gachaType)LoadGacha(choice,1);
+            if(choice!=null && choice!=gachaType)LoadGacha(choice,1);
         };
     }
 
@@ -145,7 +147,8 @@ namespace YostarDesktop {
     void ChangeNameLanguage(bool chinese){
         if(!GachaChinese.IsEnabled || Store.Config.gachaChineseNames==chinese)return;
         Store.Config.gachaChineseNames=chinese;
-        SetGachaDraws(gachaDraws);
+        if(stellaGachaMode){PopulateStellaPools();RenderStellaView();}
+        else SetGachaDraws(gachaDraws);
         if(check)return;
         try{Save();}
         catch(IOException){Feedback("干员名语言已切换，但当前设置无法保存。");}
@@ -184,6 +187,9 @@ namespace YostarDesktop {
     }
 
     void ClearGacha(){
+        StopStellaMonitor(false);
+        stellaGachaMode=false;
+        stellaFromDirect=false;
         gachaType=null;
         gachaIndex=1;
         GachaPools.IsDropDownOpen=false;
@@ -192,6 +198,17 @@ namespace YostarDesktop {
         SetGachaDraws(null);
         GachaNumbers.Children.Clear();
         AccountText("GachaCount").Text="";
+        AccountText("GachaLangLabel").Text="干员名";
+        AccountText("GachaColName").Text="オペレーター";
+        AccountText("GachaColPool").Text="スカウト名";
+        AccountText("GachaColTime").Text="獲得日時（JST）";
+        Part<ColumnDefinition>("GachaColW0").Width=new GridLength(226);
+        Part<ColumnDefinition>("GachaColW2").Width=new GridLength(164);
+        Command("UpdateOperatorNames").Content="更新对照表";
+        Command("UpdateOperatorNames").ToolTip="从 GitHub 获取最新干员名，更新后保留一份旧表备份";
+        Part<Grid>("GachaPanel").AllowDrop=false;
+        Visible("StellaToolbar",false);
+        Visible("StellaStatsBar",false);
         Visible("Gacha",false);
         Visible("GachaLanguage",false);
         Command("Refresh").ToolTip="刷新资料";
