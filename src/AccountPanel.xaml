@@ -196,7 +196,7 @@
     <Button Name="Refresh" Style="{StaticResource Icon}" DockPanel.Dock="Right" Content="&#xE72C;" ToolTip="刷新资料" AutomationProperties.Name="刷新资料" Margin="0,0,6,0"/>
     <StackPanel Name="GachaLanguage" DockPanel.Dock="Right" Orientation="Horizontal" Visibility="Collapsed"
                 Margin="12,0,14,0" VerticalAlignment="Center">
-     <TextBlock Text="干员名" FontSize="13" Foreground="#C8C8C8" VerticalAlignment="Center" Margin="0,0,10,0"/>
+     <TextBlock Name="GachaLangLabel" Text="干员名" FontSize="13" Foreground="#C8C8C8" VerticalAlignment="Center" Margin="0,0,10,0"/>
      <Border CornerRadius="9" Background="#303030" Padding="3">
       <StackPanel Orientation="Horizontal">
        <RadioButton Name="GachaJapanese" Style="{StaticResource NameLanguage}" Content="日本語" IsChecked="True"
@@ -281,28 +281,51 @@
      <StackPanel Name="Items"/>
     </ScrollViewer>
     <Grid Name="GachaPanel" Grid.Row="1" Grid.RowSpan="2" Margin="0,0,0,18" Visibility="Collapsed">
-     <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <Border Name="GachaTable" CornerRadius="11" Background="#242426" BorderBrush="#363638" BorderThickness="1">
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <StackPanel Grid.Row="0">
+      <DockPanel Name="StellaToolbar" Visibility="Collapsed" Margin="0,0,0,8">
+       <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+        <Button Name="StellaMonitor" Content="开始监测" Height="34" Padding="14,0" Background="{StaticResource Gold}" Foreground="#17171B" FontWeight="SemiBold" FontSize="13" ToolTip="实时监测 StellaSora 游戏窗口，在游戏内翻页自动识别并去重保存"/>
+        <Button Name="StellaCapture" Content="抓取当前页" Height="34" Padding="12,0" Background="#303034" FontSize="13" Margin="8,0,0,0" ToolTip="手动抓取当前 StellaSora 游戏窗口中的抽卡历史页"/>
+        <Button Name="StellaImportImages" Content="导入截图" Height="34" Padding="12,0" Background="#303034" FontSize="13" Margin="8,0,0,0" ToolTip="批量导入游戏抽卡历史截图（也可直接拖入面板）"/>
+       </StackPanel>
+       <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+        <Button Name="StellaImportJson" Content="导入 JSON" Height="34" Padding="10,0" Background="#2B2B30" FontSize="12" ToolTip="导入本启动器备份或 StellaDB / ssgacha 导出的 JSON"/>
+        <Button Name="StellaExportJson" Content="导出 JSON" Height="34" Padding="10,0" Background="#2B2B30" FontSize="12" Margin="6,0,0,0" ToolTip="导出当前本地抽卡记录备份"/>
+        <Button Name="StellaClearPool" Content="清空" Height="34" Padding="10,0" Background="#3A282D" Foreground="#FF9A92" FontSize="12" Margin="6,0,0,0" ToolTip="清空当前选中卡池的本地记录（用于重新完整扫描）"/>
+       </StackPanel>
+      </DockPanel>
+      <Border Name="StellaStatsBar" Visibility="Collapsed" CornerRadius="8" Background="#25252A" BorderBrush="#34343A" BorderThickness="1" Padding="12,5,8,5" Margin="0,0,0,10">
+       <DockPanel>
+        <Button Name="StellaSoundToggle" DockPanel.Dock="Right" Width="26" Height="24" Padding="0" Margin="8,0,0,0"
+                Background="Transparent" Foreground="#D8D8E2" FontFamily="Segoe MDL2 Assets" FontSize="13"
+                Content="&#xE767;" VerticalAlignment="Center" AutomationProperties.Name="翻页提示音"
+                ToolTip="翻页提示音：开（每采完一页轻响提示，点击静音）"/>
+        <TextBlock Name="StellaStatsText" FontSize="12" Foreground="#EAEAF0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+       </DockPanel>
+      </Border>
+     </StackPanel>
+     <Border Name="GachaTable" Grid.Row="1" CornerRadius="11" Background="#242426" BorderBrush="#363638" BorderThickness="1">
       <Grid>
        <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition/></Grid.RowDefinitions>
        <Border Background="#303033" CornerRadius="10,10,0,0">
         <Grid Margin="16,0" TextElement.Foreground="#CCCCD2" TextElement.FontSize="12">
-         <Grid.ColumnDefinitions><ColumnDefinition Width="226"/><ColumnDefinition/><ColumnDefinition Width="164"/></Grid.ColumnDefinitions>
-         <TextBlock Text="オペレーター" VerticalAlignment="Center"/>
-         <TextBlock Grid.Column="1" Text="スカウト名" VerticalAlignment="Center"/>
-         <TextBlock Grid.Column="2" Text="獲得日時（JST）" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+         <Grid.ColumnDefinitions><ColumnDefinition Name="GachaColW0" Width="226"/><ColumnDefinition/><ColumnDefinition Name="GachaColW2" Width="164"/></Grid.ColumnDefinitions>
+         <TextBlock Name="GachaColName" Text="オペレーター" VerticalAlignment="Center"/>
+         <TextBlock Name="GachaColPool" Grid.Column="1" Text="スカウト名" VerticalAlignment="Center"/>
+         <TextBlock Name="GachaColTime" Grid.Column="2" Text="獲得日時（JST）" VerticalAlignment="Center" HorizontalAlignment="Right"/>
         </Grid>
        </Border>
        <UniformGrid Name="GachaRows" Grid.Row="1" Columns="1" Rows="10"/>
       </Grid>
      </Border>
-     <StackPanel Name="GachaBlank" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
+     <StackPanel Name="GachaBlank" Grid.Row="1" Visibility="Collapsed" VerticalAlignment="Center" HorizontalAlignment="Center">
       <Path Stroke="#9B9B9F" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
             Data="M1,5 L10,5 13,1 23,1 26,5 35,5 35,35 1,35 Z M9,15 H27 M9,23 H22" HorizontalAlignment="Center"/>
       <TextBlock Name="GachaNotice" Foreground="#DEDEDE" FontSize="15" TextAlignment="Center" Margin="0,15,0,0"/>
       <Button Name="GachaRetry" Content="重新加载" Background="#383838" Visibility="Collapsed" Margin="0,14,0,0" HorizontalAlignment="Center"/>
      </StackPanel>
-     <Grid Grid.Row="1" Name="GachaPages" Height="36" Margin="0,14,0,0">
+     <Grid Grid.Row="2" Name="GachaPages" Height="36" Margin="0,14,0,0">
       <Button Name="GachaPrev" Content="‹  前へ" HorizontalAlignment="Left" Padding="14,0" Background="#303030" AutomationProperties.Name="前のページ"/>
       <StackPanel Name="GachaNumbers" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       <Button Name="GachaNext" Content="次へ  ›" HorizontalAlignment="Right" Padding="14,0" Background="#303030" AutomationProperties.Name="次のページ"/>
