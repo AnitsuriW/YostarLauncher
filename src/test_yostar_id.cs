@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows;
@@ -145,6 +146,106 @@ namespace YostarDesktop {
             if(File.ReadAllText(file)!=good || !AccountText("Feedback").Text.Contains("校验失败"))
                 throw new Exception("Incomplete update replaced the working table");
         }finally{File.Delete(file+".bak");}
+        CheckStellaOcrAndStore();
+    }
+
+    static void CheckStellaOcrAndStore(){
+        var catalog=StellaCatalog.Load(Path.Combine(Store.Root,"stella-i18n.json"));
+        if(catalog.Items.Count<150 || catalog.Storages.Count<6 || catalog.Banners.Count<40)
+            throw new Exception("Bundled stella-i18n.json incomplete");
+        if(catalog.MatchItem("長開","disc",3).jp!="長閑" ||
+           catalog.MatchItem("死出の第踏会","disc",3).jp!="死出の舞踏会" ||
+           catalog.MatchItem("間に消える","disc",3).jp!="闇に消える" ||
+           catalog.MatchItem("窘煙","disc",3).jp!="寒煙" ||
+           catalog.MatchItem("カエデ","character",5).cn!="枫")
+            throw new Exception("Stella fuzzy item matching failed");
+        if(catalog.MatchStorage("巡遊者ビックアッブガチャ").id!="1" ||
+           catalog.MatchStorage("ロスレコビックアッブガチャ").id!="3" ||
+           catalog.MatchBanner("杯に浮かぶ笑顔は西色","1")!="杯に浮かぶ笑顔は茜色" ||
+           catalog.MatchBanner("アイウイルロックユー","3")!="アイウィルロックユー")
+            throw new Exception("Stella storage/banner matching failed");
+        int pg,tot;
+        if(StellaOcr.ParseTime("2026/12/1104:54")!="2026/12/11 04:54" ||
+           StellaOcr.ParseTime("2026′12ー08 05:08")!="2026/12/08 05:08" ||
+           StellaOcr.ParseTime("2O26/10/20 17:34")!="2026/10/20 17:34" ||
+           !StellaOcr.ParsePageStrict("1/74",out pg,out tot) || pg!=1 || tot!=74 ||
+           !StellaOcr.ParsePageStrict("47ー74",out pg,out tot) || pg!=47 || tot!=74 ||
+           StellaOcr.ParsePageStrict("31卩4",out pg,out tot) ||
+           !StellaOcr.ParsePage("2ノ74",out pg,out tot) || pg!=2 || tot!=74 ||
+           !StellaOcr.ParsePage("63卩4",out pg,out tot) || pg!=63 || tot!=74 ||
+           !StellaOcr.ParsePage("63174",out pg,out tot,74) || pg!=63 || tot!=74 ||
+           StellaOcr.ParsePage("99/10",out pg,out tot))
+            throw new Exception("Stella time/page parsing failed");
+
+        Func<string,string,int,bool,StellaDraw> mk=(name,time,stars,up)=>new StellaDraw{
+            name=name,type=stars>=4?"character":"disc",banner="杯に浮かぶ笑顔は茜色",time=time,storage="1",stars=stars,up=up
+        };
+        var baseArchive=new StellaArchive{uid="TEST"};
+        baseArchive.pools["1"]=new List<StellaDraw>{
+            mk("薄暮","2026/12/11 04:54",3,false),
+            mk("カエデ","2026/12/11 04:54",5,false),
+            mk("幸運の光","2026/12/11 04:54",3,false),
+            mk("カエデ","2026/12/10 04:00",5,true)
+        };
+        var session=new StellaCaptureSession(baseArchive);
+        session.RecordPage(new StellaPageResult{storage="1",page=1,totalPages=3,rows=new List<StellaDraw>{
+            mk("死出の舞踏会","2026/12/12 10:00",3,false),
+            mk("風に乗って","2026/12/12 10:00",3,false)
+        }});
+        session.RecordPage(new StellaPageResult{storage="1",page=3,totalPages=3,rows=new List<StellaDraw>{
+            mk("カエデ","2026/12/11 04:54",5,false)
+        }});
+        // Monotonicity guard must reject an older page misread as an earlier page number or overwriting page 1.
+        string rejectReason;
+        if(session.CanAcceptPage(new StellaPageResult{storage="1",page=2,totalPages=3,rows=new List<StellaDraw>{
+            mk("甘露","2026/08/02 06:00",3,false)
+        }},out rejectReason))throw new Exception("Monotonicity guard failed to reject out-of-order page");
+        if(session.CanAcceptPage(new StellaPageResult{storage="1",page=1,totalPages=3,rows=new List<StellaDraw>{
+            mk("甘露","2026/12/12 10:00",3,false),
+            mk("薄暮","2026/12/12 10:00",3,false)
+        }},out rejectReason))throw new Exception("No-overwrite guard failed to reject conflicting page 1");
+        var missing=session.MissingPages("1");
+        if(missing.Count!=1 || missing[0]!=2)throw new Exception("Missing page tracker failed");
+        session.RecordPage(new StellaPageResult{storage="1",page=2,totalPages=3,rows=new List<StellaDraw>{
+            mk("薄暮","2026/12/11 04:54",3,false)
+        }});
+        if(session.MissingPages("1").Count!=0)throw new Exception("Missing page did not clear");
+        int added;
+        var merged=StellaGachaStore.MergePool(session.Baseline("1"),session.OrderedRows("1"),out added);
+        if(added!=2 || merged.Count!=6 || merged[0].name!="死出の舞踏会" || merged[5].up!=true)
+            throw new Exception("Overlap merge failed: count="+merged.Count+" added="+added);
+        int dupAdded;
+        var again=StellaGachaStore.MergePool(merged,new List<StellaDraw>{merged[2],merged[3]},out dupAdded);
+        if(dupAdded!=0 || again.Count!=6)throw new Exception("Sub-slice re-scan duplicated records");
+        // Verify local middle-gap splice (e.g. scanning pages 54 -> 55 -> 56 inserts missing page 55 cleanly).
+        var p54=Enumerable.Range(0,5).Select(i=>mk("強靭","2026/10/20 17:35",3,false)).ToList();
+        p54[1]=mk("アンズ","2026/10/20 17:35",4,false);
+        var p55=new List<StellaDraw>{mk("儚雲","2026/10/20 17:34",3,false),mk("朝靄","2026/10/20 17:34",3,false),
+            mk("シア","2026/10/20 17:34",5,false),mk("ラール","2026/10/20 17:34",4,false),mk("希望","2026/10/20 17:34",3,false)};
+        var p56=Enumerable.Range(0,5).Select(i=>mk("薄暮","2026/10/20 17:34",3,false)).ToList();
+        p56[4]=mk("敵役たちの日常","2026/10/20 17:34",3,false);
+        var withGap=p54.Concat(p56).ToList();
+        var patch=p54.Concat(p55).Concat(p56).ToList();
+        int patchAdded;
+        var spliced=StellaGachaStore.MergePool(withGap,patch,out patchAdded);
+        if(patchAdded!=5 || spliced.Count!=15 || spliced[7].name!="シア")
+            throw new Exception("Local middle-gap splice failed: count="+spliced.Count+" added="+patchAdded);
+        var stats=StellaGachaStore.ComputeStats(merged,160);
+        if(stats.total!=6 || stats.fiveStars!=2 || stats.sinceAnyFive!=3 || stats.sinceUpFive!=5)
+            throw new Exception("Dual-track pity calculation failed");
+
+        string tmpJson=Path.Combine(Store.Profile,"stella-test-"+Guid.NewGuid().ToString("N")+".json");
+        string tmpImport=Path.Combine(Store.Profile,"stella-ssgacha-"+Guid.NewGuid().ToString("N")+".json");
+        try{
+            baseArchive.pools["1"]=merged;
+            StellaGachaStore.Save(tmpJson,baseArchive);
+            var loaded=StellaGachaStore.Load(tmpJson,"TEST");
+            if(loaded.pools["1"].Count!=6)throw new Exception("Archive save/load mismatch");
+            File.WriteAllText(tmpImport,@"{""regions"":{""jp"":{""history"":[{""storageId"":3,""time"":1797000000,""ids"":[212005]}]}}}");
+            int impAdded=StellaGachaStore.ImportJson(tmpImport,loaded,catalog);
+            if(impAdded!=1 || loaded.pools["3"][0].name!="情熱ステップ")
+                throw new Exception("ssgacha JSON import failed");
+        }finally{File.Delete(tmpJson);File.Delete(tmpImport);}
     }
  }
 

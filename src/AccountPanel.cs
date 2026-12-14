@@ -46,7 +46,8 @@ namespace YostarDesktop {
         On("Devices",()=>LoadSection(AccountSection.Devices));
         On("Transfers",()=>LoadSection(AccountSection.Transfers));
         InitGacha();
-        On("Refresh",()=>{if(section==AccountSection.Gacha)RefreshGacha();else LoadSection(section);});
+        InitStellaGacha();
+        On("Refresh",()=>{if(stellaGachaMode)RefreshStellaGacha();else if(section==AccountSection.Gacha)RefreshGacha();else LoadSection(section);});
         On("SignOut",SignOut);
         On("Verify",VerifyAccount);
         On("CardClose",AccountBack);
@@ -144,6 +145,7 @@ namespace YostarDesktop {
         if(yostar!=null && yostar.IsOpen){yostar.Dismiss();return;}
         if(section==AccountSection.Gacha && GachaPools.IsDropDownOpen){GachaPools.IsDropDownOpen=false;return;}
         if(IsOpen("Modal") && IsOpen("Confirmation"))CloseConfirmation();
+        else if(stellaGachaMode && stellaFromDirect)CloseAccount();
         else if(!IsOpen("AccountMenu") && (section==AccountSection.Devices || section==AccountSection.Transfers ||
                 section==AccountSection.Gacha))LoadSection(AccountSection.Player);
         else CloseAccount();
@@ -239,7 +241,7 @@ namespace YostarDesktop {
         Visible("Welcome",false);
         Visible("Profile",true);
         Visible("Manage",player);
-        Visible("Gacha",player && game.accountKey=="ark");
+        Visible("Gacha",player && (game.accountKey=="ark" || game.accountKey=="nova"));
         Visible("Back",!player);
         Visible("Refresh",true);
         Visible("Loading",true);
@@ -810,6 +812,7 @@ namespace YostarDesktop {
         CheckAccountSwitch("AZUPRO_JP","azurpro","DEMO-1005");
         if(IsOpen("Modal") || AccountText("UserId").Text!="" || AccountText("TransferCode").Text!="")
             throw new Exception("Stale transfer content");
+        CheckStellaGacha();
         CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
         CloseAccount();
         OpenAccount();
