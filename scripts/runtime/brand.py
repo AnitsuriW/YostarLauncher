@@ -4,7 +4,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import struct
 
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[2]
 target = root/'runtime/Desktop.exe'
 source = root/'runtime/source.tmp'
 brand = root/'runtime/brand.tmp.exe'

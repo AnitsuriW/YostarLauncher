@@ -91,7 +91,7 @@ async function collect(g){
 app.on('window-all-closed',()=>{})
 app.whenReady().then(async()=>{
  fs.writeFileSync(path.join(dir,'result.txt'),'')
- for(const g of JSON.parse(fs.readFileSync(path.join(root,'src/games.json'),'utf8'))){
+ for(const g of JSON.parse(fs.readFileSync(path.join(root,'config/games.json'),'utf8'))){
   if(!['Arknights_JP','MajSoul_JP','StellaSora_JP'].includes(g.id))continue
   log(g.id+' ...')
   try{await collect(g)}catch(e){log(g.id+' ERROR '+e.message.slice(0,160))}

@@ -12,7 +12,7 @@ namespace YostarDesktop {
  internal static class Logos {
     static string Folder {get{return Path.Combine(Store.Profile,"logos");}}
     static string Reference(Game g){return Path.Combine(g.Assets,"logo.png");}
-    static string Script(string file){return Path.Combine(Store.Root,"src",file);}
+    static string Script(string file){return Path.Combine(Store.Root,"scripts","logos",file);}
     static string Hash(string file){
         using(var hash=SHA256.Create())
         using(var input=File.OpenRead(file))

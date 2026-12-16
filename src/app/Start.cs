@@ -40,7 +40,8 @@ namespace YostarDesktop {
     bool immersive,closing;
     TaskCompletionSource<bool> appDialogResult;
     static string Data(string file){return Path.Combine(Store.Root,"assets",file);}
-    static string Src(string file){return Path.Combine(Store.Root,"src",file);}
+    static string Config(string file){return Path.Combine(Store.Root,"config",file);}
+    static string Ui(string file){return Path.Combine(Store.Root,"src","ui",file);}
     static Brush BrushOf(string color){return (Brush)new BrushConverter().ConvertFromString(color);}
     T Get<T>(string name) where T:class {return (T)window.FindName(name);}
     Button Btn(string name){return Get<Button>(name);}
@@ -240,10 +241,10 @@ namespace YostarDesktop {
         check=testing;
         Directory.CreateDirectory(Path.Combine(Store.Profile,"images"));
         Store.Config=Store.Read<Settings>(Store.SettingsFile)??new Settings();
-        games=Store.Read<Game[]>(Src("games.json"));
-        icons=Store.Read<Dictionary<string,string>>(Src("social.json"));
+        games=Store.Read<Game[]>(Config("games.json"));
+        icons=Store.Read<Dictionary<string,string>>(Config("social.json"));
         foreach(var g in games)g.Load();
-        using(var f=File.OpenRead(Src("Window.xaml"))) window=(Window)XamlReader.Load(f);
+        using(var f=File.OpenRead(Ui("Window.xaml"))) window=(Window)XamlReader.Load(f);
         ApplyWindowLocalization();
         Artwork.EnableGlass(window);
         Artwork.RoundCorners(Get<Grid>("Scene"),22);

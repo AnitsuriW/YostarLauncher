@@ -73,9 +73,9 @@ def build(tag):
         if re.fullmatch(r'(types|constant|config)-[\w-]+\.js',name):
             (main/name).write_bytes(pkg.read('out/main/'+name))
     dependency = 'module.paths.unshift('+json.dumps(str(original/'node_modules'))+');\n'
-    tail = (ROOT/'src/feed-main.js').read_text('utf8')
+    tail = (ROOT/'scripts/runtime/feed-main.js').read_text('utf8')
     writer = metadata_writer(pkg,code)
-    shutil.copyfile(ROOT/'src/install.js',main/'install.js')
+    shutil.copyfile(ROOT/'scripts/runtime/install.js',main/'install.js')
     (main/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
     (main/'index.js').write_text("""const {app,dialog}=require('electron')
 const fs=require('fs')
@@ -93,6 +93,6 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
     print(tag,version)
 
 if __name__=='__main__':
-    for game in json.loads((ROOT/'src/games.json').read_text('utf8')):
+    for game in json.loads((ROOT/'config/games.json').read_text('utf8')):
         build(game['id'])
 

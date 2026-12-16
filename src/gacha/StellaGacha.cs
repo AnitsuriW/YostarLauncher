@@ -13,8 +13,8 @@ using Forms=System.Windows.Forms;
 
 namespace YostarDesktop {
  internal sealed partial class Desktop {
-    static readonly string StellaCatalogFile=Path.Combine(Store.Root,"stella-i18n.json");
-    static readonly string AzuproCatalogFile=Path.Combine(Store.Root,"azupro-i18n.json");
+    static readonly string StellaCatalogFile=Path.Combine(Store.Root,"dicts","stella-i18n.json");
+    static readonly string AzuproCatalogFile=Path.Combine(Store.Root,"dicts","azupro-i18n.json");
     StellaCatalog stellaCatalog;
     StellaCatalogUpdate stellaCatalogUpdate;
     AzuproCatalogUpdate azuproCatalogUpdate;
@@ -80,8 +80,8 @@ namespace YostarDesktop {
                 ? L.T("未收录的角色/灵波保留日文原名","未登録のキャラクター／アニマは日本語名のまま表示します","Unmapped items keep their Japanese name")
                 : L.T("未收录的巡游者/秘纹保留日文原名","未登録の巡遊者／ロスレコは日本語名のまま表示します","Unmapped items keep their Japanese name"))
             : (IsAzupro
-                ? L.T("未能读取 azupro-i18n.json，请点击更新词典。","azupro-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load azupro-i18n.json. Click Update Dict.")
-                : L.T("未能读取 stella-i18n.json，请点击更新词典。","stella-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load stella-i18n.json. Click Update Dict."));
+                ? L.T("未能读取 dicts/azupro-i18n.json，请点击更新词典。","dicts/azupro-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load dicts/azupro-i18n.json. Click Update Dict.")
+                : L.T("未能读取 dicts/stella-i18n.json，请点击更新词典。","dicts/stella-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load dicts/stella-i18n.json. Click Update Dict."));
         var choice=Store.Config.gachaChineseNames && GachaChinese.IsEnabled?GachaChinese:GachaJapanese;
         choice.IsChecked=true;
         Visible("GachaLanguage",true);
