@@ -730,10 +730,10 @@ namespace YostarDesktop {
     internal static Bitmap CaptureProcessWindow(string processName,out string error){
         error=null;
         IntPtr hwnd=FindProcessWindow(processName);
-        if(hwnd==IntPtr.Zero){error="未检测到正在运行的 "+processName+" 游戏窗口（请勿最小化）。";return null;}
+        if(hwnd==IntPtr.Zero){error=L.F("未检测到正在运行的 {0} 游戏窗口（请勿最小化）。","起動中の {0} ウィンドウが見つかりません（最小化しないでください）。","Running {0} window not found (do not minimize it).",processName);return null;}
         int w,h;
         PhysicalClientSize(hwnd,out w,out h);
-        if(w<320 || h<200){error="游戏窗口尺寸过小，请展开后再试。";return null;}
+        if(w<320 || h<200){error=L.T("游戏窗口尺寸过小，请展开后再试。","ゲームウィンドウが小さすぎます。拡大してから再試行してください。","Game window is too small. Please restore or enlarge it.");return null;}
 
         var bmp=new Bitmap(w,h,PixelFormat.Format32bppArgb);
         try{
@@ -752,11 +752,11 @@ namespace YostarDesktop {
                 if(!IsMostlyBlack(bmp))return bmp;
             }
             bmp.Dispose();
-            error="未能捕获游戏画面，请确保游戏窗口处于可见状态。";
+            error=L.T("未能捕获游戏画面，请确保游戏窗口处于可见状态。","ゲーム画面を取得できませんでした。ウィンドウが隠れていないか確認してください。","Failed to capture game window. Ensure the window is visible.");
             return null;
         }catch(Exception){
             bmp.Dispose();
-            error="捕获游戏画面失败，请重试。";
+            error=L.T("捕获游戏画面失败，请重试。","ゲーム画面の取得に失敗しました。再試行してください。","Failed to capture game window. Please retry.");
             return null;
         }
     }

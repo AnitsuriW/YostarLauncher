@@ -205,7 +205,7 @@
                     AutomationProperties.Name="显示中文干员名"/>
       </StackPanel>
      </Border>
-     <Button Name="UpdateOperatorNames" Content="更新对照表" Width="100" Height="34" Padding="6,0"
+     <Button Name="UpdateOperatorNames" Content="更新对照表" MinWidth="96" Height="34" Padding="10,0"
              Background="#303030" FontSize="13" Margin="12,0,0,0" AutomationProperties.Name="在线更新干员中日文名称对照表"
              ToolTip="从 GitHub 获取最新干员名，更新后保留一份旧表备份"/>
     </StackPanel>
@@ -221,13 +221,13 @@
      <TextBlock Text="Yostar" FontFamily="Segoe UI" FontWeight="Bold" FontSize="33" Margin="13,0,5,0" VerticalAlignment="Center"/>
      <TextBlock Text="ID" Foreground="{StaticResource Gold}" FontFamily="Segoe UI" FontWeight="Bold" FontSize="33" VerticalAlignment="Center"/>
     </StackPanel>
-    <TextBlock Text="登录日本 Yostar ID" FontSize="23" FontWeight="SemiBold"/>
-    <TextBlock Style="{StaticResource Note}" Margin="0,9,0,25" Text="在 Yostar ID 中心完成邮箱和人机验证后，即可查看当前游戏的角色和设备。"/>
+    <TextBlock Name="WelcomeTitle" Text="登录日本 Yostar ID" FontSize="23" FontWeight="SemiBold"/>
+    <TextBlock Name="WelcomeDesc" Style="{StaticResource Note}" Margin="0,9,0,25" Text="在 Yostar ID 中心完成邮箱和人机验证后，即可查看当前游戏的角色和设备。"/>
     <Border Background="#2B2B31" Padding="19,15" CornerRadius="10">
      <DockPanel>
       <TextBlock Text="&#xE72E;" FontFamily="Segoe MDL2 Assets" FontSize="19" Foreground="{StaticResource Gold}" VerticalAlignment="Center" Margin="0,0,14,0"/>
       <StackPanel>
-       <TextBlock Text="Yostar ID センター" FontWeight="SemiBold" FontSize="15"/>
+       <TextBlock Name="WelcomeCenterName" Text="Yostar ID センター" FontWeight="SemiBold" FontSize="15"/>
        <TextBlock Text="account.yostar.co.jp" FontFamily="Segoe UI" Foreground="#B6B6C0" Margin="0,2,0,0"/>
       </StackPanel>
      </DockPanel>
@@ -246,7 +246,7 @@
       </ControlTemplate>
      </Button.Template>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-       <TextBlock Text="ログイン" FontFamily="Yu Gothic UI" FontSize="16" Foreground="#17171B" FontWeight="SemiBold"/>
+       <TextBlock Name="VerifyLabel" Text="ログイン" FontFamily="Yu Gothic UI" FontSize="16" Foreground="#17171B" FontWeight="SemiBold"/>
        <TextBlock Text="&#xE72A;" FontFamily="Segoe MDL2 Assets" FontSize="15" Foreground="#17171B" VerticalAlignment="Center" Margin="11,2,0,0"/>
       </StackPanel>
     </Button>
@@ -337,21 +337,21 @@
        <DockPanel>
         <TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE76C;" VerticalAlignment="Center" Foreground="#B0B0BA"/>
         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE772;" VerticalAlignment="Center" Margin="0,0,13,0" Foreground="{StaticResource Gold}"/>
-        <TextBlock Text="デバイス管理"/>
+        <TextBlock Name="DevicesLabel" Text="デバイス管理"/>
        </DockPanel>
       </Button>
       <Button Name="Transfers" Style="{StaticResource Option}" Margin="0,8,0,0">
        <DockPanel>
         <TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE76C;" VerticalAlignment="Center" Foreground="#B0B0BA"/>
         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8D7;" VerticalAlignment="Center" Margin="0,0,13,0" Foreground="{StaticResource Gold}"/>
-        <TextBlock Text="引継ぎコード管理"/>
+        <TextBlock Name="TransfersLabel" Text="引継ぎコード管理"/>
        </DockPanel>
       </Button>
       <Button Name="Gacha" Style="{StaticResource Option}" Margin="0,8,0,0" Visibility="Collapsed" AutomationProperties.Name="ガチャ記録">
        <DockPanel>
         <TextBlock DockPanel.Dock="Right" FontFamily="Segoe MDL2 Assets" FontSize="12" Text="&#xE76C;" VerticalAlignment="Center" Foreground="#B0B0BA"/>
         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE734;" VerticalAlignment="Center" Margin="0,0,13,0" Foreground="{StaticResource Gold}"/>
-        <TextBlock Text="ガチャ記録"/>
+        <TextBlock Name="GachaLabel" Text="ガチャ記録"/>
        </DockPanel>
       </Button>
      </StackPanel>
@@ -370,11 +370,11 @@
     <TextBlock Name="TransferTitle" Foreground="#16161A" FontWeight="Bold" FontSize="20" Margin="26,33,132,0" TextTrimming="CharacterEllipsis"/>
     <Border Background="White" CornerRadius="6" Margin="24,80,24,24" Padding="34,32,34,26">
      <StackPanel TextElement.Foreground="#17171B">
-      <TextBlock Text="ゲームユーザーID" FontSize="14"/>
+      <TextBlock Name="TransferUidLabel" Text="ゲームユーザーID" FontSize="14"/>
       <Border CornerRadius="4" Padding="14,10" Background="#F5F6F8" Margin="0,8,0,18">
        <TextBlock Name="UserId" TextTrimming="CharacterEllipsis" FontFamily="Segoe UI" FontSize="16"/>
       </Border>
-      <TextBlock Text="引継ぎコード" FontSize="14"/>
+      <TextBlock Name="TransferCodeLabel" Text="引継ぎコード" FontSize="14"/>
       <Border CornerRadius="4" Background="#F5F6F8" Margin="0,8,0,14">
        <DockPanel>
         <Button DockPanel.Dock="Right" Name="Reissue" Content="再発行" Padding="18,12" Foreground="#16161A" FontWeight="SemiBold" ToolTip="再发行引继码（旧码将失效）"/>

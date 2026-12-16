@@ -90,9 +90,10 @@ namespace YostarDesktop {
                 if(dispatcher.HasShutdownStarted)return;
                 dispatcher.BeginInvoke(new Action(()=>{
                     if(logo.Tag!=ticket)return;
-                    selector.ToolTip=result=="present"?"背景左上角已有游戏 Logo":
-                        result=="absent"?"自动补充游戏 Logo":
-                        result=="uncertain"?"匹配不确定，保留官方背景":"识别不可用，保留官方背景。请检查 Python 和 OpenCV。";
+                    selector.ToolTip=result=="present"?L.T("背景左上角已有游戏 Logo","背景の左上にゲームロゴがあります","Game logo already present in artwork"):
+                        result=="absent"?L.T("自动补充游戏 Logo","ゲームロゴを自動で補完します","Automatically overlaying game logo"):
+                        result=="uncertain"?L.T("匹配不确定，保留官方背景","判定が不確実なため公式背景をそのまま表示します","Detection uncertain; keeping original artwork"):
+                        L.T("识别不可用，保留官方背景。请检查 Python 和 OpenCV。","検出が利用できません。公式背景を表示します（Python / OpenCV を確認してください）。","Detection unavailable; keeping original artwork. Check Python and OpenCV.");
                     if(result=="absent")Show(g,logo,selector);
                 }));
             });
@@ -107,7 +108,7 @@ namespace YostarDesktop {
             logo.Height=logo.Width*image.PixelHeight/image.PixelWidth;
             logo.Background=new ImageBrush(image){Stretch=Stretch.Uniform};
             logo.Visibility=Visibility.Visible;
-        }catch(Exception){selector.ToolTip="无法加载透明 Logo，保留官方背景。";}
+        }catch(Exception){selector.ToolTip=L.T("无法加载透明 Logo，保留官方背景。","透過ロゴを読み込めないため公式背景を表示します。","Failed to load transparent logo; keeping original artwork.");}
     }
  }
 }

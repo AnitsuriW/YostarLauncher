@@ -488,7 +488,9 @@ namespace YostarDesktop {
                 else File.Replace(tmp,path,path+".bak");
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
-        return (same?"词典已是最新":"词典已更新")+"，含 "+charCount+" 名巡游者、"+discCount+" 张秘纹、"+bannerList.Count+" 个卡池。";
+        return same
+            ? L.F("词典已是最新，含 {0} 名巡游者、{1} 张秘纹、{2} 个卡池。","辞書は最新です（巡遊者 {0}、ロスレコ {1}、ガチャ {2}）。","Dictionary is up to date ({0} Trekkers, {1} Discs, {2} banners).",charCount,discCount,bannerList.Count)
+            : L.F("词典已更新，含 {0} 名巡游者、{1} 张秘纹、{2} 个卡池。","辞書を更新しました（巡遊者 {0}、ロスレコ {1}、ガチャ {2}）。","Dictionary updated ({0} Trekkers, {1} Discs, {2} banners).",charCount,discCount,bannerList.Count);
     }
  }
 
@@ -608,7 +610,9 @@ namespace YostarDesktop {
                 else File.Replace(tmp,path,path+".bak");
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
-        return (same?"词典已是最新":"词典已更新")+"，含 "+heroCount+" 名角色、"+soulCount+" 个アニマ、"+bannerList.Count+" 个卡池。";
+        return same
+            ? L.F("词典已是最新，含 {0} 名角色、{1} 个アニマ、{2} 个卡池。","辞書は最新です（キャラクター {0}、アニマ {1}、ガチャ {2}）。","Dictionary is up to date ({0} Characters, {1} Anima, {2} banners).",heroCount,soulCount,bannerList.Count)
+            : L.F("词典已更新，含 {0} 名角色、{1} 个アニマ、{2} 个卡池。","辞書を更新しました（キャラクター {0}、アニマ {1}、ガチャ {2}）。","Dictionary updated ({0} Characters, {1} Anima, {2} banners).",heroCount,soulCount,bannerList.Count);
     }
  }
 }
