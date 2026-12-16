@@ -91,7 +91,7 @@ namespace YostarDesktop {
     int gachaIndex=1;
 
     void InitGacha(){
-        On("Gacha",()=>{if(active.accountKey=="nova")OpenStellaGacha(false);else LoadGacha(null,1,true);});
+        On("Gacha",()=>{if(IsOcrGachaGame(active.accountKey))OpenStellaGacha(false);else LoadGacha(null,1,true);});
         On("GachaPrev",()=>{if(stellaGachaMode){if(stellaPage>1){stellaPage--;RenderStellaView();}}else LoadGacha(gachaType,gachaIndex-1);});
         On("GachaNext",()=>{if(stellaGachaMode){stellaPage++;RenderStellaView();}else LoadGacha(gachaType,gachaIndex+1);});
         On("GachaRetry",()=>{if(stellaGachaMode)RefreshStellaGacha();else RefreshGacha();});

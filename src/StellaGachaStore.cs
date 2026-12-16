@@ -181,7 +181,12 @@ namespace YostarDesktop {
     }
 
     public static string ArchivePath(string uid){
-        return Path.Combine(Store.Profile,"gacha","StellaSora_JP",SafeAccount(uid)+".json");
+        return ArchivePath("StellaSora_JP",uid);
+    }
+
+    public static string ArchivePath(string gameId,string uid){
+        string dir=String.IsNullOrEmpty(gameId)?"StellaSora_JP":gameId;
+        return Path.Combine(Store.Profile,"gacha",dir,SafeAccount(uid)+".json");
     }
 
     public static StellaArchive Load(string path,string uid){

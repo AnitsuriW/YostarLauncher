@@ -14,10 +14,13 @@ using Forms=System.Windows.Forms;
 namespace YostarDesktop {
  internal sealed partial class Desktop {
     static readonly string StellaCatalogFile=Path.Combine(Store.Root,"stella-i18n.json");
+    static readonly string AzuproCatalogFile=Path.Combine(Store.Root,"azupro-i18n.json");
     StellaCatalog stellaCatalog;
     StellaCatalogUpdate stellaCatalogUpdate;
+    AzuproCatalogUpdate azuproCatalogUpdate;
     StellaArchive stellaArchive;
     string stellaArchivePath;
+    string ocrGameKey="nova";
     string stellaStorageId="1";
     int stellaPage=1;
     bool stellaGachaMode,stellaFromDirect,stellaMonitoring,stellaBusyOcr;
@@ -27,8 +30,14 @@ namespace YostarDesktop {
     int stellaRetryCount;
     string stellaMonitorNote,stellaMonitorTone;
 
+    internal static bool IsOcrGachaGame(string key){return key=="nova" || key=="azurpro";}
+    bool IsAzupro{get{return ocrGameKey=="azurpro";}}
+
     void InitStellaGacha(){
-        if(!check)stellaCatalogUpdate=new StellaCatalogUpdate(StellaCatalogFile);
+        if(!check){
+            stellaCatalogUpdate=new StellaCatalogUpdate(StellaCatalogFile);
+            azuproCatalogUpdate=new AzuproCatalogUpdate(AzuproCatalogFile);
+        }
         On("StellaMonitor",ToggleStellaMonitor);
         On("StellaCapture",StellaCaptureOnce);
         On("StellaImportImages",StellaImportImagesDialog);
@@ -55,24 +64,35 @@ namespace YostarDesktop {
     }
 
     void EnsureStellaCatalog(bool reload=false){
-        if(reload || stellaCatalog==null)stellaCatalog=StellaCatalog.Load(StellaCatalogFile);
+        if(reload || stellaCatalog==null){
+            stellaCatalog=IsAzupro
+                ? StellaCatalog.Load(AzuproCatalogFile,StellaCatalog.AzuproDefaultStorages)
+                : StellaCatalog.Load(StellaCatalogFile);
+        }
         GachaChinese.IsEnabled=stellaCatalog.Items.Count>0;
-        GachaChinese.ToolTip=GachaChinese.IsEnabled?"未收录的巡游者/秘纹保留日文原名":"未能读取 stella-i18n.json，请点击更新词典。";
+        GachaChinese.ToolTip=GachaChinese.IsEnabled
+            ? (IsAzupro?"未收录的角色/アニマ保留日文原名":"未收录的巡游者/秘纹保留日文原名")
+            : (IsAzupro?"未能读取 azupro-i18n.json，请点击更新词典。":"未能读取 stella-i18n.json，请点击更新词典。");
         var choice=Store.Config.gachaChineseNames && GachaChinese.IsEnabled?GachaChinese:GachaJapanese;
         choice.IsChecked=true;
         Visible("GachaLanguage",true);
     }
 
     void OpenStellaGachaDirect(){
-        if(closing || busy || mutating || active.accountKey!="nova")return;
+        if(closing || busy || mutating || !IsOcrGachaGame(active.accountKey))return;
         InitAccount();
         OpenStellaGacha(true);
     }
 
     void OpenStellaGacha(bool direct){
-        if(active.accountKey!="nova")return;
+        if(!IsOcrGachaGame(active.accountKey))return;
         StopStellaMonitor(false);
         revision++;
+        if(ocrGameKey!=active.accountKey){
+            ocrGameKey=active.accountKey;
+            stellaCatalog=null;
+            stellaStorageId=null;
+        }
         stellaGachaMode=true;
         stellaFromDirect=direct;
         section=AccountSection.Gacha;
@@ -90,7 +110,7 @@ namespace YostarDesktop {
         Part<Border>("Drawer").Width=680;
         Part<Border>("GameIcon").Background=new ImageBrush(Store.Image(Path.Combine(active.Assets,"icon.png"))){Stretch=Stretch.UniformToFill};
         AccountText("GameTitle").Text=active.jp;
-        string uid=!direct && selectedGame!=null && selectedGame.key=="nova" && !String.IsNullOrWhiteSpace(selectedGame.uid)
+        string uid=!direct && selectedGame!=null && selectedGame.key==active.accountKey && !String.IsNullOrWhiteSpace(selectedGame.uid)
             ? selectedGame.uid : null;
         AccountText("Nickname").Text=String.IsNullOrEmpty(nickname)?"本地 OCR 存档":nickname;
         AccountText("Title").Text="ガチャ記録";
@@ -98,13 +118,15 @@ namespace YostarDesktop {
         Feedback("");
 
         AccountText("GachaLangLabel").Text="名称";
-        AccountText("GachaColName").Text="巡遊者 / ロスレコ";
-        AccountText("GachaColPool").Text="ガチャ名称";
-        AccountText("GachaColTime").Text="獲得日時";
+        AccountText("GachaColName").Text=IsAzupro?"キャラクター / アニマ":"巡遊者 / ロスレコ";
+        AccountText("GachaColPool").Text=IsAzupro?"ガチャ名":"ガチャ名称";
+        AccountText("GachaColTime").Text=IsAzupro?"ガチャ日時":"獲得日時";
         Part<ColumnDefinition>("GachaColW0").Width=new GridLength(252);
         Part<ColumnDefinition>("GachaColW2").Width=new GridLength(148);
         Command("UpdateOperatorNames").Content="更新词典";
-        Command("UpdateOperatorNames").ToolTip="从 GitHub 更新ステラソラ中日文名称与卡池词典";
+        Command("UpdateOperatorNames").ToolTip=IsAzupro
+            ? "从 GitHub 更新アズールプロミリア中日文名称与卡池词典"
+            : "从 GitHub 更新ステラソラ中日文名称与卡池词典";
         Part<Grid>("GachaPanel").AllowDrop=true;
         Visible("GachaPanel",true);
         Visible("GachaFallback",false);
@@ -115,10 +137,10 @@ namespace YostarDesktop {
         ApplyStellaStatsBarStyle(false);
 
         EnsureStellaCatalog(true);
-        stellaArchivePath=StellaGachaStore.ArchivePath(uid);
-        stellaArchive=check?BuildTestStellaArchive():StellaGachaStore.Load(stellaArchivePath,uid);
+        stellaArchivePath=StellaGachaStore.ArchivePath(active.id,uid);
+        stellaArchive=check?(IsAzupro?BuildTestAzuproArchive():BuildTestStellaArchive()):StellaGachaStore.Load(stellaArchivePath,uid);
         if(String.IsNullOrEmpty(stellaStorageId) || stellaCatalog.FindStorage(stellaStorageId)==null)
-            stellaStorageId=stellaCatalog.Storages[0].id;
+            stellaStorageId=stellaCatalog.Storages.Count>0?stellaCatalog.Storages[0].id:"1";
         stellaPage=1;
         PopulateStellaPools();
         RenderStellaView();
@@ -171,11 +193,15 @@ namespace YostarDesktop {
             string fg=stellaMonitorTone=="done"?"#7EE6AE":stellaMonitorTone=="miss"?"#FFA68C":"#FFDC7F";
             AccountText("StellaStatsText").Foreground=BrushOf(fg);
         }else if(stats.total==0){
-            AccountText("StellaStatsText").Text="暂无记录。在游戏内打开「ガチャ履歴」后点「开始监测」翻页，或直接拖入截图 / JSON。";
+            string histPage=IsAzupro?"提供確率 → 履歴":"ガチャ履歴";
+            AccountText("StellaStatsText").Text="暂无记录。在游戏内打开「"+histPage+"」后点「开始监测」翻页，或直接拖入截图 / JSON。";
             AccountText("StellaStatsText").Foreground=BrushOf("#C8C8D2");
         }else{
             string pityText;
-            if(stellaStorageId=="1")
+            if(IsAzupro){
+                string soft=stellaStorageId=="1"?"（71+ 软保底，不歪）":stellaStorageId=="2"?"（61+ 软保底，不歪）":"";
+                pityText="已垫 "+stats.sinceAnyFive+"/"+pityLimit+soft;
+            }else if(stellaStorageId=="1")
                 pityText="UP 保底 "+stats.sinceUpFive+"/"+pityLimit+"  ·  当期 "+stats.latestBannerPulls+"/120";
             else if(stellaStorageId=="3")
                 pityText="UP 保底 "+stats.sinceUpFive+"/"+pityLimit;
@@ -251,9 +277,9 @@ namespace YostarDesktop {
                 Background=BrushOf("#D93832"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,0)});
         }
         bool isChar=row.type=="character";
-        var kind=RowText(isChar?"旅":"秘",11,isChar?"#7DE4E8":"#B5BFD4");
+        var kind=RowText(IsAzupro?(isChar?"角":"灵"):(isChar?"旅":"秘"),11,isChar?"#7DE4E8":"#B5BFD4");
         kind.TextAlignment=TextAlignment.Center;
-        kind.ToolTip=isChar?"巡遊者":"ロスレコ";
+        kind.ToolTip=IsAzupro?(isChar?"キャラクター":"アニマ"):(isChar?"巡遊者":"ロスレコ");
         line.Children.Add(new Border{Child=kind,Width=22,Height=20,CornerRadius=new CornerRadius(4),
             Background=BrushOf(isChar?"#223AC8D0":"#246E7D9B"),VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,7,0)});
         string shownName=stellaCatalog.DisplayItem(row.name,row.id,cn);
@@ -285,7 +311,8 @@ namespace YostarDesktop {
         btn.Foreground=stellaMonitoring?Brushes.White:BrushOf("#17171B");
         Command("StellaCapture").IsEnabled=!stellaMonitoring;
         Command("StellaClearPool").IsEnabled=!stellaMonitoring && stellaArchive!=null &&
-            stellaArchive.pools.ContainsKey(stellaStorageId) && stellaArchive.pools[stellaStorageId].Count>0;
+            !String.IsNullOrEmpty(stellaStorageId) && stellaArchive.pools.ContainsKey(stellaStorageId) &&
+            stellaArchive.pools[stellaStorageId].Count>0;
     }
 
     void UpdateStellaSoundButton(){
@@ -357,7 +384,8 @@ namespace YostarDesktop {
         stellaRetryCount=0;
         stellaSession=new StellaCaptureSession(stellaArchive);
         stellaMonitorTone="normal";
-        stellaMonitorNote="监测中 · 请在游戏内打开「ガチャ履歴」并逐页翻看（采完每页有轻提示音）…";
+        string histPage=IsAzupro?"提供確率 → 履歴":"ガチャ履歴";
+        stellaMonitorNote="监测中 · 请在游戏内打开「"+histPage+"」并逐页翻看（采完每页有轻提示音）…";
         UpdateStellaMonitorButton();
         UpdateStellaSoundButton();
         ApplyStellaStatsBarStyle(false);
@@ -402,18 +430,21 @@ namespace YostarDesktop {
         if(!stellaMonitoring || stellaBusyOcr || !stellaGachaMode)return;
         stellaBusyOcr=true;
         try{
+            bool azupro=IsAzupro;
             var catalog=stellaCatalog;
             int knownTotal=stellaSession!=null?stellaSession.KnownTotalPages(stellaStorageId):0;
             var outcome=await Task.Run(async ()=>{
                 string err;
-                using(var bmp=StellaOcr.CaptureGameWindow(out err)){
+                using(var bmp=azupro?AzuproOcr.CaptureGameWindow(out err):StellaOcr.CaptureGameWindow(out err)){
                     if(bmp==null)return Tuple.Create(err,0UL,false,(StellaPageResult)null);
                     bool validHdr;
-                    ulong hash=StellaOcr.ComputeTableHash(bmp,out validHdr);
+                    ulong hash=azupro?AzuproOcr.ComputeTableHash(bmp,out validHdr):StellaOcr.ComputeTableHash(bmp,out validHdr);
                     if(!validHdr)return Tuple.Create("wait",0UL,false,(StellaPageResult)null);
                     if(hash==stellaLastOcrHash)return Tuple.Create("same",hash,true,(StellaPageResult)null);
                     if(hash!=stellaLastFrameHash)return Tuple.Create("settling",hash,true,(StellaPageResult)null);
-                    var page=await StellaOcr.RecognizeAsync(bmp,catalog,knownTotal).ConfigureAwait(false);
+                    var page=azupro
+                        ? await AzuproOcr.RecognizeAsync(bmp,catalog,knownTotal).ConfigureAwait(false)
+                        : await StellaOcr.RecognizeAsync(bmp,catalog,knownTotal).ConfigureAwait(false);
                     return Tuple.Create((string)null,hash,true,page);
                 }
             });
@@ -426,7 +457,8 @@ namespace YostarDesktop {
             if(outcome.Item1=="wait"){
                 stellaLastFrameHash=0;
                 stellaMonitorTone="normal";
-                stellaMonitorNote="监测中 · 请在游戏内打开「ガチャ履歴」并收起下拉菜单…";
+                string histPage=IsAzupro?"提供確率 → 履歴":"ガチャ履歴";
+                stellaMonitorNote="监测中 · 请在游戏内打开「"+histPage+"」并收起下拉菜单…";
                 ApplyStellaStatsBarStyle(false);
                 RenderStellaView();
                 return;
@@ -461,6 +493,16 @@ namespace YostarDesktop {
                     }else{
                         stellaMonitorNote="监测中 · 正在复核本页完整记录（已识别 "+result.rows.Count+" 条）…";
                     }
+                    ApplyStellaStatsBarStyle(false);
+                    RenderStellaView();
+                }else if(result!=null && result.error=="unknown_pool"){
+                    stellaMonitorTone="miss";
+                    stellaMonitorNote="监测中 · 正在识别当前卡池，请稍候或轻移鼠标离开卡池栏…";
+                    ApplyStellaStatsBarStyle(false);
+                    RenderStellaView();
+                }else if(result!=null && result.error=="empty_rows"){
+                    stellaMonitorTone="normal";
+                    stellaMonitorNote="监测中 · 当前页暂无记录或正在加载…";
                     ApplyStellaStatsBarStyle(false);
                     RenderStellaView();
                 }
@@ -564,20 +606,24 @@ namespace YostarDesktop {
         Command("StellaCapture").IsEnabled=false;
         Feedback("正在抓取游戏窗口并识别…");
         try{
+            bool azupro=IsAzupro;
             var catalog=stellaCatalog;
             string capErr=null;
             var result=await Task.Run(async ()=>{
-                using(var bmp=StellaOcr.CaptureGameWindow(out capErr)){
+                using(var bmp=azupro?AzuproOcr.CaptureGameWindow(out capErr):StellaOcr.CaptureGameWindow(out capErr)){
                     if(bmp==null)return null;
-                    return await StellaOcr.RecognizeAsync(bmp,catalog).ConfigureAwait(false);
+                    return azupro
+                        ? await AzuproOcr.RecognizeAsync(bmp,catalog).ConfigureAwait(false)
+                        : await StellaOcr.RecognizeAsync(bmp,catalog).ConfigureAwait(false);
                 }
             });
             if(!stellaGachaMode)return;
             if(capErr!=null){Feedback(capErr);return;}
             if(result==null || !result.Valid){
+                string histPage=azupro?"提供確率 → 履歴":"ガチャ履歴";
                 Feedback(result!=null && result.error=="occluded"?"下拉菜单遮挡了表格，请收起后再抓取。":
                     result!=null && result.error=="incomplete_rows"?"当前页仅识别出 "+result.rows.Count+" 条记录（未满整页），已跳过避免残缺，请重试。":
-                    "未识别到「ガチャ履歴」表格，请确认游戏内已打开抽卡历史页。");
+                    "未识别到「"+histPage+"」表格，请确认游戏内已打开抽卡历史页。");
                 return;
             }
             stellaSession=new StellaCaptureSession(stellaArchive);
@@ -593,7 +639,7 @@ namespace YostarDesktop {
     void StellaImportImagesDialog(){
         if(!stellaGachaMode || stellaBusyOcr)return;
         using(var dlg=new Forms.OpenFileDialog{
-            Title="选择ステラソラ抽卡历史截图（可多选）",
+            Title=IsAzupro?"选择アズールプロミリア抽卡历史截图（可多选）":"选择ステラソラ抽卡历史截图（可多选）",
             Filter="图片文件 (*.png;*.jpg;*.jpeg;*.bmp)|*.png;*.jpg;*.jpeg;*.bmp",
             Multiselect=true
         }){
@@ -637,6 +683,7 @@ namespace YostarDesktop {
         Visible("Loading",true);
         Feedback("正在识别 "+files.Length+" 张截图…");
         try{
+            bool azupro=IsAzupro;
             var catalog=stellaCatalog;
             var session=new StellaCaptureSession(stellaArchive);
             int ok=0,skipped=0;
@@ -644,7 +691,9 @@ namespace YostarDesktop {
                 foreach(var file in files){
                     try{
                         using(var bmp=new System.Drawing.Bitmap(file)){
-                            var page=await StellaOcr.RecognizeAsync(bmp,catalog).ConfigureAwait(false);
+                            var page=azupro
+                                ? await AzuproOcr.RecognizeAsync(bmp,catalog).ConfigureAwait(false)
+                                : await StellaOcr.RecognizeAsync(bmp,catalog).ConfigureAwait(false);
                             if(page!=null && page.Valid){session.RecordPage(page);ok++;}
                             else skipped++;
                         }
@@ -681,7 +730,7 @@ namespace YostarDesktop {
     void StellaImportJsonDialog(){
         if(!stellaGachaMode || stellaBusyOcr)return;
         using(var dlg=new Forms.OpenFileDialog{
-            Title="导入ステラソラ抽卡记录 JSON",
+            Title=IsAzupro?"导入アズールプロミリア抽卡记录 JSON":"导入ステラソラ抽卡记录 JSON",
             Filter="JSON 文件 (*.json)|*.json"
         }){
             if(dlg.ShowDialog()!=Forms.DialogResult.OK)return;
@@ -697,9 +746,9 @@ namespace YostarDesktop {
     void StellaExportJsonDialog(){
         if(!stellaGachaMode || stellaArchive==null)return;
         using(var dlg=new Forms.SaveFileDialog{
-            Title="导出ステラソラ抽卡记录备份",
+            Title=IsAzupro?"导出アズールプロミリア抽卡记录备份":"导出ステラソラ抽卡记录备份",
             Filter="JSON 文件 (*.json)|*.json",
-            FileName="stella-gacha-"+DateTime.Now.ToString("yyyyMMdd")+".json"
+            FileName=(IsAzupro?"azupro-gacha-":"stella-gacha-")+DateTime.Now.ToString("yyyyMMdd")+".json"
         }){
             if(dlg.ShowDialog()!=Forms.DialogResult.OK)return;
             try{
@@ -710,7 +759,7 @@ namespace YostarDesktop {
     }
 
     void StellaClearCurrentPool(){
-        if(!stellaGachaMode || stellaMonitoring || stellaArchive==null)return;
+        if(!stellaGachaMode || stellaMonitoring || stellaArchive==null || String.IsNullOrEmpty(stellaStorageId))return;
         List<StellaDraw> list;
         if(!stellaArchive.pools.TryGetValue(stellaStorageId,out list) || list==null || list.Count==0)return;
         string label=stellaCatalog.DisplayStorage(stellaStorageId,GachaChinese.IsChecked==true);
@@ -726,14 +775,16 @@ namespace YostarDesktop {
 
     async void UpdateStellaCatalog(){
         var button=Command("UpdateOperatorNames");
-        if(stellaCatalogUpdate==null || !button.IsEnabled || !stellaGachaMode)return;
+        bool azupro=IsAzupro;
+        if((azupro?azuproCatalogUpdate==null:stellaCatalogUpdate==null) || !button.IsEnabled || !stellaGachaMode)return;
+        string expectedKey=ocrGameKey;
         button.IsEnabled=false;
         button.Content="更新中…";
         Feedback("");
         string status;
         try{
-            status=await Task.Run(()=>stellaCatalogUpdate.Run());
-            if(stellaGachaMode){
+            status=await Task.Run(()=>(azupro?azuproCatalogUpdate.Run():stellaCatalogUpdate.Run()));
+            if(stellaGachaMode && ocrGameKey==expectedKey){
                 EnsureStellaCatalog(true);
                 PopulateStellaPools();
                 RenderStellaView();
@@ -803,6 +854,52 @@ namespace YostarDesktop {
         AccountBack();
         if(stellaGachaMode || IsOpen("StellaToolbar") || section!=AccountSection.Player)
             throw new Exception("Stella Sora back to profile failed");
+    }
+
+    static StellaArchive BuildTestAzuproArchive(){
+        var a=new StellaArchive{uid="DEMO-1005"};
+        a.pools["1"]=new List<StellaDraw>{
+            new StellaDraw{id="a10014",type="anima",name="疑心",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
+            new StellaDraw{id="a10060",type="anima",name="宵祭り",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
+            new StellaDraw{id="a10068",type="anima",name="蒼鷹のトーテム",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
+            new StellaDraw{id="h101010",type="character",name="塗山小玉",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=5},
+            new StellaDraw{id="a10015",type="anima",name="暗星花",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
+            new StellaDraw{id="a10132",type="anima",name="木漏れ日の眼差し",banner="桃花の契り",time="2026/11/26 14:09",storage="1",stars=4}
+        };
+        a.pools["2"]=new List<StellaDraw>{
+            new StellaDraw{id="a10130",type="anima",name="メイドの羽休め",banner="花霞を胸に",time="2026/12/01 09:02",storage="2",stars=4},
+            new StellaDraw{id="a10067",type="anima",name="水境の霊",banner="花霞を胸に",time="2026/12/01 09:02",storage="2",stars=3},
+            new StellaDraw{id="a10122",type="anima",name="花ノ舞",banner="花霞を胸に",time="2026/12/01 09:02",storage="2",stars=5}
+        };
+        return a;
+    }
+
+    void CheckAzuproGacha(){
+        CheckAccountSwitch("AZUPRO_JP","azurpro","DEMO-1005");
+        if(!IsOpen("Gacha"))throw new Exception("Azupro gacha button missing");
+        AccountClick("Gacha");
+        if(!stellaGachaMode || !IsAzupro || !IsOpen("StellaToolbar") || !IsOpen("StellaStatsBar") || GachaRows.Children.Count!=6)
+            throw new Exception("Azupro gacha view did not render");
+        if(!AccountText("StellaStatsText").Text.Contains("已垫 3/90（71+ 软保底，不歪）"))
+            throw new Exception("Azupro pity calculation mismatch: "+AccountText("StellaStatsText").Text);
+        Snapshot("yostar-azupro-gacha.png",1392,758);
+        GachaChinese.IsChecked=true;
+        Snapshot("yostar-azupro-gacha-cn.png",1000,620);
+        if(GachaPools.SelectedItem as string!="弦定观测")
+            throw new Exception("Azupro Chinese storage translation failed: "+GachaPools.SelectedItem);
+        GachaPools.SelectedIndex=1;
+        if(stellaStorageId!="2" || GachaRows.Children.Count!=3 || !AccountText("StellaStatsText").Text.Contains("已垫 2/80（61+ 软保底，不歪）"))
+            throw new Exception("Azupro pool switch failed: "+AccountText("StellaStatsText").Text);
+        GachaJapanese.IsChecked=true;
+        AccountClick("StellaMonitor");
+        if(!stellaMonitoring || (string)Command("StellaMonitor").Content!="停止监测")
+            throw new Exception("Azupro monitor toggle on failed");
+        AccountClick("StellaMonitor");
+        if(stellaMonitoring || (string)Command("StellaMonitor").Content!="开始监测")
+            throw new Exception("Azupro monitor toggle off failed");
+        AccountBack();
+        if(stellaGachaMode || IsOpen("StellaToolbar") || section!=AccountSection.Player)
+            throw new Exception("Azupro back to profile failed");
     }
  }
 

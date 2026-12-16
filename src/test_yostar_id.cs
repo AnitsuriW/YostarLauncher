@@ -147,6 +147,7 @@ namespace YostarDesktop {
                 throw new Exception("Incomplete update replaced the working table");
         }finally{File.Delete(file+".bak");}
         CheckStellaOcrAndStore();
+        CheckAzuproOcrAndCatalog();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -246,6 +247,49 @@ namespace YostarDesktop {
             if(impAdded!=1 || loaded.pools["3"][0].name!="情熱ステップ")
                 throw new Exception("ssgacha JSON import failed");
         }finally{File.Delete(tmpJson);File.Delete(tmpImport);}
+    }
+
+    static void CheckAzuproOcrAndCatalog(){
+        var catalog=StellaCatalog.Load(Path.Combine(Store.Root,"azupro-i18n.json"),StellaCatalog.AzuproDefaultStorages);
+        if(catalog.Items.Count<90 || catalog.Storages.Count!=5 || catalog.Banners.Count<5)
+            throw new Exception("Bundled azupro-i18n.json incomplete");
+        if(catalog.MatchItem("塗山小玉","character",5).id!="h101010" ||
+           catalog.MatchItem("メイドの羽休め","anima",4).id!="a10130" ||
+           catalog.MatchItem("リリィ","character",4).id!="h102001")
+            throw new Exception("Azupro catalog item matching failed");
+        if(catalog.MatchStorage("星弦の観測").id!="1" ||
+           catalog.MatchStorage("絆心の観測").id!="2" ||
+           catalog.MatchStorage("始源の観測").id!="8" ||
+           catalog.MatchStorage("恒常観測").id!="9" ||
+           catalog.MatchStorage("恒序観測").id!="10" ||
+           catalog.MatchStorage("恒常").id!="9" ||
+           catalog.MatchStorage("恒序").id!="10")
+            throw new Exception("Azupro storage disambiguation failed");
+        if(catalog.MatchBanner("桃花の契り","1")!="桃花の契り" ||
+           catalog.MatchBanner("花霞を胸に","2")!="花霞を胸に")
+            throw new Exception("Azupro banner match failed");
+        int stars;
+        string parsedName=AzuproOcr.ParseNameAndStars("塗山小玉(★5)",out stars);
+        if(parsedName!="塗山小玉" || stars!=5)
+            throw new Exception("Azupro ParseNameAndStars failed: "+parsedName+"/"+stars);
+        if(AzuproOcr.ParseNameAndStars("花ノ舞（★5）",out stars)!="花ノ舞" || stars!=5)
+            throw new Exception("Azupro full-width ParseNameAndStars failed");
+        if(AzuproOcr.ParseTime("2O26-12-01 O9:02")!="2026-12-01 09:02" ||
+           AzuproOcr.ParseTime("2026-11-26 19:19")!="2026-11-26 19:19")
+            throw new Exception("Azupro ParseTime normalization failed");
+        string azPath=StellaGachaStore.ArchivePath("AZUPRO_JP","DEMO-1005");
+        string stPath=StellaGachaStore.ArchivePath("StellaSora_JP","DEMO-1000");
+        if(!azPath.Contains("AZUPRO_JP") || !stPath.Contains("StellaSora_JP"))
+            throw new Exception("Game archive path routing mismatch");
+        int pg,tot;
+        if(!AzuproOcr.ParseLeveledPair("Page1（）/14",false,true,true,out pg,out tot) || pg!=10 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page1]/14",false,true,true,out pg,out tot) || pg!=11 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page1ー/14",false,true,true,out pg,out tot) || pg!=11 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page8/J4",false,false,true,out pg,out tot) || pg!=8 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page]/12",true,false,true,out pg,out tot) || pg!=1 || tot!=12 ||
+           AzuproOcr.ParseLeveledPair("Page1/14",false,true,true,out pg,out tot) ||
+           AzuproOcr.ParseLeveledPair("Page1/1",false,false,true,out pg,out tot))
+            throw new Exception("Azupro ParseLeveledPair normalization or width guard failed");
     }
  }
 

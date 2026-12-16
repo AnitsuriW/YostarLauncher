@@ -241,7 +241,7 @@ namespace YostarDesktop {
         Visible("Welcome",false);
         Visible("Profile",true);
         Visible("Manage",player);
-        Visible("Gacha",player && (game.accountKey=="ark" || game.accountKey=="nova"));
+        Visible("Gacha",player && (game.accountKey=="ark" || game.accountKey=="nova" || game.accountKey=="azurpro"));
         Visible("Back",!player);
         Visible("Refresh",true);
         Visible("Loading",true);
@@ -813,6 +813,7 @@ namespace YostarDesktop {
         if(IsOpen("Modal") || AccountText("UserId").Text!="" || AccountText("TransferCode").Text!="")
             throw new Exception("Stale transfer content");
         CheckStellaGacha();
+        CheckAzuproGacha();
         CheckAccountSwitch("Arknights_JP","ark","DEMO-1003");
         CloseAccount();
         OpenAccount();

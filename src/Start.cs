@@ -499,7 +499,7 @@ namespace YostarDesktop {
         add("选择游戏目录",Locate);
         add("打开游戏目录",()=>{if(Directory.Exists(active.Folder))Process.Start("explorer.exe","\""+active.Folder+"\"");else Locate();});
         add("游戏官网",()=>Store.Open(active.site));
-        if(active.accountKey=="nova")add("ガチャ記録（OCR）",OpenStellaGachaDirect);
+        if(IsOcrGachaGame(active.accountKey))add("ガチャ記録（OCR）",OpenStellaGachaDirect);
         menu.Items.Add(new Separator());
         add("最大化或还原",Maximize);
         add("沉浸模式    F11",ToggleImmersive);

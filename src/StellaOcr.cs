@@ -57,15 +57,15 @@ namespace YostarDesktop {
         }catch(Exception){cachedDigitEngine=null;}
     }
 
-    static OcrEngine GetEngine(){
+    internal static OcrEngine GetEngine(){
         lock(EngineLock){InitEngines();return cachedEngine;}
     }
 
-    static OcrEngine GetDigitEngine(){
+    internal static OcrEngine GetDigitEngine(){
         lock(EngineLock){InitEngines();return cachedDigitEngine;}
     }
 
-    static Task<T> AwaitWinRt<T>(IAsyncOperation<T> op){
+    internal static Task<T> AwaitWinRt<T>(IAsyncOperation<T> op){
         var tcs=new TaskCompletionSource<T>();
         op.Completed=(info,status)=>{
             if(status==AsyncStatus.Completed)tcs.TrySetResult(info.GetResults());
@@ -75,7 +75,7 @@ namespace YostarDesktop {
         return tcs.Task;
     }
 
-    static SoftwareBitmap ToSoftwareBitmap(Bitmap bmp){
+    internal static SoftwareBitmap ToSoftwareBitmap(Bitmap bmp){
         var rect=new Rectangle(0,0,bmp.Width,bmp.Height);
         var data=bmp.LockBits(rect,ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
         try{
@@ -90,7 +90,7 @@ namespace YostarDesktop {
         }finally{bmp.UnlockBits(data);}
     }
 
-    static Color SampleBackground(Bitmap src,Rectangle crop){
+    internal static Color SampleBackground(Bitmap src,Rectangle crop){
         Color best=Color.White;
         int bestLum=-1;
         int x1=crop.X+1,y1=crop.Y+1,x2=Math.Max(x1,crop.Right-2),y2=Math.Max(y1,crop.Bottom-2);
@@ -103,7 +103,7 @@ namespace YostarDesktop {
         return best;
     }
 
-    static Bitmap CropScale(Bitmap src,Rectangle crop,int scale,double stretchX=1.0){
+    internal static Bitmap CropScale(Bitmap src,Rectangle crop,int scale,double stretchX=1.0){
         crop.Intersect(new Rectangle(0,0,src.Width,src.Height));
         if(crop.Width<2 || crop.Height<2)return null;
         int pad=Math.Max(6,scale*4);
@@ -117,8 +117,8 @@ namespace YostarDesktop {
         return dst;
     }
 
-    // Tightly bound dark text pixels inside a cell (padFrac=0 returns exact glyph ink bounds).
-    static Rectangle TightInkRect(Bitmap src,Rectangle crop,int padDiv=3){
+    // Tightly bound ink pixels inside a cell (padDiv=0 returns exact glyph ink bounds).
+    internal static Rectangle TightInkRect(Bitmap src,Rectangle crop,int padDiv=3){
         crop.Intersect(new Rectangle(0,0,src.Width,src.Height));
         if(crop.Width<4 || crop.Height<4)return crop;
         var bg=SampleBackground(src,crop);
@@ -132,8 +132,10 @@ namespace YostarDesktop {
             for(int y=0;y<h;y++){
                 int off=y*stride;
                 for(int x=0;x<w;x++){
-                    int lum=px[off+x*4]+px[off+x*4+1]+px[off+x*4+2];
-                    if(bgLum-lum>75){
+                    byte B=px[off+x*4],G=px[off+x*4+1],R=px[off+x*4+2];
+                    int lum=R+G+B;
+                    int colorDiff=Math.Abs(R-bg.R)+Math.Abs(G-bg.G)+Math.Abs(B-bg.B);
+                    if(bgLum-lum>75 || colorDiff>95){
                         if(x<minX)minX=x;
                         if(x>maxX)maxX=x;
                         if(y<minY)minY=y;
@@ -149,20 +151,24 @@ namespace YostarDesktop {
         }finally{src.UnlockBits(data);}
     }
 
-    static async Task<string> ReadText(OcrEngine engine,Bitmap src,Rectangle crop,int scale,double stretchX=1.0){
+    internal static async Task<string> ReadTextFromBitmap(OcrEngine engine,Bitmap scaled){
+        if(scaled==null)return "";
+        using(var sb=ToSoftwareBitmap(scaled)){
+            var result=await AwaitWinRt(engine.RecognizeAsync(sb)).ConfigureAwait(false);
+            if(result==null || result.Lines==null || result.Lines.Count==0)return "";
+            return String.Join("",result.Lines.Select(l=>l.Text)).Replace(" ","").Replace("\u3000","");
+        }
+    }
+
+    internal static async Task<string> ReadText(OcrEngine engine,Bitmap src,Rectangle crop,int scale,double stretchX=1.0){
         using(var scaled=CropScale(src,crop,scale,stretchX)){
-            if(scaled==null)return "";
-            using(var sb=ToSoftwareBitmap(scaled)){
-                var result=await AwaitWinRt(engine.RecognizeAsync(sb)).ConfigureAwait(false);
-                if(result==null || result.Lines==null || result.Lines.Count==0)return "";
-                return String.Join("",result.Lines.Select(l=>l.Text)).Replace(" ","").Replace("\u3000","");
-            }
+            return await ReadTextFromBitmap(engine,scaled).ConfigureAwait(false);
         }
     }
 
     // Stitch name ink tightly next to banner ink (eliminating the wide column gap) so Windows ja OCR locks onto
     // one contiguous baseline and never discards short 2-char katakana names like "シア".
-    static async Task<string> ReadStitchedName(OcrEngine engine,Bitmap src,Rectangle nameRect,Rectangle bannerRect,int scale,bool nameFirst=true){
+    internal static async Task<string> ReadStitchedName(OcrEngine engine,Bitmap src,Rectangle nameRect,Rectangle bannerRect,int scale,bool nameFirst=true){
         var a=TightInkRect(src,nameRect,0);
         var b=TightInkRect(src,bannerRect,0);
         if(a.Width<2 || a.Height<2 || b.Width<2 || b.Height<2)return "";
@@ -680,9 +686,13 @@ namespace YostarDesktop {
     }
 
     public static IntPtr FindGameWindow(){
+        return FindProcessWindow("StellaSora");
+    }
+
+    internal static IntPtr FindProcessWindow(string processName){
         var pids=new HashSet<uint>();
         try{
-            foreach(var p in Process.GetProcessesByName("StellaSora"))pids.Add((uint)p.Id);
+            foreach(var p in Process.GetProcessesByName(processName))pids.Add((uint)p.Id);
         }catch(Exception){return IntPtr.Zero;}
         if(pids.Count==0)return IntPtr.Zero;
         IntPtr found=IntPtr.Zero;
@@ -714,9 +724,13 @@ namespace YostarDesktop {
     }
 
     public static Bitmap CaptureGameWindow(out string error){
+        return CaptureProcessWindow("StellaSora",out error);
+    }
+
+    internal static Bitmap CaptureProcessWindow(string processName,out string error){
         error=null;
-        IntPtr hwnd=FindGameWindow();
-        if(hwnd==IntPtr.Zero){error="未检测到正在运行的 StellaSora 游戏窗口（请勿最小化）。";return null;}
+        IntPtr hwnd=FindProcessWindow(processName);
+        if(hwnd==IntPtr.Zero){error="未检测到正在运行的 "+processName+" 游戏窗口（请勿最小化）。";return null;}
         int w,h;
         PhysicalClientSize(hwnd,out w,out h);
         if(w<320 || h<200){error="游戏窗口尺寸过小，请展开后再试。";return null;}
