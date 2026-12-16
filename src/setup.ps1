@@ -1,7 +1,7 @@
 param([switch]$UseBundledLauncher)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-if ($UseBundledLauncher -and !(Test-Path -LiteralPath (Join-Path $root '悠星启动器.exe') -PathType Leaf)) { throw 'Missing bundled launcher. Extract the release ZIP first.' }
+if ($UseBundledLauncher -and !(Test-Path -LiteralPath (Join-Path $root 'Yostar Launcher.exe') -PathType Leaf)) { throw 'Missing bundled launcher. Extract the release ZIP first.' }
 $source = Join-Path (Split-Path $root) 'Arknights_JP_Gamelauncher'
 $runtime = Join-Path $root 'runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
