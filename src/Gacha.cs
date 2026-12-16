@@ -113,7 +113,7 @@ namespace YostarDesktop {
         var button=Command("UpdateOperatorNames");
         if(nameUpdate==null || !button.IsEnabled || !IsOpen("GachaLanguage"))return;
         button.IsEnabled=false;
-        button.Content="更新中…";
+        button.Content=L.UpdatingBtn;
         Feedback("");
         string status;
         try{
@@ -123,13 +123,13 @@ namespace YostarDesktop {
                 LoadOperatorNames(nameUpdate.FilePath);
                 SetGachaDraws(gachaDraws);
             }
-        }catch(HttpRequestException){status="无法从 GitHub 获取对照表，请检查网络后重试。";}
-        catch(TaskCanceledException){status="下载超时，已保留当前对照表。";}
-        catch(UnauthorizedAccessException){status="无法写入对照表，请检查启动器目录权限。";}
-        catch(IOException){status="对照表文件被占用或已更改，请检查后重试。";}
-        catch(Exception){status="对照表校验失败，已保留当前版本。";}
+        }catch(HttpRequestException){status=L.T("无法从 GitHub 获取对照表，请检查网络后重试。","GitHub から対応表を取得できません。ネットワークを確認して再試行してください。","Could not fetch table from GitHub. Check your network and retry.");}
+        catch(TaskCanceledException){status=L.T("下载超时，已保留当前对照表。","タイムアウトしました。現在の対応表を保持しています。","Download timed out. Kept existing table.");}
+        catch(UnauthorizedAccessException){status=L.T("无法写入对照表，请检查启动器目录权限。","対応表を書き込めません。ランチャーのフォルダ権限を確認してください。","Cannot write table. Check launcher folder permissions.");}
+        catch(IOException){status=L.T("对照表文件被占用或已更改，请检查后重试。","対応表ファイルが使用中または変更されました。確認して再試行してください。","Table file is in use or changed. Check and retry.");}
+        catch(Exception){status=L.T("对照表校验失败，已保留当前版本。","対応表の検証に失敗しました。現在のバージョンを保持しています。","Table verification failed. Kept current version.");}
         finally{
-            button.Content="更新对照表";
+            button.Content=L.UpdateTableBtn;
             button.IsEnabled=true;
         }
         if(IsOpen("GachaLanguage"))Feedback(status);
@@ -137,28 +137,36 @@ namespace YostarDesktop {
 
     void LoadOperatorNames(string path){
         operatorNames=OperatorName.Load(path);
+        if(!L.ShowGachaNameControls){
+            GachaJapanese.IsChecked=true;
+            Visible("GachaLanguage",false);
+            return;
+        }
         GachaChinese.IsEnabled=operatorNames.Count>0;
-        GachaChinese.ToolTip=GachaChinese.IsEnabled?"未收录的干员保留日文原名":"未能读取 character-i18n-new.json，请检查文件后刷新。";
+        GachaChinese.ToolTip=GachaChinese.IsEnabled
+            ? L.T("未收录的干员保留日文原名","未登録のオペレーターは日本語名のまま表示します","Unmapped operators keep their Japanese name")
+            : L.T("未能读取 character-i18n-new.json，请检查文件后刷新。","character-i18n-new.json を読み込めませんでした。ファイルを確認して更新してください。","Could not load character-i18n-new.json. Check file and refresh.");
         var choice=Store.Config.gachaChineseNames && GachaChinese.IsEnabled?GachaChinese:GachaJapanese;
         choice.IsChecked=true;
         Visible("GachaLanguage",true);
     }
 
     void ChangeNameLanguage(bool chinese){
-        if(!GachaChinese.IsEnabled || Store.Config.gachaChineseNames==chinese)return;
+        if(!L.ShowGachaNameControls || !GachaChinese.IsEnabled || Store.Config.gachaChineseNames==chinese)return;
         Store.Config.gachaChineseNames=chinese;
         if(stellaGachaMode){PopulateStellaPools();RenderStellaView();}
         else SetGachaDraws(gachaDraws);
         if(check)return;
         try{Save();}
-        catch(IOException){Feedback("干员名语言已切换，但当前设置无法保存。");}
-        catch(UnauthorizedAccessException){Feedback("干员名语言已切换，但没有权限保存设置。");}
+        catch(IOException){Feedback(L.T("干员名语言已切换，但当前设置无法保存。","表示言語を切り替えましたが、設定を保存できませんでした。","Name language switched, but settings could not be saved."));}
+        catch(UnauthorizedAccessException){Feedback(L.T("干员名语言已切换，但没有权限保存设置。","表示言語を切り替えましたが、設定の保存権限がありません。","Name language switched, but permission to save settings was denied."));}
     }
 
     string DisplayName(string original){
         string translated;
-        return GachaChinese.IsChecked==true && operatorNames.TryGetValue(original.Normalize(NormalizationForm.FormKC),out translated)
-            && translated!=null?translated:original;
+        return L.ShowGachaNameControls && GachaChinese.IsChecked==true &&
+            operatorNames.TryGetValue(original.Normalize(NormalizationForm.FormKC),out translated) &&
+            translated!=null?translated:original;
     }
 
     void SetGachaDraws(GachaDraw[] rows){
@@ -186,6 +194,11 @@ namespace YostarDesktop {
         }finally{settingPools=false;}
     }
 
+    static string FormatGachaCount(int first,int shown,int total){
+        if(total==0)return L.T("0 条","0 件","0 records");
+        return L.F("{0}–{1}  /  {2} 条","{0}–{1}  /  {2} 件","{0}–{1}  /  {2}",first+1,first+shown,total);
+    }
+
     void ClearGacha(){
         StopStellaMonitor(false);
         stellaGachaMode=false;
@@ -198,20 +211,23 @@ namespace YostarDesktop {
         SetGachaDraws(null);
         GachaNumbers.Children.Clear();
         AccountText("GachaCount").Text="";
-        AccountText("GachaLangLabel").Text="干员名";
-        AccountText("GachaColName").Text="オペレーター";
-        AccountText("GachaColPool").Text="スカウト名";
-        AccountText("GachaColTime").Text="獲得日時（JST）";
+        AccountText("GachaLangLabel").Text=L.T("干员名","オペレーター名","Operator");
+        AccountText("GachaColName").Text=L.T("干员","オペレーター","Operator");
+        AccountText("GachaColPool").Text=L.T("卡池名","スカウト名","Banner");
+        AccountText("GachaColTime").Text=L.T("获得时间（JST）","獲得日時（JST）","Time (JST)");
         Part<ColumnDefinition>("GachaColW0").Width=new GridLength(226);
         Part<ColumnDefinition>("GachaColW2").Width=new GridLength(164);
-        Command("UpdateOperatorNames").Content="更新对照表";
-        Command("UpdateOperatorNames").ToolTip="从 GitHub 获取最新干员名，更新后保留一份旧表备份";
+        var updateBtn=Command("UpdateOperatorNames");
+        updateBtn.Content=L.UpdateTableBtn;
+        string updateTip=L.T("从 GitHub 获取最新干员名，更新后保留一份旧表备份","GitHub から最新のオペレーター名を取得して更新します（旧版バックアップあり）","Update operator name table from GitHub (keeps backup)");
+        updateBtn.ToolTip=updateTip;
+        System.Windows.Automation.AutomationProperties.SetName(updateBtn,updateTip);
         Part<Grid>("GachaPanel").AllowDrop=false;
         Visible("StellaToolbar",false);
         Visible("StellaStatsBar",false);
         Visible("Gacha",false);
         Visible("GachaLanguage",false);
-        Command("Refresh").ToolTip="刷新资料";
+        Command("Refresh").ToolTip=L.T("刷新资料","更新","Refresh");
         Visible("GachaPools",false);
         Visible("GachaFallback",false);
         Visible("GachaPanel",false);
@@ -230,10 +246,10 @@ namespace YostarDesktop {
         section=AccountSection.Gacha;
         gachaType=type;
         gachaIndex=index;
-        Part<Border>("Drawer").Width=656;
-        Command("Refresh").ToolTip="刷新抽卡记录，重新读取本地对照表";
+        Part<Border>("Drawer").Width=680;
+        Command("Refresh").ToolTip=L.T("刷新抽卡记录，重新读取本地对照表","ガチャ履歴とローカル対応表を再読み込み","Refresh gacha history and local name table");
         Feedback("");
-        AccountText("Title").Text="ガチャ記録";
+        AccountText("Title").Text=L.GachaTitle;
         AccountText("Summary").Text="UID  "+player.uid;
         Visible("Manage",false);
         Visible("ListScroll",false);
@@ -267,10 +283,10 @@ namespace YostarDesktop {
             if(data.error=="guest"){
                 GachaExpired();
             }else if(data.error!=null || data.gacha==null){
-                GachaNotice("ガチャ記録を読み込めませんでした。",true);
+                GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
             }else RenderGacha(data.gacha);
         }catch(Exception){
-            if(request==revision)GachaNotice("ガチャ記録を読み込めませんでした。",true);
+            if(request==revision)GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
         }finally{
             accountRequests.Release();
             if(request==revision){
@@ -284,7 +300,7 @@ namespace YostarDesktop {
     void GachaExpired(){
         ClearRows();
         SetNickname(null);
-        Welcome(AccountGuest);
+        Welcome(L.AccountGuest);
     }
 
     void GachaNotice(string message,bool retry){
@@ -298,10 +314,9 @@ namespace YostarDesktop {
     void RenderGacha(GachaPage result){
         gachaIndex=result.index;
         int first=(gachaIndex-1)*GachaPage.Size;
-        AccountText("GachaCount").Text=result.count==0?"0 件":
-            (first+1)+"–"+(first+result.rows.Length)+"  /  "+result.count+" 件";
+        AccountText("GachaCount").Text=FormatGachaCount(first,result.rows.Length,result.count);
         Visible("GachaCount",true);
-        if(result.count==0){GachaNotice("このスカウトの記録はありません。",false);return;}
+        if(result.count==0){GachaNotice(L.T("该卡池暂无抽卡记录。","このスカウトの履歴はありません。","No records in this banner."),false);return;}
         SetGachaDraws(result.rows);
         Visible("GachaTable",true);
         Visible("GachaPages",true);
@@ -312,7 +327,7 @@ namespace YostarDesktop {
         foreach(int number in Enumerable.Range(start,Math.Min(5,result.Pages)).Concat(new[]{1,result.Pages}).Distinct().OrderBy(i=>i)){
             if(number>lastPage+1)GachaNumbers.Children.Add(RowText(" … ",12,"#ACACAC"));
             int destination=number;
-            var chip=ButtonFor(number.ToString(),number+" ページ",()=>LoadGacha(gachaType,destination));
+            var chip=ButtonFor(number.ToString(),L.F("第 {0} 页","{0} ページ","Page {0}",number),()=>LoadGacha(gachaType,destination));
             chip.Padding=new Thickness(6,0,6,0);
             chip.MinWidth=chip.Height=32;
             chip.Margin=new Thickness(2,0,2,0);
@@ -390,35 +405,45 @@ namespace YostarDesktop {
         Snapshot("yostar-gacha.png",1392,758);
         CheckRail();
         if(GachaRows.Children.Count!=10 || !IsOpen("GachaTable") || Command("GachaPrev").IsEnabled ||
-           !Command("GachaNext").IsEnabled || AccountText("GachaCount").Text!="1–10  /  94 件")
+           !Command("GachaNext").IsEnabled || AccountText("GachaCount").Text!=FormatGachaCount(0,10,94))
             throw new Exception("First gacha page");
-        if(!IsOpen("GachaLanguage") || GachaJapanese.IsChecked!=true || CheckDrawName(2).Text!="アーミヤ")
-            throw new Exception("Default operator names must be Japanese");
-        int previousRequest=revision;
-        GachaChinese.IsChecked=true;
-        Snapshot("yostar-gacha-cn.png",1000,620);
-        if(!Store.Config.gachaChineseNames || CheckDrawName(2).Text!="阿米娅" || CheckDrawName(4).Text!="能天使" ||
-           (string)CheckDrawName(2).ToolTip!="アーミヤ" || gachaDraws[2].name!="アーミヤ" ||
-           DisplayName("未登録テスト")!="未登録テスト" || DisplayName("ﾌｪﾝ")!="芬" || revision!=previousRequest)
-            throw new Exception("Local operator translation or fallback");
-        AccountClick("GachaNext");
-        AccountClick("Refresh");
-        if(gachaIndex!=2 || GachaPools.SelectedIndex!=2 || CheckDrawName(0).Text!="芬")
-            throw new Exception("Gacha refresh changed selection");
-        previousRequest=revision;
-        GachaJapanese.IsChecked=true;
-        if(revision!=previousRequest || gachaIndex!=2 || GachaPools.SelectedIndex!=2 ||
-           CheckDrawName(0).Text!="フェン" || Store.Config.gachaChineseNames)
-            throw new Exception("Language switch changed the page or pool");
+        if(L.ShowGachaNameControls){
+            if(!IsOpen("GachaLanguage") || GachaJapanese.IsChecked!=true || CheckDrawName(2).Text!="アーミヤ")
+                throw new Exception("Default operator names must be Japanese");
+            int previousRequest=revision;
+            GachaChinese.IsChecked=true;
+            Snapshot("yostar-gacha-cn.png",1000,620);
+            if(!Store.Config.gachaChineseNames || CheckDrawName(2).Text!="阿米娅" || CheckDrawName(4).Text!="能天使" ||
+               (string)CheckDrawName(2).ToolTip!="アーミヤ" || gachaDraws[2].name!="アーミヤ" ||
+               DisplayName("未登録テスト")!="未登録テスト" || DisplayName("ﾌｪﾝ")!="芬" || revision!=previousRequest)
+                throw new Exception("Local operator translation or fallback");
+            AccountClick("GachaNext");
+            AccountClick("Refresh");
+            if(gachaIndex!=2 || GachaPools.SelectedIndex!=2 || CheckDrawName(0).Text!="芬")
+                throw new Exception("Gacha refresh changed selection");
+            previousRequest=revision;
+            GachaJapanese.IsChecked=true;
+            if(revision!=previousRequest || gachaIndex!=2 || GachaPools.SelectedIndex!=2 ||
+               CheckDrawName(0).Text!="フェン" || Store.Config.gachaChineseNames)
+                throw new Exception("Language switch changed the page or pool");
+        }else{
+            if(IsOpen("GachaLanguage") || CheckDrawName(2).Text!="アーミヤ" || DisplayName("アーミヤ")!="アーミヤ")
+                throw new Exception("Japanese mode must hide name switcher and keep Japanese names");
+            AccountClick("GachaNext");
+            AccountClick("Refresh");
+            if(gachaIndex!=2 || GachaPools.SelectedIndex!=2 || CheckDrawName(0).Text!="フェン")
+                throw new Exception("Gacha refresh changed selection");
+        }
         GachaNumbers.Children.OfType<Button>().Last().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Snapshot("yostar-gacha-last.png",1000,620);
         if(gachaIndex!=10 || GachaRows.Children.Count!=4 || Command("GachaNext").IsEnabled ||
-           AccountText("GachaCount").Text!="91–94  /  94 件")throw new Exception("Last gacha page");
+           AccountText("GachaCount").Text!=FormatGachaCount(90,4,94))throw new Exception("Last gacha page");
         AccountClick("GachaPrev");
         if(gachaIndex!=9)throw new Exception("Previous gacha page");
-        GachaChinese.IsChecked=true;
+        if(L.ShowGachaNameControls)GachaChinese.IsChecked=true;
         GachaPools.SelectedIndex=3;
-        if(gachaIndex!=1 || GachaRows.Children.Count!=10 || CheckDrawName(4).Text!="能天使")
+        if(gachaIndex!=1 || GachaRows.Children.Count!=10 ||
+           CheckDrawName(4).Text!=(L.ShowGachaNameControls?"能天使":"エクシア"))
             throw new Exception("Gacha pool change");
         GachaJapanese.IsChecked=true;
         AccountBack();

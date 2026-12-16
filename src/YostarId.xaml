@@ -31,6 +31,27 @@
    <Setter Property="Width" Value="32"/>
    <Setter Property="Padding" Value="0"/>
   </Style>
+  <Style x:Key="GoldAction" TargetType="Button">
+   <Setter Property="Background" Value="#FFDE27"/>
+   <Setter Property="Foreground" Value="#17171B"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="16,9"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".9"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".78"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".45"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
  </Grid.Resources>
  <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="16"/></Grid.RowDefinitions>
  <DockPanel Margin="18,0,14,0">
@@ -49,6 +70,25 @@
   <ProgressBar Name="Busy" IsIndeterminate="True" Height="3" Width="112" Foreground="#FFDE27" BorderThickness="0" Background="#39393D" Margin="0,0,0,18"/>
   <TextBlock Name="Notice" TextAlignment="Center" TextWrapping="Wrap" Foreground="#D0D1D5" LineHeight="23"/>
   <Button Name="Retry" Content="重新加载" Background="#393939" Margin="0,18,0,0" HorizontalAlignment="Center" Visibility="Collapsed"/>
+ </StackPanel>
+ <StackPanel Name="GoogleAuthBox" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="396" Margin="24,0" Visibility="Collapsed">
+  <Border Width="52" Height="52" CornerRadius="26" Background="#24FFDE27" BorderBrush="#4DFFDE27" BorderThickness="1" HorizontalAlignment="Center">
+   <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="#FFDE27" Text="&#xE774;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+  </Border>
+  <TextBlock Name="GoogleAuthTitle" Text="已在默认浏览器打开 Google 授权" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,16,0,0"/>
+  <TextBlock Name="GoogleAuthDesc" Text="1. 在系统浏览器点选已登录的 Google 账号，直到显示「認証完了」。&#10;2. 复制浏览器地址栏完整链接（Ctrl+L → Ctrl+C），再点击下方按钮完成登录。" Foreground="#C8C9CE" TextAlignment="Left" TextWrapping="Wrap" LineHeight="22" Margin="0,10,0,0"/>
+  <Button Name="PasteGoogleUrl" Style="{StaticResource GoldAction}" Content="读取剪贴板并完成登录" HorizontalAlignment="Stretch" Margin="0,16,0,0"/>
+  <Grid Margin="0,10,0,0">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <TextBox Name="GoogleCallbackInput" Background="#232329" Foreground="White" CaretBrush="#FFDE27" BorderBrush="#3C3C42" BorderThickness="1" Padding="10,7" Height="34" VerticalContentAlignment="Center" ToolTip="也可以直接把浏览器「認証完了」页面的完整链接粘贴到这里后按回车"/>
+   <Button Name="SubmitGoogleUrl" Grid.Column="1" Content="提交" Background="#323238" Padding="14,7" Height="34" Margin="8,0,0,0"/>
+  </Grid>
+  <TextBlock Name="GoogleAuthError" Foreground="#F87171" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Margin="0,10,0,0" Visibility="Collapsed"/>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
+   <Button Name="ReopenGoogle" Content="重新打开浏览器" Background="#323238" Padding="12,8" Margin="0,0,8,0"/>
+   <Button Name="UseInAppGoogle" Content="改用内置窗口登录" Background="#323238" Padding="12,8" Margin="0,0,8,0"/>
+   <Button Name="CancelGoogle" Content="取消返回" Background="Transparent" Foreground="#B8BCC4" Padding="10,8"/>
+  </StackPanel>
  </StackPanel>
  <Grid Name="PageHost" Grid.Row="2" ClipToBounds="True"/>
 </Grid>

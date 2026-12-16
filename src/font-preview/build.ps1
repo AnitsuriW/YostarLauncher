@@ -30,7 +30,7 @@ try {
         $proc=Start-Process $temp -ArgumentList '--self-test' -WindowStyle Hidden -Wait -PassThru
         if($proc.ExitCode){throw "Check $work/preview/error.txt"}
     }
-    $target=Join-Path $root '悠星启动器.exe'
+    $target=Join-Path $root 'Yostar Launcher.exe'
     if(Test-Path $target){
         [IO.File]::Replace($temp,$target,(Join-Path $work ("backup-"+[guid]::NewGuid()+'.exe')))
     }else{[IO.File]::Move($temp,$target)}

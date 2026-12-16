@@ -51,10 +51,10 @@ namespace YostarDesktop {
     // Verify chronological monotonicity and prevent a misread page number (e.g. 70->10) from overwriting another page.
     public bool CanAcceptPage(StellaPageResult page,out string reason){
         reason=null;
-        if(page==null || !page.Valid){reason="无效页面";return false;}
+        if(page==null || !page.Valid){reason=L.T("无效页面","無効なページ","Invalid page");return false;}
         for(int i=0;i<page.rows.Count-1;i++){
             if(String.CompareOrdinal(page.rows[i].time??"",page.rows[i+1].time??"")<0){
-                reason="页内时间顺序异常";
+                reason=L.T("页内时间顺序异常","ページ内の日時順序が不正です","Invalid chronological order");
                 return false;
             }
         }
@@ -64,7 +64,7 @@ namespace YostarDesktop {
         List<StellaDraw> existing;
         if(map.TryGetValue(page.page,out existing) && existing.Count>0){
             if(!SameRowList(existing,page.rows) && page.rows.Count<=existing.Count){
-                reason="与已采第 "+page.page+" 页内容冲突";
+                reason=L.F("与已采第 {0} 页内容冲突","取得済みの {0} ページ目と内容が一致しません","Conflicts with captured page {0}",page.page);
                 return false;
             }
         }
@@ -75,13 +75,13 @@ namespace YostarDesktop {
             if(kv.Key<page.page){
                 string prevOldest=kv.Value[kv.Value.Count-1].time??"";
                 if(String.CompareOrdinal(prevOldest,newest)<0){
-                    reason="第 "+page.page+" 页时间晚于第 "+kv.Key+" 页";
+                    reason=L.F("第 {0} 页时间晚于第 {1} 页","{0} ページ目の日時が {1} ページ目より新しいです","Page {0} is newer than page {1}",page.page,kv.Key);
                     return false;
                 }
             }else{
                 string nextNewest=kv.Value[0].time??"";
                 if(String.CompareOrdinal(oldest,nextNewest)<0){
-                    reason="第 "+page.page+" 页时间早于第 "+kv.Key+" 页";
+                    reason=L.F("第 {0} 页时间早于第 {1} 页","{0} ページ目の日時が {1} ページ目より古いです","Page {0} is older than page {1}",page.page,kv.Key);
                     return false;
                 }
             }
@@ -496,7 +496,7 @@ namespace YostarDesktop {
             }
             return totalAdded;
         }
-        throw new InvalidDataException("不支持的抽卡记录 JSON 格式");
+        throw new InvalidDataException(L.T("不支持的抽卡记录 JSON 格式","対応していないガチャ履歴 JSON 形式です。","Unsupported gacha JSON format."));
     }
  }
 }
