@@ -15,6 +15,13 @@ namespace YostarDesktop {
  public sealed class Game {
     public string id, accountKey, name, jp, en, site, news, cdn, exe, process;
     public string[] args;
+    public string DisplayName {
+        get {
+            if(L.IsJa)return !String.IsNullOrEmpty(jp)?jp:name;
+            if(L.IsEn)return System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase((en??jp??name).ToLowerInvariant());
+            return name;
+        }
+    }
     public string Assets { get {return Path.Combine(Store.Root,"assets",id);} }
     public string LocalFile { get {return Path.Combine(Store.Profile,id+".json");} }
     public string Folder {
@@ -30,7 +37,10 @@ namespace YostarDesktop {
         return info;
     }
     public ProcessStartInfo StartInfo() {
-        if(Inspect(Folder)==null) throw new InvalidOperationException("游戏目录或启动配置已变化，请重新选择安装目录。");
+        if(Inspect(Folder)==null) throw new InvalidOperationException(L.T(
+            "游戏目录或启动配置已变化，请重新选择安装目录。",
+            "ゲームフォルダまたは起動設定が変更されました。インストール先を再選択してください。",
+            "Game folder or launch configuration changed. Please select the installation folder again."));
         var start=new ProcessStartInfo(Path.Combine(Folder,exe),String.Join(" ",args));
         start.WorkingDirectory=Folder;
         start.UseShellExecute=true;
@@ -130,8 +140,9 @@ namespace YostarDesktop {
         return links;
     }
     public void Load() {
+        Status=L.T("本地缓存","ローカルキャッシュ","Local cache");
         Seed=Store.Read<Content>(Path.Combine(Assets,"seed.json"));
-        if(Seed==null) throw new IOException("找不到官方内容缓存："+name);
+        if(Seed==null) throw new IOException(L.F("找不到官方内容缓存：{0}","公式コンテンツのキャッシュが見つかりません：{0}","Official content cache not found: {0}",DisplayName));
         Current=Store.Read<Content>(LocalFile)??new Content();
         Current.MergeDefaults(Seed);
     }
@@ -282,8 +293,9 @@ namespace YostarDesktop {
         if(versionsOnly)return;
         if(value==null || value.status==null || !value.status.Values.Contains("ok")) {
             await g.CacheNewsPictures(g.Current.news);
-            g.Status=value!=null && value.status!=null && value.status.Values.Contains("ENOTFOUND")?
-                "域名解析失败 · 显示缓存":"暂时无法获取官方内容 · 显示缓存";
+            g.Status=value!=null && value.status!=null && value.status.Values.Contains("ENOTFOUND")
+                ? L.T("域名解析失败 · 显示缓存","DNS 名前解決に失敗 · キャッシュを表示","DNS lookup failed · Showing cache")
+                : L.T("暂时无法获取官方内容 · 显示缓存","公式コンテンツを取得できません · キャッシュを表示","Official content unavailable · Showing cache");
             return;
         }
         bool complete=value.status.Count==4 && value.status.Values.All(s=>s=="ok");
@@ -296,7 +308,9 @@ namespace YostarDesktop {
         complete &= await g.CacheNewsPictures(value.news);
         Save(g.LocalFile,value);
         g.Current=value;
-        g.Status=complete && results.All(ok=>ok)?"已同步官方内容":"部分内容使用缓存";
+        g.Status=complete && results.All(ok=>ok)
+            ? L.T("已同步官方内容","公式コンテンツを同期しました","Official content synced")
+            : L.T("部分内容使用缓存","一部のコンテンツはキャッシュを表示","Partially showing cached content");
     }
  }
 }

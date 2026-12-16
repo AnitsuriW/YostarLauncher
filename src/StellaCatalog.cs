@@ -46,7 +46,15 @@ namespace YostarDesktop {
         new StellaStorage{id="6",jp="周年限定おまけ付ガチャ",cn="周年特选招募",pity=160}
     };
 
-    public static StellaCatalog Load(string path){
+    public static readonly StellaStorage[] AzuproDefaultStorages=new[]{
+        new StellaStorage{id="1",jp="星弦の観測",cn="弦定观测",pity=90},
+        new StellaStorage{id="2",jp="絆心の観測",cn="羁点观测",pity=80},
+        new StellaStorage{id="8",jp="始源の観測",cn="始源观测",pity=30},
+        new StellaStorage{id="9",jp="恒常観測",cn="恒常观测",pity=90},
+        new StellaStorage{id="10",jp="恒序観測",cn="恒序观测",pity=80}
+    };
+
+    public static StellaCatalog Load(string path,StellaStorage[] fallbackStorages=null){
         var catalog=new StellaCatalog();
         try{
             var data=File.Exists(path)?Store.Read<StellaCatalogData>(path):null;
@@ -83,7 +91,7 @@ namespace YostarDesktop {
             }
         }catch(Exception){}
         if(catalog.Storages.Count==0){
-            foreach(var s in DefaultStorages){
+            foreach(var s in (fallbackStorages??DefaultStorages)){
                 catalog.Storages.Add(s);
                 catalog.storageById[s.id]=s;
             }
@@ -254,6 +262,13 @@ namespace YostarDesktop {
         if(folded.Contains("スタート") || folded.Contains("タツシユ"))return FindStorage("5");
         if(folded.Contains("周年"))return FindStorage("6");
 
+        // Azur Promilia sidebar pool names and gacha_type aliases (prefer exact 常/序 before fuzzy).
+        if(folded.Contains("星弦"))return FindStorage("1");
+        if(folded.Contains("絆心"))return FindStorage("2");
+        if(folded.Contains("始源") || folded.Contains("初心者"))return FindStorage("8");
+        if(folded.Contains("常設キヤラクタ") || folded.Contains("恒常"))return FindStorage("9");
+        if(folded.Contains("常設アニマ") || folded.Contains("恒序"))return FindStorage("10");
+
         StellaStorage best=null;
         int bestDist=int.MaxValue;
         foreach(var s in Storages){
@@ -261,6 +276,13 @@ namespace YostarDesktop {
             if(d<bestDist){bestDist=d;best=s;}
         }
         return best!=null && bestDist<=Math.Max(2,Fold(best.jp).Length/3)?best:null;
+    }
+
+    public StellaBanner FindBanner(string jp){
+        if(String.IsNullOrWhiteSpace(jp))return null;
+        string clean=Compact(jp),folded=Fold(clean);
+        foreach(var b in Banners)if(Compact(b.jp)==clean || Fold(b.jp)==folded)return b;
+        return null;
     }
 
     public string MatchBanner(string rawOcr,string storageId){
@@ -273,14 +295,16 @@ namespace YostarDesktop {
             if(pool.Count==0)continue;
             foreach(var b in pool)if(Compact(b.jp)==clean || Fold(b.jp)==folded)return b.jp;
             StellaBanner best=null;
-            int bestDist=int.MaxValue;
+            int bestDist=int.MaxValue,secondDist=int.MaxValue;
             foreach(var b in pool){
                 int d=EditDistance(folded,Fold(b.jp));
-                if(d<bestDist){bestDist=d;best=b;}
+                if(d<bestDist){secondDist=bestDist;bestDist=d;best=b;}
+                else if(d<secondDist){secondDist=d;}
             }
             if(best!=null){
                 int maxLen=Math.Max(folded.Length,Fold(best.jp).Length);
-                if(maxLen>=3 && bestDist<=Math.Max(1,maxLen/3))return best.jp;
+                int limit=pool==scoped && (pool.Count==1 || secondDist>=bestDist+2)?Math.Max(1,maxLen/2):Math.Max(1,maxLen/3);
+                if(maxLen>=3 && bestDist<=limit)return best.jp;
             }
         }
         return clean;
@@ -289,15 +313,17 @@ namespace YostarDesktop {
 
  internal sealed class StellaCatalogUpdate {
     const string Source="https://raw.githubusercontent.com/Hiro420/StellaSoraData/main/";
-    static readonly HttpClient client;
-    static StellaCatalogUpdate(){
+    internal static HttpClient CreateClient(){
         OperatorUpdate.EnsureTls();
-        client=new HttpClient(new HttpClientHandler{
+        var c=new HttpClient(new HttpClientHandler{
             UseCookies=false,AllowAutoRedirect=false,
             AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
         }){Timeout=TimeSpan.FromSeconds(45),MaxResponseContentBufferSize=32*1024*1024};
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("YostarLauncher/1.2.5");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("YostarLauncher/1.2.5");
+        return c;
     }
+
+    static readonly HttpClient client=CreateClient();
 
     [DataContract] sealed class RawChar {
         [DataMember] public string Name;
@@ -327,7 +353,7 @@ namespace YostarDesktop {
         fetch=download??client.GetByteArrayAsync;
     }
 
-    static T Parse<T>(byte[] bytes){
+    internal static T Parse<T>(byte[] bytes){
         var settings=new DataContractJsonSerializerSettings{UseSimpleDictionaryFormat=true};
         using(var stream=new MemoryStream(bytes,false))
             return (T)new DataContractJsonSerializer(typeof(T),settings).ReadObject(stream);
@@ -341,7 +367,7 @@ namespace YostarDesktop {
         int n;return Int32.TryParse(k,out n)?n:int.MaxValue;
     }
 
-    static string Format(StellaCatalogData data){
+    internal static string Format(StellaCatalogData data){
         var j=new JavaScriptSerializer();
         var sb=new StringBuilder();
         sb.Append("{\n  \"items\": [\n");
@@ -462,7 +488,131 @@ namespace YostarDesktop {
                 else File.Replace(tmp,path,path+".bak");
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
-        return (same?"词典已是最新":"词典已更新")+"，含 "+charCount+" 名巡游者、"+discCount+" 张秘纹、"+bannerList.Count+" 个卡池。";
+        return same
+            ? L.F("词典已是最新，含 {0} 名巡游者、{1} 张秘纹、{2} 个卡池。","辞書は最新です（巡遊者 {0}、ロスレコ {1}、ガチャ {2}）。","Dictionary is up to date ({0} Trekkers, {1} Discs, {2} banners).",charCount,discCount,bannerList.Count)
+            : L.F("词典已更新，含 {0} 名巡游者、{1} 张秘纹、{2} 个卡池。","辞書を更新しました（巡遊者 {0}、ロスレコ {1}、ガチャ {2}）。","Dictionary updated ({0} Trekkers, {1} Discs, {2} banners).",charCount,discCount,bannerList.Count);
+    }
+ }
+
+ internal sealed class AzuproCatalogUpdate {
+    const string Source="https://raw.githubusercontent.com/X-Zero-L/AzurPromiliaData/main/";
+    static readonly HttpClient client=StellaCatalogUpdate.CreateClient();
+
+    [DataContract] sealed class TableRow {
+        [DataMember] public int id;
+        [DataMember] public int rarity;
+        [DataMember] public string name;
+        [DataMember] public int gachaId;
+        [DataMember] public int gachaType;
+        [DataMember] public string gachaName;
+    }
+    [DataContract] sealed class TableData {
+        [DataMember] public TableRow[] rows;
+        [DataMember] public Dictionary<string,Dictionary<string,string>> texts;
+    }
+
+    readonly Func<string,Task<byte[]>> fetch;
+    readonly string path;
+    public string FilePath {get{return path;}}
+
+    public AzuproCatalogUpdate(string file,Func<string,Task<byte[]>> download=null){
+        path=file;
+        fetch=download??client.GetByteArrayAsync;
+    }
+
+    async Task<TableData> LoadTable(string rel){
+        return StellaCatalogUpdate.Parse<TableData>(await fetch(Source+rel).ConfigureAwait(false));
+    }
+
+    static string Lookup(TableData t,string key){
+        if(t==null || t.texts==null || String.IsNullOrEmpty(key))return null;
+        foreach(var lang in t.texts.Values){
+            string val;
+            if(lang!=null && lang.TryGetValue(key,out val) && !String.IsNullOrWhiteSpace(val))return val.Trim();
+        }
+        return null;
+    }
+
+    public async Task<string> Run(){
+        var jpHeroT=LoadTable("JP/tables/hero.json");
+        var cnHeroT=LoadTable("CN/tables/hero.json");
+        var jpSoulT=LoadTable("JP/tables/soulessence.json");
+        var cnSoulT=LoadTable("CN/tables/soulessence.json");
+        var jpGachaT=LoadTable("JP/tables/gacha.json");
+        var cnGachaT=LoadTable("CN/tables/gacha.json");
+        await Task.WhenAll(jpHeroT,cnHeroT,jpSoulT,cnSoulT,jpGachaT,cnGachaT).ConfigureAwait(false);
+
+        var jpHero=jpHeroT.Result;var cnHero=cnHeroT.Result;
+        var jpSoul=jpSoulT.Result;var cnSoul=cnSoulT.Result;
+        var jpGacha=jpGachaT.Result;var cnGacha=cnGachaT.Result;
+        if(jpHero==null || jpHero.rows==null || jpSoul==null || jpSoul.rows==null || jpGacha==null || jpGacha.rows==null)
+            throw new InvalidDataException("Incomplete Azur Promilia tables");
+
+        var cnHeroMap=new Dictionary<int,string>();
+        if(cnHero!=null && cnHero.rows!=null){
+            foreach(var r in cnHero.rows){string v=Lookup(cnHero,r.name);if(v!=null)cnHeroMap[r.id]=v;}
+        }
+        var cnSoulMap=new Dictionary<int,string>();
+        if(cnSoul!=null && cnSoul.rows!=null){
+            foreach(var r in cnSoul.rows){string v=Lookup(cnSoul,r.name);if(v!=null)cnSoulMap[r.id]=v;}
+        }
+        var cnGachaMap=new Dictionary<int,string>();
+        if(cnGacha!=null && cnGacha.rows!=null){
+            foreach(var r in cnGacha.rows){string v=Lookup(cnGacha,r.gachaName);if(v!=null)cnGachaMap[r.gachaId]=v;}
+        }
+
+        var itemList=new List<StellaItem>();
+        var seenJp=new HashSet<string>(StringComparer.Ordinal);
+        int heroCount=0,soulCount=0;
+        foreach(var r in jpHero.rows.OrderBy(x=>x.id)){
+            string jp=Lookup(jpHero,r.name);
+            int stars=r.rarity+1;
+            if(String.IsNullOrWhiteSpace(jp) || stars<3 || stars>5 || !seenJp.Add(jp))continue;
+            string cn;cnHeroMap.TryGetValue(r.id,out cn);
+            itemList.Add(new StellaItem{id="h"+r.id,type="character",stars=stars,jp=jp,cn=cn});
+            heroCount++;
+        }
+        foreach(var r in jpSoul.rows.OrderBy(x=>x.id)){
+            string jp=Lookup(jpSoul,r.name);
+            int stars=r.rarity+1;
+            if(String.IsNullOrWhiteSpace(jp) || stars<3 || stars>5 || !seenJp.Add(jp))continue;
+            string cn;cnSoulMap.TryGetValue(r.id,out cn);
+            itemList.Add(new StellaItem{id="a"+r.id,type="anima",stars=stars,jp=jp,cn=cn});
+            soulCount++;
+        }
+        var bannerList=new List<StellaBanner>();
+        var seenBanner=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var r in jpGacha.rows.OrderBy(x=>x.gachaId)){
+            string jp=Lookup(jpGacha,r.gachaName);
+            if(String.IsNullOrWhiteSpace(jp))continue;
+            string sid=r.gachaType.ToString();
+            if(!seenBanner.Add(sid+"|"+jp))continue;
+            string cn;cnGachaMap.TryGetValue(r.gachaId,out cn);
+            bannerList.Add(new StellaBanner{jp=jp,cn=cn,storage=sid});
+        }
+        if(heroCount<10 || soulCount<30 || bannerList.Count<4)
+            throw new InvalidDataException("Incomplete Azur Promilia catalog");
+
+        var updated=new StellaCatalogData{
+            items=itemList.ToArray(),
+            storages=StellaCatalog.AzuproDefaultStorages,
+            banners=bannerList.ToArray()
+        };
+        string serialized=StellaCatalogUpdate.Format(updated);
+        string before=File.Exists(path)?File.ReadAllText(path,Encoding.UTF8):null;
+        bool same=before==serialized;
+        if(!same){
+            string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try{
+                File.WriteAllText(tmp,serialized,new UTF8Encoding(false));
+                if(StellaCatalog.Load(tmp,StellaCatalog.AzuproDefaultStorages).Items.Count<40)throw new InvalidDataException();
+                if(before==null)File.Move(tmp,path);
+                else File.Replace(tmp,path,path+".bak");
+            }finally{if(File.Exists(tmp))File.Delete(tmp);}
+        }
+        return same
+            ? L.F("词典已是最新，含 {0} 名角色、{1} 个アニマ、{2} 个卡池。","辞書は最新です（キャラクター {0}、アニマ {1}、ガチャ {2}）。","Dictionary is up to date ({0} Characters, {1} Anima, {2} banners).",heroCount,soulCount,bannerList.Count)
+            : L.F("词典已更新，含 {0} 名角色、{1} 个アニマ、{2} 个卡池。","辞書を更新しました（キャラクター {0}、アニマ {1}、ガチャ {2}）。","Dictionary updated ({0} Characters, {1} Anima, {2} banners).",heroCount,soulCount,bannerList.Count);
     }
  }
 }

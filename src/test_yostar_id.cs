@@ -89,6 +89,27 @@ namespace YostarDesktop {
         }finally{window.Close();}
     }
 
+    static void CheckLocalization(){
+        if(L.AppName!="Yostar Launcher" ||
+           L.DetectFromName("zh-CN")!=UiLang.Zh || L.DetectFromName("zh-Hant-TW")!=UiLang.Zh ||
+           L.DetectFromName("ja-JP")!=UiLang.Ja || L.DetectFromName("ja")!=UiLang.Ja ||
+           L.DetectFromName("en-US")!=UiLang.En || L.DetectFromName("de-DE")!=UiLang.En ||
+           L.DetectFromName("")!=UiLang.En)
+            throw new Exception("Localization language detection mismatch");
+        var previous=L.Current;
+        try{
+            L.Set(UiLang.Zh);
+            if(!L.ShowGachaNameControls || !L.ShowGachaAnalysis || L.UpdateTableBtn!="更新对照表" || L.UpdateDictBtn!="更新词典")
+                throw new Exception("Zh localization flags mismatch");
+            L.Set(UiLang.En);
+            if(!L.ShowGachaNameControls || L.ShowGachaAnalysis || L.UpdateTableBtn!="Update Table" || L.UpdateDictBtn!="Update Dict")
+                throw new Exception("En localization flags mismatch");
+            L.Set(UiLang.Ja);
+            if(L.ShowGachaNameControls || L.ShowGachaAnalysis)
+                throw new Exception("Ja localization flags mismatch");
+        }finally{L.Set(previous);}
+    }
+
     async Task CheckOperatorUpdate(string file){
         var keys=Store.Read<Dictionary<string,string>>(Path.Combine(Store.Root,"src","operator-keys.json"));
         var original=Store.Read<Dictionary<string,OperatorName>>(OperatorFile);
@@ -146,7 +167,9 @@ namespace YostarDesktop {
             if(File.ReadAllText(file)!=good || !AccountText("Feedback").Text.Contains("校验失败"))
                 throw new Exception("Incomplete update replaced the working table");
         }finally{File.Delete(file+".bak");}
+        CheckLocalization();
         CheckStellaOcrAndStore();
+        CheckAzuproOcrAndCatalog();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -247,6 +270,49 @@ namespace YostarDesktop {
                 throw new Exception("ssgacha JSON import failed");
         }finally{File.Delete(tmpJson);File.Delete(tmpImport);}
     }
+
+    static void CheckAzuproOcrAndCatalog(){
+        var catalog=StellaCatalog.Load(Path.Combine(Store.Root,"azupro-i18n.json"),StellaCatalog.AzuproDefaultStorages);
+        if(catalog.Items.Count<90 || catalog.Storages.Count!=5 || catalog.Banners.Count<5)
+            throw new Exception("Bundled azupro-i18n.json incomplete");
+        if(catalog.MatchItem("塗山小玉","character",5).id!="h101010" ||
+           catalog.MatchItem("メイドの羽休め","anima",4).id!="a10130" ||
+           catalog.MatchItem("リリィ","character",4).id!="h102001")
+            throw new Exception("Azupro catalog item matching failed");
+        if(catalog.MatchStorage("星弦の観測").id!="1" ||
+           catalog.MatchStorage("絆心の観測").id!="2" ||
+           catalog.MatchStorage("始源の観測").id!="8" ||
+           catalog.MatchStorage("恒常観測").id!="9" ||
+           catalog.MatchStorage("恒序観測").id!="10" ||
+           catalog.MatchStorage("恒常").id!="9" ||
+           catalog.MatchStorage("恒序").id!="10")
+            throw new Exception("Azupro storage disambiguation failed");
+        if(catalog.MatchBanner("桃花の契り","1")!="桃花の契り" ||
+           catalog.MatchBanner("花霞を胸に","2")!="花霞を胸に")
+            throw new Exception("Azupro banner match failed");
+        int stars;
+        string parsedName=AzuproOcr.ParseNameAndStars("塗山小玉(★5)",out stars);
+        if(parsedName!="塗山小玉" || stars!=5)
+            throw new Exception("Azupro ParseNameAndStars failed: "+parsedName+"/"+stars);
+        if(AzuproOcr.ParseNameAndStars("花ノ舞（★5）",out stars)!="花ノ舞" || stars!=5)
+            throw new Exception("Azupro full-width ParseNameAndStars failed");
+        if(AzuproOcr.ParseTime("2O26-12-01 O9:02")!="2026-12-01 09:02" ||
+           AzuproOcr.ParseTime("2026-11-26 19:19")!="2026-11-26 19:19")
+            throw new Exception("Azupro ParseTime normalization failed");
+        string azPath=StellaGachaStore.ArchivePath("AZUPRO_JP","DEMO-1005");
+        string stPath=StellaGachaStore.ArchivePath("StellaSora_JP","DEMO-1000");
+        if(!azPath.Contains("AZUPRO_JP") || !stPath.Contains("StellaSora_JP"))
+            throw new Exception("Game archive path routing mismatch");
+        int pg,tot;
+        if(!AzuproOcr.ParseLeveledPair("Page1（）/14",false,true,true,out pg,out tot) || pg!=10 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page1]/14",false,true,true,out pg,out tot) || pg!=11 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page1ー/14",false,true,true,out pg,out tot) || pg!=11 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page8/J4",false,false,true,out pg,out tot) || pg!=8 || tot!=14 ||
+           !AzuproOcr.ParseLeveledPair("Page]/12",true,false,true,out pg,out tot) || pg!=1 || tot!=12 ||
+           AzuproOcr.ParseLeveledPair("Page1/14",false,true,true,out pg,out tot) ||
+           AzuproOcr.ParseLeveledPair("Page1/1",false,false,true,out pg,out tot))
+            throw new Exception("Azupro ParseLeveledPair normalization or width guard failed");
+    }
  }
 
  internal sealed partial class YostarId {
@@ -303,6 +369,13 @@ namespace YostarDesktop {
             int status=200;
             string headers="Cache-Control: no-store\r\n";
             string body="<title>test</title>";
+            if(path=="/api/user/third/auth"){
+                if(!official || method!="GET" || new Uri(url).Query.Contains("authId="))unexpected=true;
+                e.Response=core.Environment.CreateWebResourceResponse(
+                    new MemoryStream(Encoding.UTF8.GetBytes("<title>in-app-google</title>")),
+                    200,"OK",headers+"Content-Type: text/html; charset=utf-8\r\n");
+                return;
+            }
             bool writeApi=path=="/api/device/delete" || path=="/api/transcode/gen";
             if(!official || (writeApi?method!="POST":method!="GET"))unexpected=true;
             if(path.StartsWith("/api/")){
@@ -419,6 +492,10 @@ namespace YostarDesktop {
             }else{
                 headers+="Content-Type: text/html; charset=utf-8\r\n";
                 if(path=="/")body+="<button>登録&amp;ログイン</button>";
+                if(path=="/login" && new Uri(url).Query.Contains("oauthToken=MOCK-GOOGLE-TOKEN")){
+                    signed=true;
+                    body+="<script>location.replace('/user');</script>";
+                }
                 if(path=="/user")body+="<button>ログアウト</button>";
             }
             e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(body)),
@@ -448,12 +525,69 @@ namespace YostarDesktop {
         CheckIdentity(true);
         await Until(()=>!checking,"guest response");
         Require(panel.IsVisible && !login.IsCompleted,"guest is not signed in");
-        signed=true;
-        core.Navigate(Store.Account+"user");
-        await Until(()=>login.IsCompleted && !panel.IsVisible,"verified account");
+
+        string extUrl,extId;
+        Require(TryBuildExternalGoogleAuthUrl("https://account.yostar.co.jp/api/user/third/auth?channel=google&action=third_login&path=/login",out extUrl,out extId) &&
+                !String.IsNullOrEmpty(extId) && extUrl.Contains("path=/google&authId="+extId),
+                "external google oauth URL builder");
+        string sampleAuthId=extId;
+        Require(!TryBuildExternalGoogleAuthUrl("https://account.yostar.co.jp/api/user/third/auth?channel=apple&action=third_login&path=/login",out extUrl,out extId) &&
+                !TryBuildExternalGoogleAuthUrl("https://account.yostar.co.jp/api/user/third/auth?channel=google&action=third_account_link&path=/login",out extUrl,out extId) &&
+                !TryBuildExternalGoogleAuthUrl("https://example.invalid/api/user/third/auth?channel=google&action=third_login",out extUrl,out extId),
+                "external google oauth URL filters");
+
+        string parsedCb,cbErr;
+        Require(TryParseExternalGoogleCallback("https://account.yostar.co.jp/google?action=third_login&channel=google&oauthToken=TOK%2B1%2F2%3D&authId="+sampleAuthId,sampleAuthId,out parsedCb,out cbErr) &&
+                parsedCb==Store.Account.TrimEnd('/')+"/login?action=third_login&channel=google&oauthToken=TOK%2B1%2F2%3D",
+                "parse encoded external google callback URL");
+        Require(TryParseExternalGoogleCallback("https://account.yostar.co.jp/google?action%3Dthird_login%26channel%3Dgoogle%26oauthToken%3DDOUBLE_TOK%26authId%3D"+sampleAuthId,sampleAuthId,out parsedCb,out cbErr) &&
+                parsedCb==Store.Account.TrimEnd('/')+"/login?action=third_login&channel=google&oauthToken=DOUBLE_TOK",
+                "parse double-encoded external google callback URL");
+        Require(!TryParseExternalGoogleCallback("https://account.yostar.co.jp/google?action=third_login&channel=google&oauthToken=TOK&authId=other",sampleAuthId,out parsedCb,out cbErr) && cbErr=="mismatch",
+                "reject mismatched authId");
+        Require(!TryParseExternalGoogleCallback("https://account.yostar.co.jp/google?action=third_login&channel=google&authId="+sampleAuthId,sampleAuthId,out parsedCb,out cbErr) && cbErr=="missing_token",
+                "reject missing oauthToken");
+        Require(!TryParseExternalGoogleCallback("https://account.yostar.co.jp/login?action=third_login&channel=google&oauthToken=TOK&authId="+sampleAuthId,sampleAuthId,out parsedCb,out cbErr) && cbErr=="invalid_url",
+                "reject non-/google path");
+        Require(!TryParseExternalGoogleCallback("https://example.invalid/google?action=third_login&channel=google&oauthToken=TOK&authId="+sampleAuthId,sampleAuthId,out parsedCb,out cbErr) && cbErr=="invalid_url",
+                "reject untrusted origin");
+
+        string launchedGoogle=null;
+        OpenExternalBrowser=u=>{ launchedGoogle=u; };
+        core.Navigate(Store.Account+"api/user/third/auth?channel=google&action=third_login&path=/login");
+        await Until(()=>launchedGoogle!=null && Find<StackPanel>("GoogleAuthBox").Visibility==Visibility.Visible && !IsWindowVisible(surface.Handle),
+                    "external google auth UI and browser launch");
+        Require(launchedGoogle.StartsWith(Store.Account+"api/user/third/auth?channel=google&action=third_login&path=/google&authId="),
+                "unexpected external google auth URL: "+launchedGoogle);
+
+        loaded=false;
+        ((IInvokeProvider)new ButtonAutomationPeer(Button("UseInAppGoogle")).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Until(()=>Find<StackPanel>("GoogleAuthBox").Visibility!=Visibility.Visible && loaded && IsWindowVisible(surface.Handle),
+                    "in-app google fallback navigation");
+
+        launchedGoogle=null;
+        core.Navigate(Store.Account+"api/user/third/auth?channel=google&action=third_login&path=/login");
+        await Until(()=>launchedGoogle!=null && Find<StackPanel>("GoogleAuthBox").Visibility==Visibility.Visible && !IsWindowVisible(surface.Handle),
+                    "re-intercept google oauth after one-shot fallback");
+        var authMatch=System.Text.RegularExpressions.Regex.Match(launchedGoogle,@"authId=([^&]+)");
+        Require(authMatch.Success,"missing authId in launched external google URL");
+        string activeAuthId=Uri.UnescapeDataString(authMatch.Groups[1].Value);
+
+        ReadClipboardText=()=>"https://account.yostar.co.jp/google?action=third_login&channel=google&oauthToken=BAD&authId=wrong-id";
+        ((IInvokeProvider)new ButtonAutomationPeer(Button("PasteGoogleUrl")).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Until(()=>Find<TextBlock>("GoogleAuthError").Visibility==Visibility.Visible,
+                    "invalid clipboard callback must display inline error");
+        Require(Find<StackPanel>("GoogleAuthBox").Visibility==Visibility.Visible,
+                "google auth box should stay open after invalid callback error");
+
+        ReadClipboardText=()=>Store.Account.TrimEnd('/')+"/google?action=third_login&channel=google&oauthToken=MOCK-GOOGLE-TOKEN&authId="+Uri.EscapeDataString(activeAuthId);
+        ((IInvokeProvider)new ButtonAutomationPeer(Button("PasteGoogleUrl")).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Until(()=>login.IsCompleted && !panel.IsVisible,"external google auth paste completion");
         var verified=await login;
-        Require(!IsWindowVisible(surface.Handle),"verification surface still visible");
-        Require(verified.nickname=="テスト名" && verified.game==null,"identity only");
+        Require(!IsWindowVisible(surface.Handle) && Find<StackPanel>("GoogleAuthBox").Visibility!=Visibility.Visible &&
+                Find<TextBox>("GoogleCallbackInput").Text=="",
+                "verification or google surface still visible");
+        Require(verified.nickname=="テスト名" && verified.game==null && !unexpected,"google oauth paste login");
         ulong verifiedPage=navigation;
 
         paths.Clear();
@@ -598,6 +732,7 @@ namespace YostarDesktop {
         owner.Loaded+=async(s,e)=>{
             try {
                 File.WriteAllText(log,"Loaded");
+                L.Set(UiLang.Zh);
                 using(var test=new YostarId(owner,host,Path.Combine(Store.Root,"src","YostarId.xaml"),
                       Path.Combine(work,Guid.NewGuid().ToString("N")))){
                     await test.CheckSession();

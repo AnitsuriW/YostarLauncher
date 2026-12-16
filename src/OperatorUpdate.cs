@@ -111,7 +111,8 @@ namespace YostarDesktop {
         var version=Encoding.ASCII.GetString(await fetch(RevisionUrl).ConfigureAwait(false)).Trim();
         if(!Regex.IsMatch(version,"^[0-9a-f]{40}$"))throw new InvalidDataException();
         var before=ReadLocal();
-        if(verifiedVersion==version && before==verifiedText)return "干员名对照表已是最新。";
+        if(verifiedVersion==version && before==verifiedText)
+            return L.T("干员名对照表已是最新。","オペレーター対応表は最新です。","Operator table is already up to date.");
         var regions=await Task.WhenAll(Names(version,"cn"),Names(version,"jp")).ConfigureAwait(false);
         var updated=Join(regions[0],regions[1]);
         var previous=Store.Read<Dictionary<string,OperatorName>>(path);
@@ -137,8 +138,9 @@ namespace YostarDesktop {
         }
         verifiedText=ReadLocal();
         verifiedVersion=version;
-        return (same?"对照表已是最新":"对照表已更新")+"，共 "+updated.Count+" 条，其中 "+
-            updated.Values.Count(o=>o.jp!=null)+" 条有日文名。";
+        return same
+            ? L.F("对照表已是最新，共 {0} 条，其中 {1} 条有日文名。","対応表は最新です（全 {0} 件、うち日本語 {1} 件）。","Table is up to date ({0} entries, {1} with Japanese names).",updated.Count,updated.Values.Count(o=>o.jp!=null))
+            : L.F("对照表已更新，共 {0} 条，其中 {1} 条有日文名。","対応表を更新しました（全 {0} 件、うち日本語 {1} 件）。","Table updated ({0} entries, {1} with Japanese names).",updated.Count,updated.Values.Count(o=>o.jp!=null));
     }
  }
 }

@@ -15,7 +15,12 @@ namespace YostarDesktop {
     public bool italic,fallback,matched;
     public FontAsset[] sources;
     public FontFamily family;
-    public string label;
+    internal string labelBase;
+    public string label {
+        get {
+            return labelBase+(fallback?L.T("（替代）","（代替）"," (fallback)"):!matched?L.T("（沿用标题）","（見出し流用）"," (same as title)"):"");
+        }
+    }
     static readonly Assembly assembly=Assembly.GetExecutingAssembly();
     public void Prepare(){
         var names=new List<string>();
@@ -42,7 +47,7 @@ namespace YostarDesktop {
         if(names.Count==0){fallback=true;labels.Add("Noto Sans JP");}
         names.Add("Noto Sans JP, Meiryo, Yu Gothic");
         family=new FontFamily(String.Join(", ",names));
-        label=String.Join(", ",labels.Distinct().Take(2))+(fallback?"（替代）":!matched?"（沿用标题）":"");
+        labelBase=String.Join(", ",labels.Distinct().Take(2));
     }
  }
  internal sealed partial class Desktop {
@@ -51,7 +56,7 @@ namespace YostarDesktop {
     bool Original(string role){
         return !faces[active.id].ContainsKey(role);
     }
-    string Label(string role){return Original(role)?"原版启动器":Face(role).label;}
+    string Label(string role){return Original(role)?L.T("原版启动器","公式ランチャー","Original launcher"):Face(role).label;}
     readonly Dictionary<string,Dictionary<string,NewsFace>> faces=LoadFaces();
     static Dictionary<string,Dictionary<string,NewsFace>> LoadFaces(){
         using(var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("map.json")){
@@ -70,7 +75,9 @@ namespace YostarDesktop {
         return t;
     }
     string FontSummary(){
-        return siteFonts?"本地字体\n栏目  "+Label("tab")+"\n标题  "+Label("title")+"\n日期  "+Label("date"):"原版字体";
+        return siteFonts
+            ? L.F("本地字体\n栏目  {0}\n标题  {1}\n日期  {2}","ローカルフォント\nタブ  {0}\n見出し  {1}\n日付  {2}","Bundled Fonts\nTab  {0}\nTitle  {1}\nDate  {2}",Label("tab"),Label("title"),Label("date"))
+            : L.T("原版字体","元のフォント","Default fonts");
     }
     void ToggleFonts(){
         siteFonts=!siteFonts;Paint();

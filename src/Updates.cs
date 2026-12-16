@@ -15,11 +15,11 @@ namespace YostarDesktop {
     public string Label {
         get {
             switch(state){
-                case "checking":return "检查文件  "+percent+"%";
-                case "downloading":return "下载中  "+percent+"%";
-                case "installing":return "正在安装";
-                case "pausing":return "正在暂停";
-                default:return "正在连接";
+                case "checking":return L.F("检查文件  {0}%","ファイル確認中  {0}%","Checking  {0}%",percent);
+                case "downloading":return L.F("下载中  {0}%","ダウンロード中  {0}%","Downloading  {0}%",percent);
+                case "installing":return L.T("正在安装","インストール中","Installing");
+                case "pausing":return L.T("正在暂停","一時停止中","Pausing");
+                default:return L.T("正在连接","接続中","Connecting");
             }
         }
     }
@@ -46,7 +46,7 @@ namespace YostarDesktop {
     }
     public static async Task CheckLauncher(Game g) {
         g.LauncherLatest=null;
-        g.LauncherStatus="检查中";
+        g.LauncherStatus=L.T("检查中","確認中","Checking");
         try {
             var info=FileVersionInfo.GetVersionInfo(g.LauncherExe);
             string local=String.Format("{0}.{1}.{2}",info.FileMajorPart,info.FileMinorPart,info.FileBuildPart);
@@ -60,19 +60,19 @@ namespace YostarDesktop {
             if(Newer(latest,local)){
                 g.LauncherLatest=latest;
                 g.LauncherStatus+="  →  v"+latest;
-            } else g.LauncherStatus+="  ·  已是最新";
-        } catch(Exception){g.LauncherStatus="检查失败";}
+            } else g.LauncherStatus+=L.T("  ·  已是最新","  ·  最新","  ·  Up to date");
+        } catch(Exception){g.LauncherStatus=L.T("检查失败","確認失敗","Check failed");}
     }
     public static string InstallError(string reason) {
         switch(reason){
-            case "space":return "磁盘空间不足";
-            case "checksum":return "文件校验失败，请重试";
-            case "path":case "occupied":return "安装目录冲突，请选择其他目录";
-            case "version":return "官方启动配置已变化，请检查更新";
-            case "manifest":return "官方文件清单无效";
-            case "locked":return "已有下载任务正在运行";
-            case "access":return "文件被占用或目录不可写";
-            default:return "下载未完成，请检查网络后重试";
+            case "space":return L.T("磁盘空间不足","ディスク容量が不足しています。","Insufficient disk space.");
+            case "checksum":return L.T("文件校验失败，请重试","ファイルの整合性チェックに失敗しました。再試行してください。","File checksum verification failed. Please retry.");
+            case "path":case "occupied":return L.T("安装目录冲突，请选择其他目录","インストール先が競合しています。別のフォルダを選択してください。","Installation folder conflict. Please choose another folder.");
+            case "version":return L.T("官方启动配置已变化，请检查更新","公式起動設定が変更されました。更新を確認してください。","Official launch configuration changed. Please check for updates.");
+            case "manifest":return L.T("官方文件清单无效","公式ファイルマニフェストが無効です。","Invalid official file manifest.");
+            case "locked":return L.T("已有下载任务正在运行","別のダウンロードタスクが実行中です。","Another download task is already running.");
+            case "access":return L.T("文件被占用或目录不可写","ファイルが使用中かフォルダに書き込めません。","File in use or directory is not writable.");
+            default:return L.T("下载未完成，请检查网络后重试","ダウンロードが完了しませんでした。ネットワークを確認して再試行してください。","Download incomplete. Check your network and retry.");
         }
     }
     public static async Task<Transfer> InstallGame(Game g,Action changed) {
