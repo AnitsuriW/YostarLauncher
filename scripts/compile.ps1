@@ -14,11 +14,12 @@ foreach ($dll in 'PresentationCore','PresentationFramework','WindowsBase','UIAut
     $refs += Join-Path $framework ('WPF\' + $dll + '.dll')
 }
 $refArgs = $refs | ForEach-Object { '/reference:' + $_ }
-$refArgs += "/resource:$PSScriptRoot\account-read.js,account-read.js"
-$refArgs += "/resource:$PSScriptRoot\operator-keys.json,operator-keys.json"
-$sources = 'Localization','Fonts','Start','Content','Artwork','Logos','Updates','YostarId','AccountPanel','Gacha','OperatorUpdate','StellaCatalog','StellaOcr','AzuproOcr','StellaGachaStore','StellaGacha' | ForEach-Object { Join-Path $PSScriptRoot "$_.cs" }
+$src=Join-Path $root 'src'
+$refArgs += "/resource:$src\account\account-read.js,account-read.js"
+$refArgs += "/resource:$root\config\operator-keys.json,operator-keys.json"
+$sources = 'app/Localization.cs','app/Fonts.cs','app/Start.cs','app/Content.cs','app/Artwork.cs','app/Logos.cs','app/Updates.cs','account/YostarId.cs','account/AccountPanel.cs','gacha/Gacha.cs','gacha/OperatorUpdate.cs','gacha/StellaCatalog.cs','gacha/StellaOcr.cs','gacha/AzuproOcr.cs','gacha/StellaGachaStore.cs','gacha/StellaGacha.cs' | ForEach-Object { Join-Path $src $_ }
 if ($TestYostarId) {
-    $sources += Join-Path $PSScriptRoot 'test_yostar_id.cs'
+    $sources += Join-Path $root 'tests\test_yostar_id.cs'
     $refArgs += '/main:YostarDesktop.YostarId'
 }
 & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /nowarn:0649 "/out:$target" "/win32icon:$root\assets\app.ico" $refArgs $Resources $sources

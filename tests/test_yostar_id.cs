@@ -111,7 +111,7 @@ namespace YostarDesktop {
     }
 
     async Task CheckOperatorUpdate(string file){
-        var keys=Store.Read<Dictionary<string,string>>(Path.Combine(Store.Root,"src","operator-keys.json"));
+        var keys=Store.Read<Dictionary<string,string>>(Path.Combine(Store.Root,"config","operator-keys.json"));
         var original=Store.Read<Dictionary<string,OperatorName>>(OperatorFile);
         var json=new JavaScriptSerializer();
         var release=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -173,7 +173,7 @@ namespace YostarDesktop {
     }
 
     static void CheckStellaOcrAndStore(){
-        var catalog=StellaCatalog.Load(Path.Combine(Store.Root,"stella-i18n.json"));
+        var catalog=StellaCatalog.Load(Path.Combine(Store.Root,"dicts","stella-i18n.json"));
         if(catalog.Items.Count<150 || catalog.Storages.Count<6 || catalog.Banners.Count<40)
             throw new Exception("Bundled stella-i18n.json incomplete");
         if(catalog.MatchItem("長開","disc",3).jp!="長閑" ||
@@ -272,7 +272,7 @@ namespace YostarDesktop {
     }
 
     static void CheckAzuproOcrAndCatalog(){
-        var catalog=StellaCatalog.Load(Path.Combine(Store.Root,"azupro-i18n.json"),StellaCatalog.AzuproDefaultStorages);
+        var catalog=StellaCatalog.Load(Path.Combine(Store.Root,"dicts","azupro-i18n.json"),StellaCatalog.AzuproDefaultStorages);
         if(catalog.Items.Count<90 || catalog.Storages.Count!=5 || catalog.Banners.Count<5)
             throw new Exception("Bundled azupro-i18n.json incomplete");
         if(catalog.MatchItem("塗山小玉","character",5).id!="h101010" ||
@@ -733,7 +733,7 @@ namespace YostarDesktop {
             try {
                 File.WriteAllText(log,"Loaded");
                 L.Set(UiLang.Zh);
-                using(var test=new YostarId(owner,host,Path.Combine(Store.Root,"src","YostarId.xaml"),
+                using(var test=new YostarId(owner,host,Path.Combine(Store.Root,"src","ui","YostarId.xaml"),
                       Path.Combine(work,Guid.NewGuid().ToString("N")))){
                     await test.CheckSession();
                 }

@@ -7,7 +7,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 os.environ.setdefault('OPENCV_IO_MAX_IMAGE_PIXELS','32000000')
 from logo_match import cv, np, read, references, evidence
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT/'data'/'logos'
 LINK = re.compile(r"""(?:https://|//|/|\.\.?/)?[\w./@%+~-]+\.(?:css|m?js|png|webp|avif|svg)(?:\?[^"'()\s<>]*)?""",re.I)
 TITLE = re.compile(r'logo|title|brand|slogan|loading-center|logotype|kv[-_.]|wordmark',re.I)
@@ -96,7 +96,7 @@ def rendered(game):
             shutil.copy2(f,engine/f.name)
     if not (engine/'locales').exists():
         shutil.copytree(ROOT/'runtime/locales',engine/'locales')
-    shutil.copy2(ROOT/'src/logo-discovery.js',app/'main.js')
+    shutil.copy2(ROOT/'scripts/logos/logo-discovery.js',app/'main.js')
     (app/'package.json').write_text(json.dumps(dict(name='logo-discovery',main='main.js',version='1.0.0')))
     env=dict(os.environ,YOSTAR_LOGO_DIR=str(folder),YOSTAR_LOGO_SITE=game['site'])
     env.pop('ELECTRON_RUN_AS_NODE',None)
@@ -217,7 +217,7 @@ def collect(game,inspect=False):
 
 if __name__=='__main__':
     OUT.mkdir(parents=True,exist_ok=True)
-    games=json.loads((ROOT/'src/games.json').read_text(encoding='utf-8-sig'))
+    games=json.loads((ROOT/'config/games.json').read_text(encoding='utf-8-sig'))
     if len(sys.argv)==3 and sys.argv[1]=='--inspect':
         game=next(g for g in games if g['id']==sys.argv[2])
         sys.exit(0 if collect(game,True) else 1)

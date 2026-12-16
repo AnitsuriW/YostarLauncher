@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import struct
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / 'assets'
 ASSETS.mkdir(exist_ok=True)
 
@@ -136,6 +136,6 @@ def export_game(tag):
     print(tag,seed.get('cover','default'),len(tabs),'tabs',len(banners),'banners')
 
 if __name__ == '__main__':
-    for game in json.loads((ROOT/'src/games.json').read_text(encoding='utf8')):
+    for game in json.loads((ROOT/'config/games.json').read_text(encoding='utf8')):
         export_game(game['id'])
 

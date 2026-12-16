@@ -1,14 +1,16 @@
 import hashlib
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import logo_sources as sources
-from logo_match import classify, cv, np, read
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT/'assets'
+sys.path.insert(0, str(ROOT/'scripts'/'logos'))
+import logo_sources as sources
+from logo_match import classify, cv, np, read
 
 class Logos(unittest.TestCase):
     def test_azupro_uses_local_launcher_only(self):

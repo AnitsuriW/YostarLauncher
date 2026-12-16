@@ -91,7 +91,7 @@ namespace YostarDesktop {
 
     void InitAccount(){
         if(accountPanel!=null)return;
-        using(var input=File.OpenRead(Src("AccountPanel.xaml")))accountPanel=(Grid)XamlReader.Load(input);
+        using(var input=File.OpenRead(Ui("AccountPanel.xaml")))accountPanel=(Grid)XamlReader.Load(input);
         ApplyAccountLocalization();
         Get<Border>("AccountShade").Child=accountPanel;
         Part<Image>("Brand").Source=sidebarLogo;
@@ -259,7 +259,7 @@ namespace YostarDesktop {
             if(yostar==null){
                 var profile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                                          "YostarLauncher","YostarID-JP");
-                yostar=new YostarId(window,accountPanel,Src("YostarId.xaml"),profile);
+                yostar=new YostarId(window,accountPanel,Ui("YostarId.xaml"),profile);
             }
             var result=await ShowLogin();
             if(result==null){Command("Verify").Focus();return;}
