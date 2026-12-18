@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -11,7 +13,65 @@ namespace YostarDesktop {
     public int percent;
     public long? received,total;
     internal string PauseFile;
+    public double BytesPerSec;
     public bool CanPause {get{return state!="installing" && state!="pausing";}}
+    public double Ratio {
+        get {
+            if(state=="installing")return 1.0;
+            if(received.HasValue && total.HasValue && total.Value>0)
+                return Math.Max(0.0,Math.Min(1.0,(double)received.Value/total.Value));
+            return Math.Max(0.0,Math.Min(1.0,percent/100.0));
+        }
+    }
+    public double? RemainingSeconds {
+        get {
+            if(state=="downloading" && BytesPerSec>1024.0 && received.HasValue && total.HasValue && total.Value>received.Value)
+                return (total.Value-received.Value)/BytesPerSec;
+            return null;
+        }
+    }
+    public string CardTitle {
+        get {
+            switch(state){
+                case "downloading":return L.T("正在下载","ダウンロード中","Downloading");
+                case "checking":return L.T("校验文件中","ファイル確認中","Checking Files");
+                case "installing":return L.T("正在安装","インストール中","Installing");
+                case "pausing":return L.T("正在暂停","一時停止中","Pausing");
+                case "paused":return L.T("下载已暂停","一時停止中","Download Paused");
+                default:return L.T("正在连接","接続中","Connecting");
+            }
+        }
+    }
+    public string SizeText {
+        get {
+            if(received.HasValue && total.HasValue && total.Value>0)
+                return String.Format("({0} / {1})",FormatBytes(received.Value),FormatBytes(total.Value));
+            if(state=="checking")return L.T("正在核对本地文件","ローカルファイルを確認中","Verifying local files");
+            if(state=="installing")return L.T("正在应用游戏文件","ゲームファイルを適用中","Applying game files");
+            return "";
+        }
+    }
+    public static string FormatBytes(long bytes) {
+        if(bytes<0)return "0 B";
+        if(bytes<1024L)return bytes+" B";
+        if(bytes<1024L*1024L)return String.Format(CultureInfo.InvariantCulture,"{0:0.#} KB",bytes/1024.0);
+        if(bytes<1024L*1024L*1024L)return String.Format(CultureInfo.InvariantCulture,"{0:0.#} MB",bytes/(1024.0*1024.0));
+        double gb=bytes/(1024.0*1024.0*1024.0);
+        return String.Format(CultureInfo.InvariantCulture,gb>=10.0?"{0:0.0} GB":"{0:0.00} GB",gb);
+    }
+    public static string FormatSpeed(double bytesPerSec) {
+        if(bytesPerSec<=0.0 || Double.IsNaN(bytesPerSec) || Double.IsInfinity(bytesPerSec))return "-- MB/s";
+        if(bytesPerSec<1024.0)return String.Format(CultureInfo.InvariantCulture,"{0:0} B/s",bytesPerSec);
+        if(bytesPerSec<1024.0*1024.0)return String.Format(CultureInfo.InvariantCulture,"{0:0.#} KB/s",bytesPerSec/1024.0);
+        if(bytesPerSec<1024.0*1024.0*1024.0)return String.Format(CultureInfo.InvariantCulture,"{0:0.#} MB/s",bytesPerSec/(1024.0*1024.0));
+        return String.Format(CultureInfo.InvariantCulture,"{0:0.##} GB/s",bytesPerSec/(1024.0*1024.0*1024.0));
+    }
+    public static string FormatEta(double? seconds) {
+        if(!seconds.HasValue || seconds.Value<0.0 || Double.IsNaN(seconds.Value) || Double.IsInfinity(seconds.Value))
+            return "--:--:--";
+        int s=(int)Math.Ceiling(Math.Min(359999.0,seconds.Value));
+        return String.Format(CultureInfo.InvariantCulture,"{0:00}:{1:00}:{2:00}",s/3600,(s%3600)/60,s%60);
+    }
     public string Label {
         get {
             switch(state){
@@ -27,6 +87,45 @@ namespace YostarDesktop {
         if(!CanPause)return;
         File.WriteAllText(PauseFile,"");
         state="pausing";
+        BytesPerSec=0.0;
+    }
+ }
+ internal sealed class TransferSpeedTracker {
+    readonly Queue<KeyValuePair<double,long>> samples=new Queue<KeyValuePair<double,long>>();
+    long lastTotal;
+    double lastSpeed;
+    public void Update(Transfer progress,double nowSeconds) {
+        if(progress==null)return;
+        if(progress.total.HasValue && progress.total.Value>0)lastTotal=progress.total.Value;
+        if(progress.state=="installing"){
+            samples.Clear();
+            lastSpeed=0.0;
+            progress.BytesPerSec=0.0;
+            if(!progress.total.HasValue && lastTotal>0){
+                progress.received=lastTotal;
+                progress.total=lastTotal;
+                progress.percent=100;
+            }
+            return;
+        }
+        if(progress.state!="downloading" || !progress.received.HasValue){
+            samples.Clear();
+            lastSpeed=0.0;
+            progress.BytesPerSec=0.0;
+            return;
+        }
+        long rec=progress.received.Value;
+        if(samples.Count>0 && rec<samples.Peek().Value){
+            samples.Clear();
+            lastSpeed=0.0;
+        }
+        samples.Enqueue(new KeyValuePair<double,long>(nowSeconds,rec));
+        while(samples.Count>2 && nowSeconds-samples.Peek().Key>4.0)samples.Dequeue();
+        var oldest=samples.Peek();
+        double dt=nowSeconds-oldest.Key;
+        long db=rec-oldest.Value;
+        if(dt>=0.4)lastSpeed=db>0?db/dt:0.0;
+        progress.BytesPerSec=lastSpeed;
     }
  }
  internal static partial class Store {
@@ -83,6 +182,8 @@ namespace YostarDesktop {
         start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
         Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,parent=Process.GetCurrentProcess().Id});
         g.Transfer=new Transfer{PauseFile=pause};
+        var watch=Stopwatch.StartNew();
+        var tracker=new TransferSpeedTracker();
         try {
             changed();
             using(var proc=Process.Start(start)){
@@ -91,11 +192,16 @@ namespace YostarDesktop {
                     var progress=Read<Transfer>(result);
                     if(progress==null || g.Transfer.state=="pausing")continue;
                     progress.PauseFile=pause;
+                    tracker.Update(progress,watch.Elapsed.TotalSeconds);
                     g.Transfer=progress;
                     changed();
                 }
-                if(proc.ExitCode==3)return new Transfer{state="error",reason="locked"};
-                return Read<Transfer>(result)??new Transfer{state="error"};
+                var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(Read<Transfer>(result)??new Transfer{state="error"});
+                if(finalResult.state=="paused" && g.Transfer!=null)
+                    g.LastTransfer=new Transfer{state="paused",percent=g.Transfer.percent,received=g.Transfer.received,total=g.Transfer.total};
+                else if(finalResult.state=="done")
+                    g.LastTransfer=null;
+                return finalResult;
             }
         } finally {
             g.Transfer=null;
