@@ -115,17 +115,17 @@ namespace YostarDesktop {
         Visible("Refresh",true);
         Visible("Loading",false);
         Command("Refresh").IsEnabled=true;
-        Command("Refresh").ToolTip=L.T("重新读取本地抽卡记录与词典","ローカル履歴と辞書を再読み込み","Reload local archive and dictionary");
+        Command("Refresh").ToolTip=L.T("重新读取抽卡记录与词典","ガチャ履歴と辞書を再読み込み","Reload gacha history and dictionary");
         Part<Border>("Drawer").Width=710;
         Part<Border>("GameIcon").Background=new ImageBrush(Store.Image(Path.Combine(active.Assets,"icon.png"))){Stretch=Stretch.UniformToFill};
         AccountText("GameTitle").Text=active.DisplayName;
         string uid=!direct && selectedGame!=null && selectedGame.key==active.accountKey && !String.IsNullOrWhiteSpace(selectedGame.uid)
             ? selectedGame.uid : null;
-        AccountText("Nickname").Text=String.IsNullOrEmpty(nickname)?L.T("本地 OCR 存档","ローカル OCR","Local OCR"):nickname;
+        AccountText("Nickname").Text=String.IsNullOrEmpty(nickname)?active.DisplayName:nickname;
         AccountText("Title").Text=L.GachaTitle;
         AccountText("Summary").Text=uid!=null
-            ? L.F("UID  {0}  ·  本地 OCR 存档","UID  {0}  ·  ローカル OCR","UID  {0}  ·  Local OCR",uid)
-            : L.T("本地 OCR 存档（支持窗口监测、拖入截图或 JSON）","ローカル OCR 履歴（ウィンドウ監視・画像ドロップ・JSON 対応）","Local OCR archive (supports live window monitor, screenshots & JSON)");
+            ? ("UID  "+uid)
+            : L.T("支持窗口监测、拖入截图或 JSON 导入","ウィンドウ監視・画像ドロップ・JSON 読込に対応","Supports live window monitor, screenshots & JSON");
         Feedback("");
 
         AccountText("GachaLangLabel").Text=L.T("名称","","Names");
@@ -144,7 +144,7 @@ namespace YostarDesktop {
         Command("StellaMonitor").ToolTip=L.F(
             "实时监测 {0} 游戏窗口，在游戏内翻页自动识别并去重保存",
             "{0} ウィンドウを監視し、ゲーム内でページをめくると自動で認識・重複除外して保存します",
-            "Watch the {0} window and automatically OCR and deduplicate pages as you browse",active.DisplayName);
+            "Watch the {0} window and automatically capture and deduplicate pages as you browse",active.DisplayName);
         Part<Grid>("GachaPanel").AllowDrop=true;
         Visible("GachaPanel",true);
         Visible("GachaFallback",false);
@@ -814,9 +814,9 @@ namespace YostarDesktop {
         string label=stellaCatalog.DisplayStorage(poolId,L.ShowGachaNameControls && GachaChinese.IsChecked==true);
         if(!check && !await ShowAppDialogAsync(
             L.T("清空当前池记录","選択中の履歴を消去","Clear Current Pool"),
-            L.F("清空「{0}」当前保存的 {1} 条本地记录？\n清空后可重新扫描该卡池。",
-                "「{0}」のローカル履歴（{1} 件）をすべて消去しますか？\n消去後に再スキャンできます。",
-                "Clear all {1} local record(s) in \"{0}\"?\nYou can re-scan this banner afterward.",label,list.Count),
+            L.F("清空「{0}」当前保存的 {1} 条记录？\n清空后可重新扫描该卡池。",
+                "「{0}」の履歴（{1} 件）をすべて消去しますか？\n消去後に再スキャンできます。",
+                "Clear all {1} record(s) in \"{0}\"?\nYou can re-scan this banner afterward.",label,list.Count),
             L.T("清空","消去","Clear"),L.Cancel,true))return;
         if(!stellaGachaMode || stellaMonitoring || stellaArchive==null || stellaStorageId!=poolId)return;
         stellaArchive.pools[stellaStorageId]=new List<StellaDraw>();
@@ -824,7 +824,7 @@ namespace YostarDesktop {
         stellaPage=1;
         if(!check && !String.IsNullOrEmpty(stellaArchivePath))StellaGachaStore.Save(stellaArchivePath,stellaArchive);
         RenderStellaView();
-        Feedback(L.F("已清空「{0}」的本地记录。","「{0}」のローカル履歴を消去しました。","Cleared local records for \"{0}\".",label));
+        Feedback(L.F("已清空「{0}」的记录。","「{0}」の履歴を消去しました。","Cleared records for \"{0}\".",label));
     }
 
     async void UpdateStellaCatalog(){

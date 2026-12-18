@@ -77,15 +77,15 @@ namespace YostarDesktop {
         System.Windows.Automation.AutomationProperties.SetName(Command("Copy"),L.T("复制游戏用户 ID 和引继码","ゲームユーザーID と引継ぎコードをコピー","Copy User ID and Transfer Code"));
         System.Windows.Automation.AutomationProperties.SetName(Command("CardClose"),L.Close);
         Command("StellaCapture").Content=L.T("抓取当前页","現在ページ取得","Capture Page");
-        Command("StellaCapture").ToolTip=L.T("手动抓取当前游戏窗口中的抽卡历史页","現在のゲーム画面の履歴ページを手動で読み取ります","Capture and OCR the current in-game gacha history page");
+        Command("StellaCapture").ToolTip=L.T("手动抓取当前游戏窗口中的抽卡历史页","現在のゲーム画面の履歴ページを手動で読み取ります","Capture the current in-game gacha history page");
         Command("StellaImportImages").Content=L.T("导入截图","画像読込","Import Images");
         Command("StellaImportImages").ToolTip=L.T("批量导入游戏抽卡历史截图（也可直接拖入面板）","履歴スクリーンショットを一括読み込みします（ドラッグ＆ドロップ対応）","Import gacha history screenshots (or drag and drop here)");
         Command("StellaImportJson").Content=L.T("导入 JSON","JSON 読込","Import JSON");
         Command("StellaImportJson").ToolTip=L.T("导入本启动器备份或 StellaDB / ssgacha 导出的 JSON","バックアップまたは StellaDB / ssgacha の JSON を読み込みます","Import Yostar Launcher backup or StellaDB / ssgacha JSON");
         Command("StellaExportJson").Content=L.T("导出 JSON","JSON 出力","Export JSON");
-        Command("StellaExportJson").ToolTip=L.T("导出当前本地抽卡记录备份","現在のローカル履歴を JSON に出力します","Export local gacha history backup");
+        Command("StellaExportJson").ToolTip=L.T("导出当前抽卡记录备份","現在のガチャ履歴を JSON に出力します","Export gacha history backup");
         Command("StellaClearPool").Content=L.T("清空","消去","Clear");
-        Command("StellaClearPool").ToolTip=L.T("清空当前选中卡池的本地记录（用于重新完整扫描）","現在選択中のガチャのローカル履歴を消去します","Clear local records for the selected banner");
+        Command("StellaClearPool").ToolTip=L.T("清空当前选中卡池的记录（用于重新完整扫描）","現在選択中のガチャの履歴を消去します","Clear records for the selected banner");
         System.Windows.Automation.AutomationProperties.SetName(Command("StellaSoundToggle"),L.T("翻页提示音","取得完了音","Capture Chime"));
     }
 
