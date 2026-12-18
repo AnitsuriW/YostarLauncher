@@ -171,6 +171,7 @@ namespace YostarDesktop {
         CheckStellaOcrAndStore();
         CheckAzuproOcrAndCatalog();
         CheckTransferProgress();
+        CheckArkGachaStore();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -356,6 +357,69 @@ namespace YostarDesktop {
         tracker.Update(t3,3.0);
         if(t3.total!=1073741824L || t3.received!=1073741824L || t3.percent!=100 || t3.Ratio!=1.0 || t3.BytesPerSec!=0.0)
             throw new Exception("Installing state transition failed");
+    }
+
+    static void CheckArkGachaStore(){
+        Func<string,string,string,int,GachaDraw> make=(nm,pl,tm,st)=>new GachaDraw{name=nm,pool=pl,time=tm,stars=st};
+        var existingSameSec=new List<GachaDraw>{
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("クオーラ","テスト","2026-12-01 18:30:00",4)
+        };
+        var fetchedNewOnTop=new List<GachaDraw>{
+            make("アーミヤ","テスト","2026-12-02 10:00:00",5),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3)
+        };
+        int added,overlap;
+        var merged1=ArkGachaStore.MergePool(existingSameSec,fetchedNewOnTop,out added,out overlap);
+        if(added!=1 || overlap!=3 || merged1.Count!=5 || merged1[0].name!="アーミヤ" || merged1[4].name!="クオーラ")
+            throw new Exception("Same-second duplicate operator preservation failed");
+        if(!ArkGachaStore.ReachedAnchor(existingSameSec,overlap,true,5,merged1.Count) ||
+           ArkGachaStore.ReachedAnchor(existingSameSec,overlap,false,5,merged1.Count))
+            throw new Exception("ReachedAnchor complete-flag check failed");
+
+        var initialPartial=Enumerable.Range(0,10).Select(i=>make("op"+i,"テスト",new DateTime(2026,12,1,12,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),3)).ToList();
+        var full25=Enumerable.Range(-5,25).Select(i=>make("op"+i,"テスト",new DateTime(2026,12,1,12,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),3)).ToList();
+        var mergedFull=ArkGachaStore.MergePool(initialPartial,full25,out added,out overlap);
+        if(overlap!=10 || added!=15 || mergedFull.Count!=25 || mergedFull[0].name!="op-5" || mergedFull[24].name!="op19")
+            throw new Exception("Interrupted initial scan replacement failed");
+
+        var oldArchive=new List<GachaDraw>{make("古参","旧池","2026-01-01 10:00:00",6)};
+        var postHiatus=new List<GachaDraw>{make("新参","新池","2026-12-18 10:00:00",5)};
+        var mergedHiatus=ArkGachaStore.MergePool(oldArchive,postHiatus,out added,out overlap);
+        if(overlap!=0 || added!=1 || mergedHiatus.Count!=2 || mergedHiatus[0].name!="新参" || mergedHiatus[1].name!="古参")
+            throw new Exception("Long hiatus disjoint prepend failed");
+
+        var archive20=Enumerable.Range(0,20).Select(i=>make("keep"+i,"恒常",new DateTime(2026,10,1,12,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),4)).ToList();
+        var serverTrimmed10=archive20.Take(10).Select(ArkGachaStore.Clone).ToList();
+        var mergedTrimmed=ArkGachaStore.MergePool(archive20,serverTrimmed10,out added,out overlap);
+        if(added!=0 || overlap!=10 || mergedTrimmed.Count!=20)
+            throw new Exception("Expired tail trim lost local history");
+
+        string tmpDir=Path.Combine(Store.Root,"work","yostar-id-tests","ark-store-test-"+Guid.NewGuid().ToString("N"));
+        string file=Path.Combine(tmpDir,"12345.json");
+        try{
+            var arch=new ArkArchive{uid="12345"};
+            arch.pools["リミテッドスカウト"]=mergedFull;
+            arch.pools["限定コラボ"]=new List<GachaDraw>{make("コラボ限定","コラボ","2025-11-01 12:00:00",6)};
+            arch.MarkComplete("リミテッドスカウト");
+            ArkGachaStore.Save(file,arch);
+            arch.pools["リミテッドスカウト"]=mergedHiatus;
+            ArkGachaStore.Save(file,arch);
+            var reloaded=ArkGachaStore.Load(file,"12345");
+            if(!File.Exists(file+".bak") || !reloaded.IsComplete("リミテッドスカウト") ||
+               reloaded.GetPool("リミテッドスカウト").Count!=2 || reloaded.GetPool("限定コラボ").Count!=1)
+                throw new Exception("ArkArchive Save/Load/.bak verification failed");
+            var menu=ArkGachaStore.MergePoolTypes(new GachaMenu{defaultIndex=1,types=new[]{"スタンダードスカウト","リミテッドスカウト"}},reloaded);
+            if(menu.defaultIndex!=1 || menu.types.Length!=3 || menu.types[2]!="限定コラボ")
+                throw new Exception("MergePoolTypes did not preserve expired pool");
+            var pg2=ArkGachaStore.BuildPage("リミテッドスカウト",mergedFull,2);
+            if(pg2.index!=2 || pg2.count!=25 || pg2.rows.Length!=10 || pg2.rows[0].name!="op5")
+                throw new Exception("ArkGachaStore.BuildPage slicing mismatch");
+        }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
     }
  }
 
