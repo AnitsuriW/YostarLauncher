@@ -208,26 +208,79 @@
       <Border Grid.ColumnSpan="2" BorderThickness="1" BorderBrush="#27FFFFFF" CornerRadius="15" IsHitTestVisible="False"/>
      </Grid>
     </Grid>
-    <Button Name="Play" Grid.Column="2" Width="264" Height="84" Margin="0,0,0,-6" VerticalAlignment="Bottom" HorizontalAlignment="Right" Padding="0" Effect="{StaticResource Shadow}">
-     <Button.Template>
-      <ControlTemplate TargetType="Button">
-       <Grid Background="Transparent" Name="Face">
-        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-       </Grid>
-       <ControlTemplate.Triggers>
-        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".75"/></Trigger>
-        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".85"/></Trigger>
-       </ControlTemplate.Triggers>
-      </ControlTemplate>
-     </Button.Template>
-     <Grid Width="264" Height="84">
-      <Canvas><Image Name="PlayArt" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Canvas>
-      <Border Name="PlayMessage" Background="#F073DFFF" Padding="18,14" Width="244" CornerRadius="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
-       <TextBlock Name="PlayLabel" Foreground="#0D1C29" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
-      </Border>
-     </Grid>
-    </Button>
+    <Grid Name="PlayHost" Grid.Column="2" VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="Transparent">
+     <Button Name="Play" Width="264" Height="84" Margin="0,0,0,-6" Padding="0" Effect="{StaticResource Shadow}">
+      <Button.Template>
+       <ControlTemplate TargetType="Button">
+        <Grid Background="Transparent" Name="Face">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".75"/></Trigger>
+         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".85"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Button.Template>
+      <Grid Width="264" Height="84">
+       <Canvas><Image Name="PlayArt" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Canvas>
+       <Border Name="PlayMessage" Background="#F073DFFF" Padding="18,14" Width="244" CornerRadius="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+        <TextBlock Name="PlayLabel" Foreground="#0D1C29" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+       </Border>
+      </Grid>
+     </Button>
+    </Grid>
    </Grid>
+   <Border Name="DownloadCard" Width="312" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,30,108"
+           Background="#EB1C1E22" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="12"
+           Effect="{StaticResource Lift}" IsHitTestVisible="False" Visibility="Collapsed">
+    <StackPanel>
+     <Border BorderBrush="#1FFFFFFF" BorderThickness="0,0,0,1" Padding="18,13,18,12">
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <TextBlock Name="DownloadTitle" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <TextBlock Name="DownloadHint" Grid.Column="1" Foreground="#8C9099" FontSize="11.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
+      </Grid>
+     </Border>
+     <StackPanel Margin="18,13,18,15">
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+       <TextBlock Name="DownloadPercent" Foreground="#20B8FF" FontSize="22" FontWeight="Bold" VerticalAlignment="Bottom" LineHeight="24"/>
+       <TextBlock Name="DownloadSize" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Bottom" Margin="8,0,0,2"/>
+      </StackPanel>
+      <Border Name="DownloadTrack" Height="8" CornerRadius="4" Background="#2E3136" ClipToBounds="True" Margin="0,0,0,12">
+       <Grid>
+        <Border>
+         <Border.Background>
+          <DrawingBrush TileMode="Tile" Viewport="0,0,8,8" ViewportUnits="Absolute">
+           <DrawingBrush.Drawing>
+            <GeometryDrawing Brush="#18FFFFFF" Geometry="M0,8 L3,8 L8,0 L5,0 Z"/>
+           </DrawingBrush.Drawing>
+          </DrawingBrush>
+         </Border.Background>
+        </Border>
+        <Border Name="DownloadFill" HorizontalAlignment="Left" Width="0" CornerRadius="4">
+         <Border.Background>
+          <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+           <GradientStop Color="#18A8F8" Offset="0"/>
+           <GradientStop Color="#58DCFF" Offset="1"/>
+          </LinearGradientBrush>
+         </Border.Background>
+        </Border>
+       </Grid>
+      </Border>
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Path Width="11" Height="14" Stretch="Uniform" Fill="#9A9FA8" VerticalAlignment="Center" Margin="0,0,6,0" Data="M7,0 L0,8.5 H5 L3.8,15 L11.5,6.2 H6.3 Z"/>
+        <TextBlock Name="DownloadSpeed" Foreground="#B4B8C0" FontSize="12.5" VerticalAlignment="Center"/>
+       </StackPanel>
+       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+        <Path Width="13" Height="13" Stretch="Uniform" Stroke="#9A9FA8" StrokeThickness="1.4" Fill="Transparent" VerticalAlignment="Center" Margin="0,0,6,0" Data="M7,1 A6,6 0 1 1 6.99,1 Z M7,3.6 V7.2 L9.5,8.7"/>
+        <TextBlock Name="DownloadEta" Foreground="#B4B8C0" FontSize="12.5" VerticalAlignment="Center"/>
+       </StackPanel>
+      </Grid>
+     </StackPanel>
+    </StackPanel>
+   </Border>
    </Grid>
   </Grid>
   </Grid>

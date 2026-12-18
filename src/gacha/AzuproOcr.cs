@@ -204,16 +204,20 @@ namespace YostarDesktop {
         return rows;
     }
 
-    static Rectangle FindActiveSidebarPill(Bitmap bmp,Rectangle hdr){
+    internal static Rectangle FindActiveSidebarPill(Bitmap bmp,Rectangle hdr){
         int w=bmp.Width,h=bmp.Height;
         double W=hdr.Width;
         int sx1=Math.Max(0,hdr.X-(int)(W*0.215));
         int sx2=Math.Max(0,hdr.X-(int)(W*0.035));
-        if(sx2<=sx1+10)return Rectangle.Empty;
-        int yStart=Math.Max(0,hdr.Y-(int)(W*0.045));
-        int yEnd=Math.Min(h,hdr.Bottom+(int)(W*0.30));
-        int minRowDark=(int)((sx2-sx1)*0.35);
-        int bestTop=-1,bestBot=-1,curTop=-1;
+        int sw=sx2-sx1;
+        if(sw<=10)return Rectangle.Empty;
+        int yStart=Math.Max(0,hdr.Y-(int)(W*0.08));
+        int yEnd=Math.Min(h,hdr.Bottom+(int)(W*0.32));
+        int minCont=Math.Max(8,(int)(sw*0.15));
+        int minPeak=Math.Max(15,(int)(sw*0.42));
+        int minHeight=Math.Max(10,(int)(W*0.022));
+        int bestTop=-1,bestBot=-1,bestScore=0;
+        int curTop=-1,curPeak=0,curSum=0;
         var data=bmp.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
         try{
             int stride=data.Stride;
@@ -223,15 +227,20 @@ namespace YostarDesktop {
                 int off=y*stride,dk=0;
                 for(int x=sx1;x<sx2;x++){
                     byte B=px[off+x*4],G=px[off+x*4+1],R=px[off+x*4+2];
-                    if(R<95 && G<95 && B<105)dk++;
+                    if(R<105 && G<105 && B<115)dk++;
                 }
-                if(dk>=minRowDark){
-                    if(curTop<0)curTop=y;
-                    if(bestTop<0 || (y-curTop)>(bestBot-bestTop)){bestTop=curTop;bestBot=y;}
+                if(dk>=minCont){
+                    if(curTop<0){curTop=y;curPeak=0;curSum=0;}
+                    if(dk>curPeak)curPeak=dk;
+                    curSum+=dk;
+                    int hRun=y-curTop+1;
+                    if(curPeak>=minPeak && hRun>=minHeight && curSum>bestScore){
+                        bestScore=curSum;bestTop=curTop;bestBot=y;
+                    }
                 }else curTop=-1;
             }
         }finally{bmp.UnlockBits(data);}
-        if(bestTop<0 || (bestBot-bestTop)<8)return Rectangle.Empty;
+        if(bestTop<0)return Rectangle.Empty;
         // Trim right dot edge slightly away from the bullet marker while keeping full pool text.
         return Rectangle.FromLTRB(Math.Max(0,sx1-4),Math.Max(0,bestTop-3),Math.Min(w,sx2),Math.Min(h,bestBot+4));
     }
@@ -909,7 +918,7 @@ namespace YostarDesktop {
                 sidebarStorage=catalog.MatchStorage(sideRaw);
             }
             if(sidebarStorage==null){
-                using(var inv2=InvertLightOnDark(bmp,pillRect,Math.Min(4,scale+2))){
+                using(var inv2=InvertLightOnDark(bmp,pillRect,scale)){
                     string sideRaw2=await StellaOcr.ReadTextFromBitmap(engine,inv2).ConfigureAwait(false);
                     sidebarStorage=catalog.MatchStorage(sideRaw2);
                 }

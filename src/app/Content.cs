@@ -69,6 +69,7 @@ namespace YostarDesktop {
     public string LauncherStatus="",LauncherLatest;
     public bool? GameChecked;
     public Transfer Transfer;
+    public Transfer LastTransfer;
     public bool Installing {get{return Transfer!=null;}}
     public bool Pending {get{return File.Exists(Path.Combine(Folder,".yostar-install","owner.json"));}}
     public string LauncherFolder {get{return Path.Combine(Directory.GetParent(Store.Root).FullName,id+"_Gamelauncher");}}

@@ -64,7 +64,15 @@ async (section, requestId, gameKey, query) => {
             if (!Number.isSafeInteger(row.at) || row.at <= 0) throw "unavailable";
             time = new Date(row.at + 9 * 3600000).toISOString().slice(0,19).replace("T"," ");
         }
-        return { name: text(row.charName), pool: text(row.poolName), stars: stars ? Number(stars[1]) : 0, time };
+        const out = { name: text(row.charName), pool: text(row.poolName), stars: stars ? Number(stars[1]) : 0, time };
+        const charId = ident(row.charId);
+        if (charId) out.charId = charId;
+        const poolId = ident(row.poolId);
+        if (poolId) out.poolId = poolId;
+        const rawType = text(row.type);
+        if (rawType) out.type = rawType;
+        if (Number.isSafeInteger(row.at) && row.at > 0) out.at = row.at;
+        return out;
     }
     async function gachaTypes() {
         if (gameKey !== "ark") throw "unavailable";
