@@ -162,7 +162,13 @@
      </Grid>
     </Button>
     <Border Name="Divider" Width="1" Height="23" Margin="15,0" Background="#70FFFFFF"/>
-    <Button Name="Settings" Style="{StaticResource Round}" Content="&#xE713;" ToolTip="启动器设置" AutomationProperties.Name="启动器设置"/>
+    <Button Name="Settings" Style="{StaticResource Round}" ToolTip="启动器设置" AutomationProperties.Name="启动器设置">
+     <Grid Width="24" Height="24">
+      <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="17" Text="&#xE713;" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      <Ellipse Name="SettingsDot" Width="7" Height="7" Margin="0,0,-2,-1" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+               Fill="#FFDE22" Stroke="#191919" StrokeThickness="1" Visibility="Collapsed"/>
+     </Grid>
+    </Button>
     <Button Name="Min" Style="{StaticResource Round}" Margin="11,0" ToolTip="最小化" AutomationProperties.Name="最小化">
      <Path Stroke="White" StrokeThickness="2" Data="M0,1 H15"/>
     </Button>
@@ -457,15 +463,102 @@
       </StackPanel>
      </ScrollViewer>
      <GroupBox Grid.Column="1" Name="AboutPage" Header="关于" Margin="15,40,20,0" VerticalAlignment="Top" Visibility="Collapsed">
-      <StackPanel Orientation="Horizontal">
-       <Image Name="Wordmark" Width="49" Height="49" Stretch="Uniform"/>
-       <StackPanel Margin="15,0,0,0" VerticalAlignment="Center">
-        <TextBlock Text="Yostar Launcher" FontSize="15" Foreground="White"/>
-        <TextBlock Name="AppVersion" Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+      <StackPanel>
+       <StackPanel Orientation="Horizontal">
+        <Image Name="Wordmark" Width="49" Height="49" Stretch="Uniform"/>
+        <StackPanel Margin="15,0,0,0" VerticalAlignment="Center">
+         <TextBlock Text="Yostar Launcher" FontSize="15" Foreground="White"/>
+         <TextBlock Name="AppVersion" Style="{StaticResource Hint}" Margin="0,5,0,0"/>
+        </StackPanel>
        </StackPanel>
+       <Border Height="1" Background="#3C3C3F" Margin="0,16,0,12"/>
+       <DockPanel MinHeight="34">
+        <Button DockPanel.Dock="Right" Name="CheckAppUpdate" Style="{StaticResource Action}" Content="检查更新"/>
+        <TextBlock Name="AppUpdateLabel" Width="126" VerticalAlignment="Center" Text="启动器更新"/>
+        <TextBlock Name="AppUpdateState" VerticalAlignment="Center" Foreground="#B4B8C0" TextWrapping="Wrap" Margin="0,0,10,0"/>
+       </DockPanel>
       </StackPanel>
      </GroupBox>
     </Grid>
+   </Border>
+  </Grid>
+  <Grid Name="UpdateDialog" Background="#7A000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+   <Grid.Resources>
+    <Style x:Key="UpdateAccent" TargetType="Button">
+     <Setter Property="Cursor" Value="Hand"/>
+     <Setter Property="MinWidth" Value="96"/>
+     <Setter Property="Height" Value="36"/>
+     <Setter Property="Padding" Value="18,0"/>
+     <Setter Property="FontSize" Value="13"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Button">
+        <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".9"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".76"/></Trigger>
+         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".5"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </Grid.Resources>
+   <Border Name="UpdateDialogCard" Width="520" HorizontalAlignment="Center" VerticalAlignment="Center"
+           Background="#1B1B1F" CornerRadius="16" BorderThickness="1" BorderBrush="#3C3C42" Padding="24,22"
+           Effect="{StaticResource Shadow}">
+    <StackPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Name="UpdateDialogClose" Style="{StaticResource Tool}" Width="30" Height="30" FontSize="12"
+              Foreground="#B5B6BC" Content="&#xE8BB;" VerticalAlignment="Top" ToolTip="关闭" AutomationProperties.Name="关闭更新窗口"/>
+      <Border Width="36" Height="36" CornerRadius="18" Background="#26FFDE22" Margin="0,0,12,0" VerticalAlignment="Center">
+       <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#FFDE22" Text="&#xE896;"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+       <TextBlock Name="UpdateDialogTitle" FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" Text="发现新版本"/>
+       <Border Background="#26282E" BorderBrush="#3C3F47" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+        <TextBlock Name="UpdateVersionBadge" Foreground="#FFDE22" FontSize="12" FontWeight="SemiBold"/>
+       </Border>
+      </StackPanel>
+     </DockPanel>
+     <DockPanel Margin="0,14,0,8">
+      <Button DockPanel.Dock="Right" Name="UpdateOpenRelease" Foreground="#6CCFFF" FontSize="12" Padding="6,2"
+              Content="GitHub Release" VerticalAlignment="Center"/>
+      <TextBlock Name="UpdateNotesLabel" Foreground="#B4B8C0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Text="更新内容"/>
+     </DockPanel>
+     <Border Background="#131317" BorderBrush="#2D2D33" BorderThickness="1" CornerRadius="10" Padding="14,12">
+      <ScrollViewer Name="UpdateNotesScroll" MaxHeight="210" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+       <TextBlock Name="UpdateNotesText" Foreground="#E2E3E8" FontSize="13" LineHeight="21" TextWrapping="Wrap"/>
+      </ScrollViewer>
+     </Border>
+     <StackPanel Name="UpdateProgressBox" Margin="0,14,0,0" Visibility="Collapsed">
+      <DockPanel Margin="0,0,0,7">
+       <TextBlock DockPanel.Dock="Right" Name="UpdateProgressMeta" Foreground="#B4B8C0" FontSize="12" VerticalAlignment="Center"/>
+       <TextBlock Name="UpdateProgressStatus" Foreground="#E6E7EB" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      </DockPanel>
+      <Border Name="UpdateProgressTrack" Height="8" CornerRadius="4" Background="#2E3136" ClipToBounds="True">
+       <Border Name="UpdateProgressFill" HorizontalAlignment="Left" Width="0" CornerRadius="4">
+        <Border.Background>
+         <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+          <GradientStop Color="#18A8F8" Offset="0"/>
+          <GradientStop Color="#58DCFF" Offset="1"/>
+         </LinearGradientBrush>
+        </Border.Background>
+       </Border>
+      </Border>
+     </StackPanel>
+     <TextBlock Name="UpdateErrorText" Foreground="#FF7B73" FontSize="12.5" LineHeight="19" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+      <Button Name="UpdateLater" Content="稍后提醒" MinWidth="92" Height="36" Padding="16,0" Margin="0,0,10,0"
+              Background="#2E2E34" Foreground="White" FontSize="13" HorizontalContentAlignment="Center"/>
+      <Button Name="UpdateNow" Style="{StaticResource UpdateAccent}" Content="立即更新"
+              Background="#FFDE22" Foreground="#17171B"/>
+     </StackPanel>
+    </StackPanel>
    </Border>
   </Grid>
   <Grid Name="AppDialog" Background="#7A000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">

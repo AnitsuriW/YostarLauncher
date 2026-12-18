@@ -91,7 +91,7 @@ python -m pip install opencv-python-headless
 ## 从源码构建
 
 1. 在 GitHub 选择需要的分支，然后点击 **Code → Download ZIP**。
-2. 解压后，将包含 `src`、`scripts`、`config`、`dicts` 和 `assets` 的文件夹改名为 `YostarLauncher`，放到五个原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件需要读取这些原版启动器的本地文件。
+2. 解压后，将包含 `src`、`scripts`、`config`、`dicts` 和 `assets` 的文件夹改名为 `YostarLauncher`，放到原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件会读取当前有效游戏的原版启动器本地文件（[config/sunset.json](config/sunset.json) 中已退场或未安装的原版目录会自动跳过）。
 3. 安装 Python 3 和 PowerShell 7，确保系统已启用 .NET Framework 4.x，并安装 Windows 字体 Noto Sans JP 和 Yu Gothic。
 4. 在 `YostarLauncher` 目录打开 PowerShell 7，运行下方命令生成本机组件。首次构建会联网读取官网字体，请确认字体适用于你的使用方式。
 
@@ -106,7 +106,15 @@ python -m pip install fonttools brotli opencv-python-headless
 
 ## 更新
 
-联网时，启动器会自动检查五款游戏和对应原版启动器的版本。也可以在设置中手动检查当前游戏。原版启动器通过自身更新功能升级，整合版通过本仓库的压缩包升级。
+联网时，启动器会定期向本仓库 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases) 检查整合版更新，并在设置 →「关于」页提供手动「检查更新」。检测到新版时会主动弹出深色更新窗，完整展示当前与目标版本号及该版本的 Release Notes：
+
+- 下载地址严格限制在 `github.com` / `*.githubusercontent.com` HTTPS 白名单，并强制对照附件 `SHA256SUMS.txt` 校验更新包哈希与路径安全；
+- 若当前有游戏正在下载，会提示等待或暂停后再执行自更新；
+- 应用更新前自动备份上一版 `Yostar Launcher.exe` 至 `work/update/backup/`，仅替换可分发文件，完整保留用户的 `data/`、`providers/`、`runtime/` 与游戏目录，替换完成后自动重启启动器。
+
+制作 Release 发行包时，可运行 `.\scripts\package.ps1` 自动构建并生成 `work/release/YostarLauncher-v<ver>.zip` 与 `SHA256SUMS.txt`。
+
+联网时，启动器同时会检查当前有效游戏和对应原版启动器的版本，也可以在设置中手动检查当前游戏。原版启动器通过自身更新功能升级。
 
 公告栏目沿用各游戏官网新闻数据中的原名。蓝色星原没有可用的官方启动器轮播图时，按原比例展示官网新闻缩略图，点击可打开对应文章。
 

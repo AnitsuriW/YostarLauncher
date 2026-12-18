@@ -1,5 +1,6 @@
-"""Import public launcher artwork, links and news from the five local installs."""
+"""Import public launcher artwork, links and news from the installed official launchers."""
 import base64
+from datetime import datetime, timezone
 import io
 import json
 import os
@@ -135,7 +136,54 @@ def export_game(tag):
     (dest/'seed.json').write_text(json.dumps(seed,ensure_ascii=False,indent=2),encoding='utf8')
     print(tag,seed.get('cover','default'),len(tabs),'tabs',len(banners),'banners')
 
+def retired_games(root=ROOT, now=None):
+    retired = set()
+    now_utc = now or datetime.now(timezone.utc)
+    settings_file = root / 'data' / 'settings.json'
+    if settings_file.is_file():
+        try:
+            settings = json.loads(settings_file.read_text(encoding='utf8'))
+            for gid in (settings.get('retiredGames') or []):
+                if isinstance(gid, str) and gid.strip():
+                    retired.add(gid.strip())
+        except Exception:
+            pass
+    rules = {}
+    for cfg in (root / 'config' / 'sunset.json', root / 'data' / 'sunset.json'):
+        if not cfg.is_file():
+            continue
+        try:
+            data = json.loads(cfg.read_text(encoding='utf8'))
+            if isinstance(data, dict):
+                for gid, rule in data.items():
+                    if isinstance(gid, str) and isinstance(rule, dict):
+                        val = rule.get('retireAt')
+                        if val or gid not in rules:
+                            rules[gid] = val
+        except Exception:
+            pass
+    for gid, val in rules.items():
+        if not isinstance(val, str) or not val.strip():
+            continue
+        try:
+            dt = datetime.fromisoformat(val.strip().replace('Z', '+00:00'))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            if dt.astimezone(timezone.utc) <= now_utc:
+                retired.add(gid)
+        except ValueError:
+            pass
+    return retired
+
 if __name__ == '__main__':
+    retired = retired_games()
     for game in json.loads((ROOT/'config/games.json').read_text(encoding='utf8')):
-        export_game(game['id'])
+        tag = game['id']
+        if tag in retired:
+            print('Skipping retired game:', tag)
+            continue
+        if not (ROOT.parent/(tag+'_Gamelauncher')/'resources/app.asar').is_file():
+            print('Skipping uninstalled launcher:', tag)
+            continue
+        export_game(tag)
 
