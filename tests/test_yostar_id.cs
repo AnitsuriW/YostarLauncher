@@ -172,6 +172,7 @@ namespace YostarDesktop {
         CheckAzuproOcrAndCatalog();
         CheckTransferProgress();
         CheckArkGachaStore();
+        await CheckGameSunset();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -480,6 +481,55 @@ namespace YostarDesktop {
                 throw new Exception("Un-anchored Page 1 must not be marked anchored");
             if(!ArkGachaStore.ReachedAnchor(baseline30,25,true,50,server50.Count))
                 throw new Exception("Full anchored merge must satisfy ReachedAnchor");
+        }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
+    }
+
+    static async Task CheckGameSunset(){
+        var bundled=GameSunset.ParseRules(File.ReadAllText(GameSunset.BundledFile));
+        if(bundled==null || !bundled.ContainsKey("BlueArchive_JP") || bundled["BlueArchive_JP"].retireAt!=null)
+            throw new Exception("Bundled config/sunset.json should keep BlueArchive_JP retireAt null by default");
+        if(GameSunset.ParseRules("{bad")!=null || GameSunset.ParseRules(@"{""BlueArchive_JP"":{""retireAt"":""not-a-date""}}")!=null)
+            throw new Exception("Invalid sunset rules must be rejected");
+
+        var cfg=new Settings();
+        var activeGames=new[]{
+            new Game{id="Arknights_JP"},new Game{id="BlueArchive_JP"},
+            new Game{id="StellaSora_JP"},new Game{id="MajSoul_JP"},new Game{id="AZUPRO_JP"}
+        };
+        var schedule=GameSunset.ParseRules(@"{""BlueArchive_JP"":{""retireAt"":""2027-01-14T11:00:00+09:00""}}");
+        var beforeCutoff=new DateTimeOffset(2027,1,14,1,59,0,TimeSpan.Zero); // 10:59 JST
+        if(GameSunset.ApplySchedule(cfg,schedule,beforeCutoff) || GameSunset.FilterActiveGames(activeGames,cfg).Length!=5)
+            throw new Exception("Game must stay active before retireAt cutoff");
+
+        var atCutoff=new DateTimeOffset(2027,1,14,2,0,0,TimeSpan.Zero); // 11:00 JST
+        if(!GameSunset.ApplySchedule(cfg,schedule,atCutoff) || !GameSunset.IsRetired(cfg,"BlueArchive_JP"))
+            throw new Exception("Game must retire once UTC clock passes retireAt");
+        var remaining=GameSunset.FilterActiveGames(activeGames,cfg);
+        if(remaining.Length!=4 || remaining.Any(g=>g.id=="BlueArchive_JP"))
+            throw new Exception("FilterActiveGames did not hide retired BlueArchive_JP");
+
+        // Permanent lock: clearing remote rules afterward never un-retires a locked game.
+        if(GameSunset.ApplySchedule(cfg,new Dictionary<string,SunsetRule>(),atCutoff) ||
+           GameSunset.FilterActiveGames(activeGames,cfg).Length!=4)
+            throw new Exception("Retired lock must remain permanent");
+
+        string tmpDir=Path.Combine(Store.Root,"work","yostar-id-tests","sunset-test-"+Guid.NewGuid().ToString("N"));
+        string cached=Path.Combine(tmpDir,"sunset.json");
+        string tmpBundled=Path.Combine(tmpDir,"bundled-sunset.json");
+        try{
+            Directory.CreateDirectory(tmpDir);
+            File.WriteAllText(tmpBundled,@"{""BlueArchive_JP"":{""retireAt"":null}}");
+            var cfg2=new Settings();
+            bool retired=await GameSunset.SyncRemoteAsync(cfg2,tmpBundled,cached,url=>Task.FromResult(Tuple.Create(
+                @"{""BlueArchive_JP"":{""retireAt"":""2027-01-14T11:00:00+09:00""}}",
+                (DateTimeOffset?)new DateTimeOffset(2027,1,14,2,5,0,TimeSpan.Zero))));
+            if(!retired || !GameSunset.IsRetired(cfg2,"BlueArchive_JP") || !File.Exists(cached))
+                throw new Exception("SyncRemoteAsync failed to cache and apply remote cutoff");
+            string snapshot=File.ReadAllText(cached);
+            bool badReply=await GameSunset.SyncRemoteAsync(cfg2,tmpBundled,cached,url=>Task.FromResult(Tuple.Create(
+                @"corrupt", (DateTimeOffset?)DateTimeOffset.UtcNow)));
+            if(badReply || File.ReadAllText(cached)!=snapshot)
+                throw new Exception("Corrupt remote reply overwrote valid sunset cache");
         }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
     }
  }
