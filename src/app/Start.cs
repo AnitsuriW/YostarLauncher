@@ -37,7 +37,7 @@ namespace YostarDesktop {
     List<Group> groups;
     List<Banner> banners;
     int tab, page;
-    bool immersive,closing;
+    bool immersive,closing,playHovered,downloadPreview;
     TaskCompletionSource<bool> appDialogResult;
     static string Data(string file){return Path.Combine(Store.Root,"assets",file);}
     static string Config(string file){return Path.Combine(Store.Root,"config",file);}
@@ -285,6 +285,8 @@ namespace YostarDesktop {
         Bind("Play",Play);
         Btn("Play").MouseEnter+=(s,e)=>Get<Image>("PlayArt").Source=hoverArt;
         Btn("Play").MouseLeave+=(s,e)=>Get<Image>("PlayArt").Source=startArt;
+        Get<Grid>("PlayHost").MouseEnter+=(s,e)=>{playHovered=true;UpdateDownloadCard();};
+        Get<Grid>("PlayHost").MouseLeave+=(s,e)=>{playHovered=false;UpdateDownloadCard();};
         Bind("Settings",()=>SettingsOpen(true));
         Bind("Done",()=>SettingsOpen(false));
         Get<RadioButton>("GeneralTab").Checked+=(s,e)=>SettingsPage(false);
@@ -364,6 +366,7 @@ namespace YostarDesktop {
             Get<ScrollViewer>("SettingsScroll").ScrollToTop();
         }
         Show("Panel",open);
+        UpdateDownloadCard();
         var layout=Get<Grid>("Layout");
         layout.IsEnabled=!open;
         layout.Effect=open?(System.Windows.Media.Effects.Effect)window.FindResource("Frost"):null;
@@ -375,6 +378,7 @@ namespace YostarDesktop {
         foreach(string n in new[]{"Footer","SocialBox","Login","Pay","Divider","Rail"})Show(n,!immersive);
         Get<Grid>("Layout").ColumnDefinitions[0].Width=new GridLength(immersive?0:100);
         Get<Grid>("StageFrame").Margin=immersive?new Thickness(12):new Thickness(0,12,12,12);
+        UpdateDownloadCard();
         FitWallpaper();
     }
     void Select(Game g) {
@@ -566,6 +570,25 @@ namespace YostarDesktop {
         }
     }
     void OpenBanner(object sender,RoutedEventArgs e){if(banners.Count>0)Store.Open(banners[page].jump_url);}
+    void UpdateDownloadCard(){
+        Transfer t=active==null?null:(active.Installing?active.Transfer:(active.Pending?active.LastTransfer:null));
+        bool visible=t!=null && (playHovered || downloadPreview) && !immersive &&
+            Get<Grid>("Panel").Visibility!=Visibility.Visible &&
+            Get<Border>("AccountShade").Visibility!=Visibility.Visible;
+        Show("DownloadCard",visible);
+        if(!visible)return;
+        Text("DownloadTitle").Text=t.CardTitle;
+        Text("DownloadHint").Text=(active.Installing && t.CanPause)
+            ? L.T("点击暂停","クリックで一時停止","Click to pause")
+            : (t.state=="paused"?L.T("点击继续","クリックで再開","Click to resume"):"");
+        Text("DownloadPercent").Text=t.percent+"%";
+        Text("DownloadSize").Text=t.SizeText;
+        var track=Get<Border>("DownloadTrack");
+        double trackW=track.ActualWidth>0?track.ActualWidth:274.0;
+        Get<Border>("DownloadFill").Width=Math.Round(trackW*t.Ratio,1);
+        Text("DownloadSpeed").Text=Transfer.FormatSpeed(t.BytesPerSec);
+        Text("DownloadEta").Text=Transfer.FormatEta(t.RemainingSeconds);
+    }
     void PlayState(){
         var config=active.Inspect(active.Folder);
         DateTime time;
@@ -580,7 +603,8 @@ namespace YostarDesktop {
         Show("PlayArt",play);
         Show("PlayMessage",!play);
         Text("PlayLabel").Text=action;
-        Btn("Play").ToolTip=active.Installing && active.Transfer.CanPause?L.T("暂停下载","ダウンロード一時停止","Pause Download"):action+" · "+active.DisplayName;
+        bool hasCard=active.Installing || (active.Pending && active.LastTransfer!=null);
+        Btn("Play").ToolTip=hasCard?null:(action+" · "+active.DisplayName);
         System.Windows.Automation.AutomationProperties.SetName(Btn("Play"),action+" · "+active.DisplayName);
         Btn("Play").IsEnabled=!busy && !closing && (active.Installing?active.Transfer.CanPause:play||Store.Config.online);
         Show("UpdateGame",active.Installing||pending||newer||required||config==null);
@@ -596,6 +620,7 @@ namespace YostarDesktop {
         Text("GameUpdateState").Text=active.Installing?active.Transfer.Label:pending?L.T("已暂停","一時停止中","Paused"):
             config==null?L.T("未安装","未インストール","Not Installed"):required?L.T("需要更新","要アップデート","Update Required"):newer?L.T("有新版本","更新あり","Update Available"):
             !Store.Config.online?L.T("离线","オフライン","Offline"):active.GameChecked==true?L.T("已是最新","最新","Up to date"):active.GameChecked==false?L.T("检查失败","確認失敗","Check failed"):active.Busy?L.T("检查中","確認中","Checking"):L.T("待检查","未確認","Pending");
+        UpdateDownloadCard();
     }
     void Play(){
         var config=active.Inspect(active.Folder);
@@ -798,6 +823,22 @@ namespace YostarDesktop {
         var option=(MenuItem)OptionsMenu().Items[0];
         if(!option.ApplyTemplate() || option.Template.FindName("Body",option)==null)
             throw new Exception("Missing game options style");
+        active.Transfer=new Transfer{state="downloading",percent=26,received=56623104L,total=22655952486L,BytesPerSec=10485760.0};
+        downloadPreview=true;
+        PlayState();
+        if(Get<Border>("DownloadCard").Visibility!=Visibility.Visible ||
+           Text("DownloadPercent").Text!="26%" ||
+           !Text("DownloadSize").Text.Contains("54 MB") ||
+           !Text("DownloadSize").Text.Contains("21.1 GB") ||
+           !Text("DownloadSpeed").Text.Contains("10 MB/s") ||
+           Text("DownloadEta").Text=="--:--:--")
+            throw new Exception("Download hover card verification failed");
+        Snapshot("download-hover.png",1392,758);
+        active.Transfer=null;
+        downloadPreview=false;
+        PlayState();
+        if(Get<Border>("DownloadCard").Visibility!=Visibility.Collapsed)
+            throw new Exception("Download hover card did not hide");
         CheckAccount();
         SettingsOpen(true);
         var scroll=Get<ScrollViewer>("SettingsScroll");

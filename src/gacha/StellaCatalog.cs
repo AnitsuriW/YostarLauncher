@@ -303,7 +303,7 @@ namespace YostarDesktop {
             }
             if(best!=null){
                 int maxLen=Math.Max(folded.Length,Fold(best.jp).Length);
-                int limit=pool==scoped && (pool.Count==1 || secondDist>=bestDist+2)?Math.Max(1,maxLen/2):Math.Max(1,maxLen/3);
+                int limit=Math.Max(1,maxLen/3);
                 if(maxLen>=3 && bestDist<=limit)return best.jp;
             }
         }

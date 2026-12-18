@@ -170,6 +170,7 @@ namespace YostarDesktop {
         CheckLocalization();
         CheckStellaOcrAndStore();
         CheckAzuproOcrAndCatalog();
+        CheckTransferProgress();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -312,6 +313,49 @@ namespace YostarDesktop {
            AzuproOcr.ParseLeveledPair("Page1/14",false,true,true,out pg,out tot) ||
            AzuproOcr.ParseLeveledPair("Page1/1",false,false,true,out pg,out tot))
             throw new Exception("Azupro ParseLeveledPair normalization or width guard failed");
+        if(catalog.MatchBanner("焔心を秘めし刀","1")!="焔心を秘めし刀" ||
+           catalog.MatchBanner("月下の契り","1")!="月下の契り")
+            throw new Exception("Azupro new banner name was overwritten by fuzzy matching");
+        using(var pillBmp=new System.Drawing.Bitmap(1024,599)){
+            using(var g=System.Drawing.Graphics.FromImage(pillBmp)){
+                g.Clear(System.Drawing.Color.FromArgb(240,240,240));
+                using(var dark=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(48,50,54)))
+                using(var ink=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(55,55,58))){
+                    // Selected dark pill with white text strokes running horizontally across its middle rows.
+                    g.FillRectangle(dark,145,227,92,23);
+                    g.FillRectangle(System.Drawing.Brushes.White,156,234,70,9);
+                    // Unselected thin dark text elsewhere in sidebar.
+                    g.FillRectangle(ink,165,268,52,5);
+                }
+            }
+            var pill=AzuproOcr.FindActiveSidebarPill(pillBmp,new System.Drawing.Rectangle(262,245,597,17));
+            if(pill.IsEmpty || pill.Y>227 || pill.Bottom<250)
+                throw new Exception("Azupro FindActiveSidebarPill failed across white text rows: "+pill);
+        }
+    }
+
+    static void CheckTransferProgress(){
+        if(Transfer.FormatBytes(0)!="0 B" || Transfer.FormatBytes(512)!="512 B" ||
+           Transfer.FormatBytes(1536)!="1.5 KB" || Transfer.FormatBytes(56623104L)!="54 MB" ||
+           Transfer.FormatBytes(22655952486L)!="21.1 GB" || Transfer.FormatBytes(1556925645L)!="1.45 GB")
+            throw new Exception("Transfer.FormatBytes mismatch");
+        if(Transfer.FormatSpeed(0)!="-- MB/s" || Transfer.FormatSpeed(10485760.0)!="10 MB/s" ||
+           Transfer.FormatSpeed(524288.0)!="512 KB/s")
+            throw new Exception("Transfer.FormatSpeed mismatch");
+        if(Transfer.FormatEta(null)!="--:--:--" || Transfer.FormatEta(2161.0)!="00:36:01")
+            throw new Exception("Transfer.FormatEta mismatch");
+        var tracker=new TransferSpeedTracker();
+        var t1=new Transfer{state="downloading",percent=5,received=52428800L,total=1073741824L};
+        tracker.Update(t1,0.0);
+        if(t1.BytesPerSec!=0.0)throw new Exception("First resumed sample must not produce speed spike");
+        var t2=new Transfer{state="downloading",percent=7,received=73400320L,total=1073741824L};
+        tracker.Update(t2,2.0);
+        if(Math.Abs(t2.BytesPerSec-10485760.0)>1024.0 || !t2.RemainingSeconds.HasValue || t2.RemainingSeconds.Value<=0.0)
+            throw new Exception("TransferSpeedTracker speed/ETA calculation failed");
+        var t3=new Transfer{state="installing",percent=0};
+        tracker.Update(t3,3.0);
+        if(t3.total!=1073741824L || t3.received!=1073741824L || t3.percent!=100 || t3.Ratio!=1.0 || t3.BytesPerSec!=0.0)
+            throw new Exception("Installing state transition failed");
     }
  }
 
