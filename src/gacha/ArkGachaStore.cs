@@ -13,6 +13,9 @@ namespace YostarDesktop {
     public string updatedAt;
     public string[] completedPools=new string[0];
     public Dictionary<string,List<GachaDraw>> pools=new Dictionary<string,List<GachaDraw>>(StringComparer.Ordinal);
+    [ScriptIgnore] public bool Corrupted;
+    [ScriptIgnore] public bool RecoveredFromBackup;
+    [ScriptIgnore] public bool MainFileWasCorrupt;
 
     public List<GachaDraw> GetPool(string type){
         if(String.IsNullOrEmpty(type) || pools==null)return new List<GachaDraw>();
@@ -68,30 +71,53 @@ namespace YostarDesktop {
                row.stars>=0 && row.stars<=6;
     }
 
-    public static ArkArchive Load(string path,string uid){
+    static bool TryReadFile(string file,string uid,out ArkArchive loaded){
+        loaded=null;
         try{
-            if(!String.IsNullOrEmpty(path) && File.Exists(path)){
-                var data=Json.Deserialize<ArkArchive>(File.ReadAllText(path,Encoding.UTF8));
-                if(data!=null){
-                    var cleanPools=new Dictionary<string,List<GachaDraw>>(StringComparer.Ordinal);
-                    if(data.pools!=null){
-                        foreach(var kv in data.pools){
-                            if(String.IsNullOrWhiteSpace(kv.Key) || kv.Value==null)continue;
-                            cleanPools[kv.Key]=kv.Value.Where(ValidDraw).Select(Clone).ToList();
-                        }
-                    }
-                    data.pools=cleanPools;
-                    if(data.completedPools==null)data.completedPools=new string[0];
-                    if(String.IsNullOrEmpty(data.uid))data.uid=uid;
-                    return data;
-                }
+            if(String.IsNullOrEmpty(file) || !File.Exists(file))return false;
+            var data=Json.Deserialize<ArkArchive>(File.ReadAllText(file,Encoding.UTF8));
+            if(data==null || data.version<1 || data.pools==null)return false;
+            var cleanPools=new Dictionary<string,List<GachaDraw>>(StringComparer.Ordinal);
+            foreach(var kv in data.pools){
+                if(String.IsNullOrWhiteSpace(kv.Key) || kv.Value==null)continue;
+                cleanPools[kv.Key]=kv.Value.Where(ValidDraw).Select(Clone).ToList();
             }
+            data.pools=cleanPools;
+            if(data.completedPools==null)data.completedPools=new string[0];
+            if(String.IsNullOrEmpty(data.uid))data.uid=uid;
+            loaded=data;
+            return true;
+        }catch(Exception){return false;}
+    }
+
+    static void MoveCorruptAside(string path){
+        try{
+            if(String.IsNullOrEmpty(path) || !File.Exists(path))return;
+            string dest=path+".corrupt";
+            if(File.Exists(dest))dest=path+"."+DateTime.UtcNow.ToString("yyyyMMddHHmmss")+".corrupt";
+            File.Move(path,dest);
         }catch(Exception){}
-        return new ArkArchive{uid=uid};
+    }
+
+    public static ArkArchive Load(string path,string uid){
+        if(String.IsNullOrEmpty(path))return new ArkArchive{uid=uid};
+        bool hasMain=File.Exists(path);
+        ArkArchive loaded;
+        if(hasMain && TryReadFile(path,uid,out loaded))return loaded;
+        if(TryReadFile(path+".bak",uid,out loaded)){
+            if(hasMain){
+                MoveCorruptAside(path);
+                loaded.MainFileWasCorrupt=File.Exists(path);
+            }
+            loaded.RecoveredFromBackup=true;
+            return loaded;
+        }
+        return new ArkArchive{uid=uid,Corrupted=hasMain};
     }
 
     public static void Save(string path,ArkArchive archive){
         if(String.IsNullOrEmpty(path) || archive==null)return;
+        if(archive.Corrupted)throw new InvalidOperationException("Archive is corrupted; refusing to overwrite disk files.");
         archive.version=1;
         archive.updatedAt=DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
         string dir=Path.GetDirectoryName(path);
@@ -100,12 +126,22 @@ namespace YostarDesktop {
         try{
             File.WriteAllText(tmp,Json.Serialize(archive),new UTF8Encoding(false));
             if(!File.Exists(tmp))throw new IOException("Missing temporary archive file");
-            if(File.Exists(path))File.Replace(tmp,path,path+".bak");
-            else File.Move(tmp,path);
+            if(File.Exists(path)){
+                ArkArchive existingCheck;
+                if(!archive.MainFileWasCorrupt && TryReadFile(path,archive.uid,out existingCheck)){
+                    File.Replace(tmp,path,path+".bak");
+                }else{
+                    MoveCorruptAside(path);
+                    if(File.Exists(path))File.Delete(path);
+                    File.Move(tmp,path);
+                }
+            }else File.Move(tmp,path);
+            archive.MainFileWasCorrupt=false;
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
 
-    // Merge newly fetched (newest -> oldest) draws into existing archive using longest tail-head overlap alignment.
+    // Merge newly fetched (newest -> oldest) draws into existing archive using longest tail-head overlap alignment
+    // with dual-anchor middle-gap healing if an incomplete older sync left a gap.
     public static List<GachaDraw> MergePool(List<GachaDraw> existing,List<GachaDraw> fetched,out int added,out int overlapLen){
         var existingCopy=(existing??new List<GachaDraw>()).Where(ValidDraw).Select(Clone).ToList();
         var fetchedCopy=(fetched??new List<GachaDraw>()).Where(ValidDraw).Select(Clone).ToList();
@@ -140,6 +176,58 @@ namespace YostarDesktop {
             for(int k=0;k<bestStart;k++)merged.Add(fetchedCopy[k]);
             merged.AddRange(existingCopy);
             return merged;
+        }
+
+        // Dual-anchor middle-gap repair: fetched covers existingCopy[0..h-1] + missing gap + existingCopy[h..].
+        if(m>=2 && n>=3){
+            int bestPre=-1,bestH=0,bestTailStart=-1,bestTLen=0,bestScore=0;
+            for(int pre=0;pre<=n-3;pre++){
+                bool chronoPre=true;
+                for(int k=0;k<pre;k++){
+                    if(String.CompareOrdinal(fetchedCopy[k].time??"",existingHeadTime)<0){chronoPre=false;break;}
+                }
+                if(!chronoPre)continue;
+                int maxH=0;
+                int hCap=Math.Min(m-1,n-pre-2);
+                while(maxH<hCap && SameDraw(fetchedCopy[pre+maxH],existingCopy[maxH]))maxH++;
+                for(int h=maxH;h>=1;h--){
+                    int rem=m-h;
+                    string gapMax=existingCopy[h-1].time??"";
+                    string gapMin=existingCopy[h].time??"";
+                    int minTail=pre+h+1;
+                    for(int tailStart=minTail;tailStart<n;tailStart++){
+                        int tLen=Math.Min(n-tailStart,rem);
+                        if(tailStart+tLen<n && tLen<rem)continue;
+                        if(tLen<Math.Min(3,rem))continue;
+                        bool gapOk=true;
+                        for(int g=pre+h;g<tailStart;g++){
+                            string gt=fetchedCopy[g].time??"";
+                            if(String.CompareOrdinal(gt,gapMax)>0 || String.CompareOrdinal(gt,gapMin)<0){gapOk=false;break;}
+                        }
+                        if(!gapOk)continue;
+                        bool tailOk=true;
+                        for(int j=0;j<tLen;j++){
+                            if(!SameDraw(fetchedCopy[tailStart+j],existingCopy[h+j])){tailOk=false;break;}
+                        }
+                        if(tailOk && h+tLen>bestScore){
+                            bestScore=h+tLen;bestPre=pre;bestH=h;bestTailStart=tailStart;bestTLen=tLen;
+                        }
+                    }
+                }
+            }
+            if(bestScore>0){
+                overlapLen=bestScore;
+                int rem=m-bestH;
+                if(bestTailStart+rem<=n){
+                    added=Math.Max(0,n-m);
+                    return fetchedCopy;
+                }
+                added=bestTailStart-bestH;
+                var healed=new List<GachaDraw>(bestTailStart+rem);
+                for(int k=0;k<bestTailStart;k++)healed.Add(fetchedCopy[k]);
+                for(int k=bestH;k<m;k++)healed.Add(existingCopy[k]);
+                return healed;
+            }
         }
 
         overlapLen=0;

@@ -399,6 +399,18 @@ namespace YostarDesktop {
         if(added!=0 || overlap!=10 || mergedTrimmed.Count!=20)
             throw new Exception("Expired tail trim lost local history");
 
+        // Review #1: Middle-gap healing (30 old + 10 new saved with 10-draw hole -> healed to 50, and 70 with expired tail).
+        var server50=Enumerable.Range(0,50).Select(i=>make("g"+i,"限定",new DateTime(2026,12,15,20,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),i%10==0?5:3)).ToList();
+        var holed40=server50.Take(10).Concat(server50.Skip(20)).ToList();
+        var healed50=ArkGachaStore.MergePool(holed40,server50,out added,out overlap);
+        if(healed50.Count!=50 || added!=10 || overlap!=40 || !Enumerable.Range(0,50).All(i=>ArkGachaStore.SameDraw(healed50[i],server50[i])))
+            throw new Exception("Middle-gap repair (40->50) failed: count="+healed50.Count+" added="+added);
+        var expiredTail20=Enumerable.Range(50,20).Select(i=>make("g"+i,"限定",new DateTime(2026,12,15,20,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),4)).ToList();
+        var holed60WithTail=holed40.Concat(expiredTail20).ToList();
+        var healed70=ArkGachaStore.MergePool(holed60WithTail,server50,out added,out overlap);
+        if(healed70.Count!=70 || added!=10 || healed70[15].name!="g15" || healed70[69].name!="g69")
+            throw new Exception("Middle-gap repair with expired tail (60->70) failed");
+
         string tmpDir=Path.Combine(Store.Root,"work","yostar-id-tests","ark-store-test-"+Guid.NewGuid().ToString("N"));
         string file=Path.Combine(tmpDir,"12345.json");
         try{
@@ -413,6 +425,28 @@ namespace YostarDesktop {
             if(!File.Exists(file+".bak") || !reloaded.IsComplete("リミテッドスカウト") ||
                reloaded.GetPool("リミテッドスカウト").Count!=2 || reloaded.GetPool("限定コラボ").Count!=1)
                 throw new Exception("ArkArchive Save/Load/.bak verification failed");
+
+            // Review #2: Corrupt main file must auto-recover from valid .bak and NEVER overwrite good .bak with corruption.
+            ArkGachaStore.Save(file,new ArkArchive{uid="12345",pools=new Dictionary<string,List<GachaDraw>>{{"リミテッドスカウト",server50.Take(30).ToList()}}});
+            ArkGachaStore.Save(file,new ArkArchive{uid="12345",pools=new Dictionary<string,List<GachaDraw>>{{"リミテッドスカウト",server50.Take(30).ToList()}}});
+            File.WriteAllText(file,"{CORRUPT JSON");
+            var recovered=ArkGachaStore.Load(file,"12345");
+            if(recovered.Corrupted || !recovered.RecoveredFromBackup || recovered.GetPool("リミテッドスカウト").Count!=30)
+                throw new Exception("Failed to auto-recover from valid .bak");
+            ArkGachaStore.Save(file,recovered);
+            var bakAfter=ArkGachaStore.Load(file+".bak","12345");
+            if(bakAfter.GetPool("リミテッドスカウト").Count!=30)
+                throw new Exception("Backup .bak was overwritten after recovering from corrupt main file");
+
+            File.WriteAllText(file,"{BOTH CORRUPT");
+            File.WriteAllText(file+".bak","{ALSO CORRUPT");
+            var bothBad=ArkGachaStore.Load(file,"12345");
+            if(!bothBad.Corrupted)throw new Exception("Expected Corrupted flag when both main and .bak are corrupt");
+            bool blockedSave=false;
+            try{ArkGachaStore.Save(file,bothBad);}catch(InvalidOperationException){blockedSave=true;}
+            if(!blockedSave || File.ReadAllText(file+".bak")!="{ALSO CORRUPT")
+                throw new Exception("Save must block overwriting disk when archive is corrupted");
+
             var menu=ArkGachaStore.MergePoolTypes(new GachaMenu{defaultIndex=1,types=new[]{"スタンダードスカウト","リミテッドスカウト"}},reloaded);
             if(menu.defaultIndex!=1 || menu.types.Length!=3 || menu.types[2]!="限定コラボ")
                 throw new Exception("MergePoolTypes did not preserve expired pool");
