@@ -694,7 +694,7 @@ namespace YostarDesktop {
         add(L.T("选择游戏目录","ゲームフォルダを選択","Select Game Folder"),Locate);
         add(L.T("打开游戏目录","ゲームフォルダを開く","Open Game Folder"),()=>{if(Directory.Exists(active.Folder))Process.Start("explorer.exe","\""+active.Folder+"\"");else Locate();});
         add(L.T("游戏官网","公式サイト","Official Website"),()=>Store.Open(active.site));
-        if(IsOcrGachaGame(active.accountKey))add(L.T("抽卡记录（OCR）","ガチャ履歴（OCR）","Gacha History (OCR)"),OpenStellaGachaDirect);
+        if(IsOcrGachaGame(active.accountKey))add(L.GachaTitle,OpenStellaGachaDirect);
         menu.Items.Add(new Separator());
         add(L.T("最大化或还原","最大化 / 元に戻す","Maximize / Restore"),Maximize);
         add(L.T("沉浸模式    F11","没入モード    F11","Immersive Mode    F11"),ToggleImmersive);
