@@ -155,6 +155,8 @@ namespace YostarDesktop {
     public bool online=true,minimize=true;
     public bool gachaChineseNames,stellaMonitorMute;
     public Dictionary<string,string> folders=new Dictionary<string,string>();
+    public string[] retiredGames=new string[0];
+    public string lastUpdateCheckUtc;
  }
  public sealed class Content {
     public string cover,updated;

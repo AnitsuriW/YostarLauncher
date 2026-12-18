@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Diagnostics;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -39,6 +40,9 @@ namespace YostarDesktop {
     int tab, page;
     bool immersive,closing,playHovered,downloadPreview;
     TaskCompletionSource<bool> appDialogResult;
+    LauncherRelease pendingAppUpdate;
+    bool appUpdateChecking,appUpdateApplying;
+    CancellationTokenSource appUpdateCts;
     static string Data(string file){return Path.Combine(Store.Root,"assets",file);}
     static string Config(string file){return Path.Combine(Store.Root,"config",file);}
     static string Ui(string file){return Path.Combine(Store.Root,"src","ui",file);}
@@ -230,6 +234,16 @@ namespace YostarDesktop {
         Btn("Locate").Content=L.T("选择目录","フォルダ選択","Browse");
         Get<GroupBox>("AboutPage").Header=L.T("关于","バージョン情報","About");
         Text("AppVersion").Text=L.F("个人版   {0}","個人版   {0}","Personal   {0}",Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
+        Text("AppUpdateLabel").Text=L.T("启动器更新","ランチャー更新","Launcher Update");
+        RefreshAboutUpdateState(L.T("联网时自动检查 GitHub Releases","オンライン時に GitHub Releases を自動確認","Automatically checks GitHub Releases when online"),true);
+        Text("UpdateDialogTitle").Text=L.T("发现新版本","新しいバージョンがあります","Update Available");
+        Text("UpdateNotesLabel").Text=L.T("更新内容","リリースノート","Release Notes");
+        Btn("UpdateOpenRelease").Content=L.T("在 GitHub 查看","GitHub で開く","View on GitHub");
+        var updClose=Btn("UpdateDialogClose");
+        updClose.ToolTip=L.Close;
+        System.Windows.Automation.AutomationProperties.SetName(updClose,L.T("关闭更新窗口","更新ダイアログを閉じる","Close update dialog"));
+        Btn("UpdateLater").Content=L.T("稍后提醒","後で通知","Later");
+        Btn("UpdateNow").Content=L.T("立即更新","今すぐ更新","Update Now");
         var dlgClose=Btn("AppDialogClose");
         dlgClose.ToolTip=L.Close;
         System.Windows.Automation.AutomationProperties.SetName(dlgClose,L.T("关闭对话框","ダイアログを閉じる","Close dialog"));
@@ -242,6 +256,11 @@ namespace YostarDesktop {
         Directory.CreateDirectory(Path.Combine(Store.Profile,"images"));
         Store.Config=Store.Read<Settings>(Store.SettingsFile)??new Settings();
         games=Store.Read<Game[]>(Config("games.json"));
+        if(!check){
+            var sunsetRules=GameSunset.LoadMergedRules(GameSunset.BundledFile,GameSunset.CachedFile);
+            if(GameSunset.ApplySchedule(Store.Config,sunsetRules,DateTimeOffset.UtcNow))try{Save();}catch(Exception){}
+            games=GameSunset.FilterActiveGames(games,Store.Config);
+        }
         icons=Store.Read<Dictionary<string,string>>(Config("social.json"));
         foreach(var g in games)g.Load();
         using(var f=File.OpenRead(Ui("Window.xaml"))) window=(Window)XamlReader.Load(f);
@@ -296,7 +315,24 @@ namespace YostarDesktop {
         Bind("AppDialogConfirm",()=>CloseAppDialog(true));
         Bind("AppDialogCancel",()=>CloseAppDialog(false));
         Bind("AppDialogClose",()=>CloseAppDialog(false));
-        window.Closed+=(s,e)=>CloseAppDialog(false);
+        Bind("CheckAppUpdate",()=>{
+            if(pendingAppUpdate!=null)OpenUpdateDialog(pendingAppUpdate);
+            else CheckAppUpdateAsync(true);
+        });
+        Bind("UpdateOpenRelease",()=>Store.Open(pendingAppUpdate!=null?pendingAppUpdate.htmlUrl:SelfUpdater.ReleasesPageUrl));
+        Bind("UpdateDialogClose",()=>{
+            if(appUpdateApplying){if(appUpdateCts!=null)appUpdateCts.Cancel();}
+            else CloseUpdateDialog();
+        });
+        Bind("UpdateLater",()=>{
+            if(appUpdateApplying){if(appUpdateCts!=null)appUpdateCts.Cancel();}
+            else CloseUpdateDialog();
+        });
+        Bind("UpdateNow",()=>StartAppUpdateAsync());
+        window.Closed+=(s,e)=>{
+            CloseAppDialog(false);
+            if(appUpdateCts!=null)appUpdateCts.Cancel();
+        };
         foreach(var zone in new[]{"DragZone","SettingsDrag"})
             Get<Grid>(zone).MouseLeftButtonDown+=(s,e)=>{if(e.ClickCount==2)Maximize();else window.DragMove();};
         if(Store.Config.logoModes==null)Store.Config.logoModes=new Dictionary<string,string>();
@@ -334,6 +370,14 @@ namespace YostarDesktop {
                 else if(e.Key==Key.Enter && Btn("AppDialogCancel").Visibility!=Visibility.Visible){CloseAppDialog(true);e.Handled=true;}
                 return;
             }
+            if(Get<Grid>("UpdateDialog").Visibility==Visibility.Visible){
+                if(e.Key==Key.Escape){
+                    if(appUpdateApplying){if(appUpdateCts!=null)appUpdateCts.Cancel();}
+                    else CloseUpdateDialog();
+                    e.Handled=true;
+                }
+                return;
+            }
             if(Get<Border>("AccountShade").Visibility==Visibility.Visible){
                 if(e.Key==Key.Escape){AccountBack();e.Handled=true;}
                 else if(switchGame && CanSwitchAccountGame){Select(games[index]);e.Handled=true;}
@@ -352,6 +396,8 @@ namespace YostarDesktop {
         };
         Select(games.FirstOrDefault(g=>g.id==Store.Config.selected)??games[0]);
         if(!check)window.Dispatcher.InvokeAsync(()=>CheckOthers(active));
+        if(!check && Store.Config.online)window.Dispatcher.InvokeAsync(()=>SyncSunset());
+        if(!check && Store.Config.online)window.Dispatcher.InvokeAsync(()=>CheckAppUpdateAsync(false));
     }
     void ApplyLogo(){
         Logos.Apply(active,active.Cover(),Get<Border>("GameLogo"),Get<ListBox>("LogoMode"));
@@ -425,6 +471,135 @@ namespace YostarDesktop {
         foreach(var g in games.Where(item=>item!=selected)){
             if(closing||!Store.Config.online)return;
             if(!g.Busy && !g.Installing)await RefreshCore(g,true);
+        }
+    }
+    async void SyncSunset(){
+        try{
+            if(await GameSunset.SyncRemoteAsync(Store.Config,GameSunset.BundledFile,GameSunset.CachedFile))Save();
+        }catch(Exception){}
+    }
+    void RefreshAboutUpdateState(string stateText,bool buttonEnabled){
+        Text("AppUpdateState").Text=stateText;
+        var btn=Btn("CheckAppUpdate");
+        btn.Content=pendingAppUpdate!=null
+            ? L.T("查看新版本","更新内容を見る","View Update")
+            : L.T("检查更新","更新を確認","Check Updates");
+        btn.IsEnabled=buttonEnabled && !appUpdateApplying;
+    }
+    async void CheckAppUpdateAsync(bool manual){
+        if(appUpdateChecking || appUpdateApplying || closing)return;
+        if(!manual && !SelfUpdater.ShouldAutoCheck(Store.Config,DateTimeOffset.UtcNow))return;
+        if(!Store.Config.online){
+            if(manual)RefreshAboutUpdateState(L.T("当前处于离线模式","オフラインモードです","Offline mode is enabled"),true);
+            return;
+        }
+        appUpdateChecking=true;
+        RefreshAboutUpdateState(L.T("正在检查 GitHub Releases…","GitHub Releases を確認中…","Checking GitHub Releases…"),false);
+        var result=await SelfUpdater.CheckLatestAsync(SelfUpdater.CurrentVersion);
+        appUpdateChecking=false;
+        if(closing)return;
+        if(result.checkedOk){
+            Store.Config.lastUpdateCheckUtc=DateTimeOffset.UtcNow.ToString("o",CultureInfo.InvariantCulture);
+            if(!check)try{Save();}catch(Exception){}
+        }
+        if(result.release!=null){
+            pendingAppUpdate=result.release;
+            Show("SettingsDot",true);
+            RefreshAboutUpdateState(L.F("发现新版本 v{0}","新バージョン v{0}","Update v{0} available",pendingAppUpdate.version),true);
+            bool busyUi=Get<Grid>("AppDialog").Visibility==Visibility.Visible ||
+                        Get<Border>("AccountShade").Visibility==Visibility.Visible ||
+                        Get<Grid>("Panel").Visibility==Visibility.Visible ||
+                        games.Any(item=>item.Installing);
+            if(manual || !busyUi)OpenUpdateDialog(pendingAppUpdate);
+        }else if(result.checkedOk){
+            pendingAppUpdate=null;
+            Show("SettingsDot",false);
+            RefreshAboutUpdateState(L.T("已是最新版本","最新バージョンです","Up to date"),true);
+        }else{
+            RefreshAboutUpdateState(L.T("检查失败，请稍后重试","確認に失敗しました。後でお試しください","Check failed. Try again later."),true);
+        }
+    }
+    void OpenUpdateDialog(LauncherRelease release){
+        if(release==null)return;
+        pendingAppUpdate=release;
+        Text("UpdateVersionBadge").Text="v"+SelfUpdater.CurrentVersionString+"  →  v"+release.version;
+        Text("UpdateNotesText").Text=release.notes??"";
+        Get<ScrollViewer>("UpdateNotesScroll").ScrollToTop();
+        Show("UpdateProgressBox",false);
+        Show("UpdateErrorText",false);
+        Text("UpdateErrorText").Text="";
+        Get<Border>("UpdateProgressFill").Width=0;
+        Btn("UpdateLater").Content=L.T("稍后提醒","後で通知","Later");
+        Btn("UpdateLater").IsEnabled=true;
+        Btn("UpdateNow").Content=L.T("立即更新","今すぐ更新","Update Now");
+        Btn("UpdateNow").IsEnabled=true;
+        Show("UpdateDialog",true);
+        UpdateDownloadCard();
+        Btn("UpdateNow").Focus();
+    }
+    void CloseUpdateDialog(){
+        if(Get<Grid>("UpdateDialog").Visibility==Visibility.Visible)Show("UpdateDialog",false);
+        UpdateDownloadCard();
+    }
+    void RenderAppUpdateProgress(UpdateProgress p){
+        if(p==null)return;
+        string status=p.stage=="verifying"
+            ? L.T("正在校验 SHA-256…","SHA-256 を検証中…","Verifying SHA-256…")
+            : p.stage=="extracting"
+                ? L.T("正在解压更新文件…","更新ファイルを展開中…","Extracting update…")
+                : L.F("正在下载更新  {0}%","更新をダウンロード中  {0}%","Downloading update  {0}%",p.Percent);
+        Text("UpdateProgressStatus").Text=status;
+        if(p.stage=="downloading" && p.total>0){
+            Text("UpdateProgressMeta").Text=String.Format("{0} / {1}  ·  {2}",
+                Transfer.FormatBytes(p.received),Transfer.FormatBytes(p.total),Transfer.FormatSpeed(p.bytesPerSec));
+        }else if(p.stage=="downloading"){
+            Text("UpdateProgressMeta").Text=Transfer.FormatBytes(p.received)+"  ·  "+Transfer.FormatSpeed(p.bytesPerSec);
+        }else{
+            Text("UpdateProgressMeta").Text="100%";
+        }
+        var track=Get<Border>("UpdateProgressTrack");
+        double trackW=track.ActualWidth>0?track.ActualWidth:470.0;
+        Get<Border>("UpdateProgressFill").Width=Math.Round(trackW*p.Ratio,1);
+    }
+    async void StartAppUpdateAsync(){
+        if(pendingAppUpdate==null || appUpdateApplying || closing)return;
+        if(games.Any(g=>g.Installing)){
+            await ShowAppDialogAsync(
+                L.AppName,
+                L.T("请先暂停或等待当前游戏下载完成后再更新启动器。","ゲームのダウンロードを一時停止または完了してから、ランチャーを更新してください。","Please pause or wait for the active game download to finish before updating the launcher."),
+                L.Ok,null,false);
+            return;
+        }
+        appUpdateApplying=true;
+        if(appUpdateCts!=null)appUpdateCts.Dispose();
+        appUpdateCts=new CancellationTokenSource();
+        var ct=appUpdateCts.Token;
+        Show("UpdateErrorText",false);
+        Show("UpdateProgressBox",true);
+        RenderAppUpdateProgress(new UpdateProgress{stage="downloading",received=0,total=pendingAppUpdate.zipSize,bytesPerSec=0.0});
+        Btn("UpdateNow").IsEnabled=false;
+        Btn("UpdateLater").Content=L.Cancel;
+        Btn("CheckAppUpdate").IsEnabled=false;
+        try{
+            string stagingDir=await SelfUpdater.DownloadAndStageAsync(pendingAppUpdate,p=>{
+                window.Dispatcher.InvokeAsync(()=>RenderAppUpdateProgress(p));
+            },ct);
+            if(closing || ct.IsCancellationRequested)return;
+            SelfUpdater.LaunchApplyScript(stagingDir,Store.Root,Process.GetCurrentProcess().Id);
+            appUpdateApplying=false;
+            closing=true;
+            window.Close();
+        }catch(OperationCanceledException){
+            appUpdateApplying=false;
+            OpenUpdateDialog(pendingAppUpdate);
+        }catch(Exception ex){
+            appUpdateApplying=false;
+            Text("UpdateErrorText").Text=L.F("更新失败：{0}","更新に失敗しました：{0}","Update failed: {0}",ex.Message);
+            Show("UpdateErrorText",true);
+            Btn("UpdateLater").Content=L.T("稍后提醒","後で通知","Later");
+            Btn("UpdateNow").Content=L.T("重试更新","再試行","Retry");
+            Btn("UpdateNow").IsEnabled=true;
+            RefreshAboutUpdateState(L.F("发现新版本 v{0}","新バージョン v{0}","Update v{0} available",pendingAppUpdate.version),true);
         }
     }
     async void Refresh(Game g) {await RefreshCore(g,false);}
@@ -574,7 +749,9 @@ namespace YostarDesktop {
         Transfer t=active==null?null:(active.Installing?active.Transfer:(active.Pending?active.LastTransfer:null));
         bool visible=t!=null && (playHovered || downloadPreview) && !immersive &&
             Get<Grid>("Panel").Visibility!=Visibility.Visible &&
-            Get<Border>("AccountShade").Visibility!=Visibility.Visible;
+            Get<Border>("AccountShade").Visibility!=Visibility.Visible &&
+            Get<Grid>("UpdateDialog").Visibility!=Visibility.Visible &&
+            Get<Grid>("AppDialog").Visibility!=Visibility.Visible;
         Show("DownloadCard",visible);
         if(!visible)return;
         Text("DownloadTitle").Text=t.CardTitle;
@@ -852,9 +1029,33 @@ namespace YostarDesktop {
         if(scroll.VerticalOffset<=0)throw new Exception("Settings did not scroll");
         Get<RadioButton>("AboutTab").IsChecked=true;
         Snapshot("settings-about.png",1154,645);
+        var aboutBox=Get<GroupBox>("AboutPage");
+        if(!aboutBox.IsAncestorOf(Btn("CheckAppUpdate")) || !aboutBox.IsAncestorOf(Text("AppUpdateState")))
+            throw new Exception("Expected update controls in AboutPage");
         if(scroll.Visibility!=Visibility.Collapsed || Get<GroupBox>("AboutPage").Visibility!=Visibility.Visible)
             throw new Exception("Cannot switch settings page");
-        SettingsOpen(false);SettingsOpen(true);
+        SettingsOpen(false);
+        var sampleRelease=new LauncherRelease{
+            version="1.3.0",
+            tag="v1.3.0",
+            name="Yostar Launcher v1.3.0",
+            htmlUrl=SelfUpdater.ReleasesPageUrl,
+            notes=SelfUpdater.FormatReleaseNotes(L.T(
+                "### 本次更新\n- 新增启动器自动更新提示弹窗与 Release Notes 预览\n- 支持下载进度显示、SHA-256 安全校验与自动重启应用更新\n- 优化无感下线规则同步，保留现有玩家配置与登录会话",
+                "### 更新内容\n- ランチャーの自動更新ダイアログとリリースノート表示に対応\n- ダウンロード進捗・SHA-256 検証・自動再起動を実装\n- ゲーム終了設定のバックグラウンド同期を最適化",
+                "### What's New\n- Added proactive launcher auto-update modal with Release Notes\n- Verified archive downloads with SHA-256 and safe self-replacement\n- Preserves user settings, cache, and provider runtimes across updates"))
+        };
+        OpenUpdateDialog(sampleRelease);
+        if(Get<Grid>("UpdateDialog").Visibility!=Visibility.Visible ||
+           !Text("UpdateVersionBadge").Text.Contains("v1.3.0") ||
+           String.IsNullOrWhiteSpace(Text("UpdateNotesText").Text))
+            throw new Exception("UpdateDialog self-test failed");
+        Snapshot("update-dialog.png",1392,758);
+        CloseUpdateDialog();
+        pendingAppUpdate=null;
+        if(Get<Grid>("UpdateDialog").Visibility!=Visibility.Collapsed)
+            throw new Exception("UpdateDialog failed to close");
+        SettingsOpen(true);
         Snapshot("settings-reference.png",1154,645);
         var preview=new RenderTargetBitmap(1155,648,144,144,PixelFormats.Pbgra32);
         var drawing=new DrawingVisual();
