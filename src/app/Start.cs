@@ -242,6 +242,11 @@ namespace YostarDesktop {
         Directory.CreateDirectory(Path.Combine(Store.Profile,"images"));
         Store.Config=Store.Read<Settings>(Store.SettingsFile)??new Settings();
         games=Store.Read<Game[]>(Config("games.json"));
+        if(!check){
+            var sunsetRules=GameSunset.LoadMergedRules(GameSunset.BundledFile,GameSunset.CachedFile);
+            if(GameSunset.ApplySchedule(Store.Config,sunsetRules,DateTimeOffset.UtcNow))try{Save();}catch(Exception){}
+            games=GameSunset.FilterActiveGames(games,Store.Config);
+        }
         icons=Store.Read<Dictionary<string,string>>(Config("social.json"));
         foreach(var g in games)g.Load();
         using(var f=File.OpenRead(Ui("Window.xaml"))) window=(Window)XamlReader.Load(f);
@@ -352,6 +357,7 @@ namespace YostarDesktop {
         };
         Select(games.FirstOrDefault(g=>g.id==Store.Config.selected)??games[0]);
         if(!check)window.Dispatcher.InvokeAsync(()=>CheckOthers(active));
+        if(!check && Store.Config.online)window.Dispatcher.InvokeAsync(()=>SyncSunset());
     }
     void ApplyLogo(){
         Logos.Apply(active,active.Cover(),Get<Border>("GameLogo"),Get<ListBox>("LogoMode"));
@@ -426,6 +432,11 @@ namespace YostarDesktop {
             if(closing||!Store.Config.online)return;
             if(!g.Busy && !g.Installing)await RefreshCore(g,true);
         }
+    }
+    async void SyncSunset(){
+        try{
+            if(await GameSunset.SyncRemoteAsync(Store.Config,GameSunset.BundledFile,GameSunset.CachedFile))Save();
+        }catch(Exception){}
     }
     async void Refresh(Game g) {await RefreshCore(g,false);}
     async Task RefreshCore(Game g,bool versionsOnly) {
