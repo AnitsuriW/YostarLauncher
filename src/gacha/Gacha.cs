@@ -208,13 +208,16 @@ namespace YostarDesktop {
         return L.F("{0}–{1}  /  {2} 条","{0}–{1}  /  {2} 件","{0}–{1}  /  {2}",first+1,first+shown,total);
     }
 
-    void ClearGacha(){
+    void ResetArkSession(){
         arkSyncToken++;
         arkArchive=null;
         arkArchivePath=null;
         arkArchiveUid=null;
         arkServerPools=null;
         arkSyncedPools.Clear();
+    }
+
+    void ClearGacha(){
         StopStellaMonitor(false);
         stellaGachaMode=false;
         stellaFromDirect=false;
@@ -257,11 +260,36 @@ namespace YostarDesktop {
         arkArchiveUid=uid;
         arkArchivePath=ArkGachaStore.ArchivePath(uid);
         arkArchive=ArkGachaStore.Load(arkArchivePath,uid);
+        if(arkArchive.RecoveredFromBackup){
+            string ignored;
+            if(SaveArkArchiveSafe(out ignored))arkArchive.RecoveredFromBackup=false;
+        }
     }
 
-    void SaveArkArchiveSafe(){
-        if(check || arkArchive==null || String.IsNullOrEmpty(arkArchivePath))return;
-        try{ArkGachaStore.Save(arkArchivePath,arkArchive);}catch(Exception){}
+    bool SaveArkArchiveSafe(out string error){
+        error=null;
+        if(check || arkArchive==null || String.IsNullOrEmpty(arkArchivePath))return true;
+        if(arkArchive.Corrupted){
+            error=L.T("抽卡存档及备份均损坏，已禁止自动写入以保护现有文件。","ガチャ履歴とバックアップが破損しているため、保護のため書き込みを停止しました。","Archive and backup are both corrupted; saving is disabled to protect existing files.");
+            return false;
+        }
+        try{
+            ArkGachaStore.Save(arkArchivePath,arkArchive);
+            return true;
+        }catch(UnauthorizedAccessException){
+            error=L.T("抽卡记录保存失败：缺少目录写入权限。","ガチャ履歴の保存に失敗しました：フォルダへの書き込み権限がありません。","Failed to save gacha archive: folder write permission denied.");
+        }catch(IOException){
+            error=L.T("抽卡记录保存失败：磁盘空间不足或文件被占用。","ガチャ履歴の保存に失敗しました：ディスク容量不足またはファイルが使用中です。","Failed to save gacha archive: disk full or file is in use.");
+        }catch(Exception){
+            error=L.T("抽卡记录保存失败，请检查启动器目录权限。","ガチャ履歴の保存に失敗しました。フォルダの権限を確認してください。","Failed to save gacha archive. Check launcher folder permissions.");
+        }
+        return false;
+    }
+
+    void ShowArkArchiveNotice(string message){
+        if(String.IsNullOrEmpty(message))return;
+        if(accountRail && section==AccountSection.Gacha && active!=null && active.accountKey=="ark")
+            Feedback(message);
     }
 
     async void LoadGacha(string type,int index,bool refresh=false){
@@ -274,10 +302,10 @@ namespace YostarDesktop {
                 arkSyncToken++;
                 arkSyncedPools.Clear();
             }
-            if(!busy && !refresh && type!=null && GachaPools.Items.Count>0 && arkArchive!=null){
+            if(!busy && !refresh && type!=null && GachaPools.Items.Count>0 && arkArchive!=null && !arkArchive.Corrupted){
                 bool archivedOnly=arkServerPools!=null && !arkServerPools.Contains(type);
                 var localRows=arkArchive.GetPool(type);
-                if(archivedOnly || arkSyncedPools.Contains(type) || (index>1 && localRows.Count>=index*GachaPage.Size)){
+                if(archivedOnly || arkSyncedPools.Contains(type)){
                     section=AccountSection.Gacha;
                     gachaType=type;
                     gachaIndex=index;
@@ -295,7 +323,7 @@ namespace YostarDesktop {
         gachaType=type;
         gachaIndex=index;
         Part<Border>("Drawer").Width=680;
-        Command("Refresh").ToolTip=L.T("刷新抽卡记录，重新读取本地对照表","ガチャ履歴とローカル対応表を再読み込み","Refresh gacha history and local name table");
+        Command("Refresh").ToolTip=L.T("刷新抽卡记录，重新读取对照表","ガチャ履歴と対応表を再読み込み","Refresh gacha history and name table");
         Feedback("");
         AccountText("Title").Text=L.GachaTitle;
         AccountText("Summary").Text="UID  "+player.uid;
@@ -319,6 +347,7 @@ namespace YostarDesktop {
         List<GachaDraw> bgBaseline=null;
         GachaPage bgPage1=null;
         int bgToken=arkSyncToken;
+        string pendingNotice=null;
         await accountRequests.WaitAsync();
         try {
             if(request!=revision || player!=selectedGame)return;
@@ -345,6 +374,17 @@ namespace YostarDesktop {
                 return;
             }
 
+            if(arkArchive!=null && arkArchive.Corrupted){
+                var liveData=await yostar.Read(AccountSection.Gacha,"ark",new GachaQuery{type=gachaType,index=gachaIndex});
+                if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
+                if(liveData.error=="guest"){GachaExpired();return;}
+                if(liveData.error!=null || liveData.gacha==null)
+                    GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
+                else RenderGacha(liveData.gacha);
+                pendingNotice=L.T("抽卡存档及备份均损坏，已禁止自动写入以保护现有文件。","ガチャ履歴とバックアップが破損しているため、保護のため書き込みを停止しました。","Archive and backup are both corrupted; saving is disabled to protect existing files.");
+                return;
+            }
+
             if(arkServerPools!=null && !arkServerPools.Contains(gachaType)){
                 arkSyncedPools.Add(gachaType);
                 RenderGacha(ArkGachaStore.BuildPage(gachaType,arkArchive.GetPool(gachaType),gachaIndex));
@@ -368,26 +408,32 @@ namespace YostarDesktop {
             var page1Rows=(page1Data.gacha.rows??new GachaDraw[0]).ToList();
             int added,overlapLen;
             var merged=ArkGachaStore.MergePool(baseline,page1Rows,out added,out overlapLen);
-            arkArchive.pools[gachaType]=merged;
             bool finishedPool=page1Data.gacha.Pages<=1 ||
                 ArkGachaStore.ReachedAnchor(baseline,overlapLen,wasComplete,page1Data.gacha.count,merged.Count);
             if(finishedPool){
+                var prevCompleted=arkArchive.completedPools;
+                arkArchive.pools[gachaType]=merged;
                 if(page1Data.gacha.Pages<=1)arkArchive.MarkComplete(gachaType);
-                SaveArkArchiveSafe();
-                arkSyncedPools.Add(gachaType);
+                string saveErr;
+                if(SaveArkArchiveSafe(out saveErr)){
+                    arkSyncedPools.Add(gachaType);
+                }else{
+                    arkArchive.completedPools=prevCompleted;
+                    pendingNotice=saveErr;
+                }
                 RenderGacha(ArkGachaStore.BuildPage(gachaType,merged,gachaIndex));
-                launchBgSync=true;
+                launchBgSync=pendingNotice==null;
                 bgToken=arkSyncToken;
             }else{
-                SaveArkArchiveSafe();
-                if(gachaIndex==1 || merged.Count>=gachaIndex*GachaPage.Size){
-                    RenderGacha(ArkGachaStore.BuildPage(gachaType,merged,gachaIndex));
+                // Keep existing baseline intact on disk until multi-page sync anchors or finishes to prevent middle gaps.
+                if(gachaIndex==1){
+                    RenderGacha(page1Data.gacha);
                 }else{
                     var targetData=await yostar.Read(AccountSection.Gacha,"ark",new GachaQuery{type=gachaType,index=gachaIndex});
                     if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
                     if(targetData.error=="guest"){GachaExpired();return;}
                     if(targetData.error==null && targetData.gacha!=null)RenderGacha(targetData.gacha);
-                    else RenderGacha(ArkGachaStore.BuildPage(gachaType,merged,1));
+                    else RenderGacha(page1Data.gacha);
                 }
                 launchBgSync=true;
                 bgActivePool=gachaType;
@@ -407,22 +453,22 @@ namespace YostarDesktop {
                 busy=false;
                 Visible("Loading",false);
                 Command("Refresh").IsEnabled=true;
+                ShowArkArchiveNotice(pendingNotice);
             }
         }
-        if(launchBgSync && !closing && accountRail && section==AccountSection.Gacha)
+        if(launchBgSync && CanContinueArkSync(player.uid,bgToken))
             StartArkBackgroundSync(player.uid,bgActivePool,bgBaseline,bgPage1,bgToken);
     }
 
     bool CanContinueArkSync(string uid,int token){
-        return !check && !closing && token==arkSyncToken && accountRail &&
-               section==AccountSection.Gacha && active!=null && active.accountKey=="ark" &&
-               selectedGame!=null && selectedGame.key=="ark" &&
-               String.Equals(selectedGame.uid,uid,StringComparison.Ordinal) &&
-               arkArchive!=null;
+        return !check && !closing && token==arkSyncToken && nickname!=null && yostar!=null &&
+               arkArchive!=null && !arkArchive.Corrupted &&
+               String.Equals(arkArchiveUid,uid,StringComparison.Ordinal);
     }
 
     void UpdateArkActiveView(string pool,List<GachaDraw> merged){
-        if(pool!=gachaType || section!=AccountSection.Gacha || busy || merged==null || merged.Count==0)return;
+        if(!accountRail || section!=AccountSection.Gacha || active==null || active.accountKey!="ark" ||
+           pool!=gachaType || busy || merged==null || merged.Count==0)return;
         int totalPages=merged.Count<=0?1:1+(merged.Count-1)/GachaPage.Size;
         int expectedSlice=Math.Max(0,Math.Min(GachaPage.Size,merged.Count-(gachaIndex-1)*GachaPage.Size));
         if(GachaRows.Children.Count<expectedSlice){
@@ -446,60 +492,81 @@ namespace YostarDesktop {
             }
             foreach(string pool in queue){
                 if(!CanContinueArkSync(uid,token))return;
-                List<GachaDraw> baseline;
-                List<GachaDraw> accumulated;
-                int startPage,lastPage,serverCount;
-                if(pool==activePool && activePage1!=null){
-                    baseline=activeBaseline??new List<GachaDraw>();
-                    accumulated=(activePage1.rows??new GachaDraw[0]).Select(ArkGachaStore.Clone).ToList();
-                    startPage=2;
-                    lastPage=activePage1.Pages;
-                    serverCount=activePage1.count;
-                }else{
-                    baseline=arkArchive.GetPool(pool);
-                    accumulated=new List<GachaDraw>();
-                    startPage=1;
-                    lastPage=1;
-                    serverCount=0;
-                }
+                var originalBaseline=pool==activePool && activeBaseline!=null?activeBaseline:arkArchive.GetPool(pool);
                 bool wasComplete=arkArchive.IsComplete(pool);
-                int unsavedPages=0;
-                for(int p=startPage;p<=lastPage;p++){
-                    await Task.Delay(320);
+                for(int attempt=0;attempt<3;attempt++){
                     if(!CanContinueArkSync(uid,token))return;
-                    AccountData pageRes=null;
-                    await accountRequests.WaitAsync();
-                    try{
+                    List<GachaDraw> accumulated;
+                    int startPage,lastPage,expectedCount;
+                    if(attempt==0 && pool==activePool && activePage1!=null){
+                        accumulated=(activePage1.rows??new GachaDraw[0]).Select(ArkGachaStore.Clone).ToList();
+                        startPage=2;
+                        lastPage=activePage1.Pages;
+                        expectedCount=activePage1.count;
+                    }else{
+                        accumulated=new List<GachaDraw>();
+                        startPage=1;
+                        lastPage=1;
+                        expectedCount=0;
+                    }
+                    bool drifted=false,poolDone=false;
+                    int unsavedPages=0;
+                    for(int p=startPage;p<=lastPage;p++){
+                        await Task.Delay(320);
+                        while((busy || mutating || (yostar!=null && yostar.IsOpen)) && CanContinueArkSync(uid,token))
+                            await Task.Delay(300);
                         if(!CanContinueArkSync(uid,token))return;
-                        pageRes=await yostar.Read(AccountSection.Gacha,"ark",new GachaQuery{type=pool,index=p});
-                    }finally{accountRequests.Release();}
-                    if(!CanContinueArkSync(uid,token))return;
-                    if(pageRes==null || pageRes.error=="guest")return;
-                    if(pageRes.error!=null || pageRes.gacha==null)break;
-                    if(p==1){
-                        lastPage=pageRes.gacha.Pages;
-                        serverCount=pageRes.gacha.count;
+                        AccountData pageRes=null;
+                        await accountRequests.WaitAsync();
+                        try{
+                            if(!CanContinueArkSync(uid,token))return;
+                            pageRes=await yostar.Read(AccountSection.Gacha,"ark",new GachaQuery{type=pool,index=p});
+                        }finally{accountRequests.Release();}
+                        if(!CanContinueArkSync(uid,token))return;
+                        if(pageRes==null || pageRes.error=="guest")return;
+                        if(pageRes.error!=null || pageRes.gacha==null){poolDone=true;break;}
+                        if(p==1){
+                            lastPage=pageRes.gacha.Pages;
+                            expectedCount=pageRes.gacha.count;
+                        }else if(pageRes.gacha.count!=expectedCount){
+                            drifted=true;
+                            break;
+                        }
+                        if(pageRes.gacha.rows!=null){
+                            foreach(var row in pageRes.gacha.rows)accumulated.Add(ArkGachaStore.Clone(row));
+                        }
+                        int added,overlapLen;
+                        var merged=ArkGachaStore.MergePool(originalBaseline,accumulated,out added,out overlapLen);
+                        bool anchored=ArkGachaStore.ReachedAnchor(originalBaseline,overlapLen,wasComplete,expectedCount,merged.Count);
+                        bool reachedEnd=p>=lastPage;
+                        unsavedPages++;
+                        if(anchored || reachedEnd){
+                            var prevCompleted=arkArchive.completedPools;
+                            arkArchive.pools[pool]=merged;
+                            if(reachedEnd)arkArchive.MarkComplete(pool);
+                            string saveErr;
+                            if(SaveArkArchiveSafe(out saveErr)){
+                                arkSyncedPools.Add(pool);
+                                UpdateArkActiveView(pool,merged);
+                            }else{
+                                arkArchive.completedPools=prevCompleted;
+                                ShowArkArchiveNotice(saveErr);
+                                return;
+                            }
+                            poolDone=true;
+                            break;
+                        }else if(originalBaseline.Count==0 && unsavedPages>=5){
+                            arkArchive.pools[pool]=merged;
+                            string saveErr;
+                            if(!SaveArkArchiveSafe(out saveErr)){
+                                ShowArkArchiveNotice(saveErr);
+                                return;
+                            }
+                            unsavedPages=0;
+                            UpdateArkActiveView(pool,merged);
+                        }
                     }
-                    if(pageRes.gacha.rows!=null){
-                        foreach(var row in pageRes.gacha.rows)accumulated.Add(ArkGachaStore.Clone(row));
-                    }
-                    int added,overlapLen;
-                    var merged=ArkGachaStore.MergePool(baseline,accumulated,out added,out overlapLen);
-                    arkArchive.pools[pool]=merged;
-                    bool anchored=ArkGachaStore.ReachedAnchor(baseline,overlapLen,wasComplete,serverCount,merged.Count);
-                    bool reachedEnd=p>=lastPage;
-                    unsavedPages++;
-                    if(reachedEnd)arkArchive.MarkComplete(pool);
-                    if(anchored || reachedEnd){
-                        SaveArkArchiveSafe();
-                        arkSyncedPools.Add(pool);
-                        unsavedPages=0;
-                    }else if(unsavedPages>=5){
-                        SaveArkArchiveSafe();
-                        unsavedPages=0;
-                    }
-                    UpdateArkActiveView(pool,merged);
-                    if(anchored || reachedEnd)break;
+                    if(!drifted || poolDone)break;
                 }
             }
         }catch(Exception){}

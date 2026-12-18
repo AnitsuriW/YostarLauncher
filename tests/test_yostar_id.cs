@@ -470,6 +470,16 @@ namespace YostarDesktop {
             if(metaReloaded.Count!=2 || metaReloaded[0].charId!="char_131_flameb" ||
                metaReloaded[1].poolId!="POOL_01" || metaReloaded[1].type!="LIMITED" || metaReloaded[1].at!=1796117400000L)
                 throw new Exception("Raw metadata persistence round-trip failed");
+
+            // Review #1 & #4: Un-anchored Page 1 must NOT reach anchor prematurely (20 new + 30 old = 50 total).
+            int uAdd,uOverlap;
+            var baseline30=server50.Skip(20).Select(ArkGachaStore.Clone).ToList();
+            var page1Only10=server50.Take(10).Select(ArkGachaStore.Clone).ToList();
+            var partialMerge=ArkGachaStore.MergePool(baseline30,page1Only10,out uAdd,out uOverlap);
+            if(ArkGachaStore.ReachedAnchor(baseline30,uOverlap,true,50,partialMerge.Count))
+                throw new Exception("Un-anchored Page 1 must not be marked anchored");
+            if(!ArkGachaStore.ReachedAnchor(baseline30,25,true,50,server50.Count))
+                throw new Exception("Full anchored merge must satisfy ReachedAnchor");
         }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
     }
  }

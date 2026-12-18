@@ -117,10 +117,11 @@ namespace YostarDesktop {
             if(IsOpen("AccountMenu"))PositionMenu();
         };
         Get<Grid>("Layout").SizeChanged+=(s,e)=>{if(accountRail)PositionDrawer();};
-        window.Closed+=(s,e)=>{revision++;if(yostar!=null)yostar.Dispose();};
+        window.Closed+=(s,e)=>{revision++;ResetArkSession();if(yostar!=null)yostar.Dispose();};
     }
 
     void SetNickname(string value){
+        if(value==null)ResetArkSession();
         nickname=value;
         Text("LoginLabel").Text=value==null?L.LoginShort:String.IsNullOrWhiteSpace(value)?"Yostar ID":value;
         Show("LoginDot",value!=null);
@@ -276,6 +277,7 @@ namespace YostarDesktop {
         busy=true;
         accountPanel.IsEnabled=false;
         try {
+            ResetArkSession();
             if(!check)await yostar.ClearSession();
             SetNickname(null);
             CloseAccount();
