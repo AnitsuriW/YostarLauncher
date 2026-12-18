@@ -89,6 +89,11 @@ namespace YostarDesktop {
     bool settingPools;
     string gachaType;
     int gachaIndex=1;
+    ArkArchive arkArchive;
+    string arkArchivePath,arkArchiveUid;
+    string[] arkServerPools;
+    readonly HashSet<string> arkSyncedPools=new HashSet<string>(StringComparer.Ordinal);
+    int arkSyncToken;
 
     void InitGacha(){
         On("Gacha",()=>{if(IsOcrGachaGame(active.accountKey))OpenStellaGacha(false);else LoadGacha(null,1,true);});
@@ -175,10 +180,10 @@ namespace YostarDesktop {
         if(rows!=null)foreach(var row in rows)GachaRows.Children.Add(DrawRow(row));
     }
 
-    void SetGachaPools(GachaMenu menu){
+    void SetGachaPools(GachaMenu menu,bool showFallback=false){
         // Keep the current menu on a failed refresh, or show known choices on a cold start.
         bool usePrevious=menu==null && GachaPools.Items.Count>0;
-        Visible("GachaFallback",menu==null);
+        Visible("GachaFallback",showFallback || menu==null);
         if(usePrevious)return;
         menu=menu??GachaMenu.Fallback;
         if(!menu.types.Contains(gachaType)){
@@ -200,6 +205,12 @@ namespace YostarDesktop {
     }
 
     void ClearGacha(){
+        arkSyncToken++;
+        arkArchive=null;
+        arkArchivePath=null;
+        arkArchiveUid=null;
+        arkServerPools=null;
+        arkSyncedPools.Clear();
         StopStellaMonitor(false);
         stellaGachaMode=false;
         stellaFromDirect=false;
@@ -236,10 +247,43 @@ namespace YostarDesktop {
         Part<Border>("Drawer").Width=488;
     }
 
+    void EnsureArkArchive(string uid){
+        if(check || String.IsNullOrWhiteSpace(uid))return;
+        if(arkArchive!=null && String.Equals(arkArchiveUid,uid,StringComparison.Ordinal))return;
+        arkArchiveUid=uid;
+        arkArchivePath=ArkGachaStore.ArchivePath(uid);
+        arkArchive=ArkGachaStore.Load(arkArchivePath,uid);
+    }
+
+    void SaveArkArchiveSafe(){
+        if(check || arkArchive==null || String.IsNullOrEmpty(arkArchivePath))return;
+        try{ArkGachaStore.Save(arkArchivePath,arkArchive);}catch(Exception){}
+    }
+
     async void LoadGacha(string type,int index,bool refresh=false){
         if(!accountRail || active.accountKey!="ark" || selectedGame==null || selectedGame.key!="ark" ||
            (section!=AccountSection.Player && section!=AccountSection.Gacha) || index<1)return;
         var player=selectedGame;
+        if(!check){
+            EnsureArkArchive(player.uid);
+            if(refresh){
+                arkSyncToken++;
+                arkSyncedPools.Clear();
+            }
+            if(!busy && !refresh && type!=null && GachaPools.Items.Count>0 && arkArchive!=null){
+                bool archivedOnly=arkServerPools!=null && !arkServerPools.Contains(type);
+                var localRows=arkArchive.GetPool(type);
+                if(archivedOnly || arkSyncedPools.Contains(type) || (index>1 && localRows.Count>=index*GachaPage.Size)){
+                    section=AccountSection.Gacha;
+                    gachaType=type;
+                    gachaIndex=index;
+                    GachaPools.ToolTip=gachaType;
+                    RenderGacha(ArkGachaStore.BuildPage(type,localRows,index));
+                    return;
+                }
+            }
+            if(type!=null && !arkSyncedPools.Contains(type))arkSyncToken++;
+        }
         int request=++revision;
         if(busy && yostar!=null)yostar.CancelRead();
         busy=true;
@@ -266,6 +310,11 @@ namespace YostarDesktop {
         if(type==null)Command("Back").Focus();
 
         // Share the login tab with the profile reader. A later pool, game or close wins.
+        bool launchBgSync=false;
+        string bgActivePool=null;
+        List<GachaDraw> bgBaseline=null;
+        GachaPage bgPage1=null;
+        int bgToken=arkSyncToken;
         await accountRequests.WaitAsync();
         try {
             if(request!=revision || player!=selectedGame)return;
@@ -274,19 +323,80 @@ namespace YostarDesktop {
                 var catalog=check?new AccountData{menu=testGachaMenu}:await yostar.Read(AccountSection.GachaTypes,"ark");
                 if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
                 if(catalog.error=="guest"){GachaExpired();return;}
-                SetGachaPools(catalog.menu);
+                if(check){
+                    SetGachaPools(catalog.menu,catalog.menu==null);
+                }else{
+                    arkServerPools=catalog.menu!=null?catalog.menu.types:null;
+                    SetGachaPools(ArkGachaStore.MergePoolTypes(catalog.menu,arkArchive),catalog.menu==null);
+                }
             }
             GachaPools.ToolTip=gachaType;
-            var query=new GachaQuery{type=gachaType,index=gachaIndex};
-            var data=check?TestGacha(query):await yostar.Read(AccountSection.Gacha,"ark",query);
+            if(check){
+                var query=new GachaQuery{type=gachaType,index=gachaIndex};
+                var data=TestGacha(query);
+                if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
+                if(data.error=="guest")GachaExpired();
+                else if(data.error!=null || data.gacha==null)GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
+                else RenderGacha(data.gacha);
+                return;
+            }
+
+            if(arkServerPools!=null && !arkServerPools.Contains(gachaType)){
+                arkSyncedPools.Add(gachaType);
+                RenderGacha(ArkGachaStore.BuildPage(gachaType,arkArchive.GetPool(gachaType),gachaIndex));
+                launchBgSync=true;
+                bgToken=arkSyncToken;
+                return;
+            }
+
+            var page1Data=await yostar.Read(AccountSection.Gacha,"ark",new GachaQuery{type=gachaType,index=1});
             if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
-            if(data.error=="guest"){
-                GachaExpired();
-            }else if(data.error!=null || data.gacha==null){
-                GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
-            }else RenderGacha(data.gacha);
+            if(page1Data.error=="guest"){GachaExpired();return;}
+            if(page1Data.error!=null || page1Data.gacha==null){
+                var cached=arkArchive.GetPool(gachaType);
+                if(cached.Count>0)RenderGacha(ArkGachaStore.BuildPage(gachaType,cached,gachaIndex));
+                else GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
+                return;
+            }
+
+            var baseline=arkArchive.GetPool(gachaType);
+            bool wasComplete=arkArchive.IsComplete(gachaType);
+            var page1Rows=(page1Data.gacha.rows??new GachaDraw[0]).ToList();
+            int added,overlapLen;
+            var merged=ArkGachaStore.MergePool(baseline,page1Rows,out added,out overlapLen);
+            arkArchive.pools[gachaType]=merged;
+            bool finishedPool=page1Data.gacha.Pages<=1 ||
+                ArkGachaStore.ReachedAnchor(baseline,overlapLen,wasComplete,page1Data.gacha.count,merged.Count);
+            if(finishedPool){
+                if(page1Data.gacha.Pages<=1)arkArchive.MarkComplete(gachaType);
+                SaveArkArchiveSafe();
+                arkSyncedPools.Add(gachaType);
+                RenderGacha(ArkGachaStore.BuildPage(gachaType,merged,gachaIndex));
+                launchBgSync=true;
+                bgToken=arkSyncToken;
+            }else{
+                SaveArkArchiveSafe();
+                if(gachaIndex==1 || merged.Count>=gachaIndex*GachaPage.Size){
+                    RenderGacha(ArkGachaStore.BuildPage(gachaType,merged,gachaIndex));
+                }else{
+                    var targetData=await yostar.Read(AccountSection.Gacha,"ark",new GachaQuery{type=gachaType,index=gachaIndex});
+                    if(request!=revision || player!=selectedGame || section!=AccountSection.Gacha)return;
+                    if(targetData.error=="guest"){GachaExpired();return;}
+                    if(targetData.error==null && targetData.gacha!=null)RenderGacha(targetData.gacha);
+                    else RenderGacha(ArkGachaStore.BuildPage(gachaType,merged,1));
+                }
+                launchBgSync=true;
+                bgActivePool=gachaType;
+                bgBaseline=baseline;
+                bgPage1=page1Data.gacha;
+                bgToken=arkSyncToken;
+            }
         }catch(Exception){
-            if(request==revision)GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
+            if(request==revision){
+                var cached=!check && arkArchive!=null?arkArchive.GetPool(gachaType):null;
+                if(cached!=null && cached.Count>0)RenderGacha(ArkGachaStore.BuildPage(gachaType,cached,gachaIndex));
+                else GachaNotice(L.T("无法加载抽卡记录。","ガチャ履歴を読み込めませんでした。","Failed to load gacha history."),true);
+            }
         }finally{
             accountRequests.Release();
             if(request==revision){
@@ -295,6 +405,100 @@ namespace YostarDesktop {
                 Command("Refresh").IsEnabled=true;
             }
         }
+        if(launchBgSync && !closing && accountRail && section==AccountSection.Gacha)
+            StartArkBackgroundSync(player.uid,bgActivePool,bgBaseline,bgPage1,bgToken);
+    }
+
+    bool CanContinueArkSync(string uid,int token){
+        return !check && !closing && token==arkSyncToken && accountRail &&
+               section==AccountSection.Gacha && active!=null && active.accountKey=="ark" &&
+               selectedGame!=null && selectedGame.key=="ark" &&
+               String.Equals(selectedGame.uid,uid,StringComparison.Ordinal) &&
+               arkArchive!=null;
+    }
+
+    void UpdateArkActiveView(string pool,List<GachaDraw> merged){
+        if(pool!=gachaType || section!=AccountSection.Gacha || busy || merged==null || merged.Count==0)return;
+        int totalPages=merged.Count<=0?1:1+(merged.Count-1)/GachaPage.Size;
+        int expectedSlice=Math.Max(0,Math.Min(GachaPage.Size,merged.Count-(gachaIndex-1)*GachaPage.Size));
+        if(GachaRows.Children.Count<expectedSlice){
+            RenderGacha(ArkGachaStore.BuildPage(pool,merged,gachaIndex));
+        }else{
+            int first=(gachaIndex-1)*GachaPage.Size;
+            AccountText("GachaCount").Text=FormatGachaCount(first,GachaRows.Children.Count,merged.Count);
+            RenderGachaPages(totalPages);
+        }
+    }
+
+    async void StartArkBackgroundSync(string uid,string activePool,List<GachaDraw> activeBaseline,GachaPage activePage1,int token){
+        try{
+            var queue=new List<string>();
+            if(!String.IsNullOrEmpty(activePool) && activePage1!=null && !arkSyncedPools.Contains(activePool))
+                queue.Add(activePool);
+            if(arkServerPools!=null){
+                foreach(string t in arkServerPools){
+                    if(!String.IsNullOrEmpty(t) && !arkSyncedPools.Contains(t) && t!=activePool)queue.Add(t);
+                }
+            }
+            foreach(string pool in queue){
+                if(!CanContinueArkSync(uid,token))return;
+                List<GachaDraw> baseline;
+                List<GachaDraw> accumulated;
+                int startPage,lastPage,serverCount;
+                if(pool==activePool && activePage1!=null){
+                    baseline=activeBaseline??new List<GachaDraw>();
+                    accumulated=(activePage1.rows??new GachaDraw[0]).Select(ArkGachaStore.Clone).ToList();
+                    startPage=2;
+                    lastPage=activePage1.Pages;
+                    serverCount=activePage1.count;
+                }else{
+                    baseline=arkArchive.GetPool(pool);
+                    accumulated=new List<GachaDraw>();
+                    startPage=1;
+                    lastPage=1;
+                    serverCount=0;
+                }
+                bool wasComplete=arkArchive.IsComplete(pool);
+                int unsavedPages=0;
+                for(int p=startPage;p<=lastPage;p++){
+                    await Task.Delay(320);
+                    if(!CanContinueArkSync(uid,token))return;
+                    AccountData pageRes=null;
+                    await accountRequests.WaitAsync();
+                    try{
+                        if(!CanContinueArkSync(uid,token))return;
+                        pageRes=await yostar.Read(AccountSection.Gacha,"ark",new GachaQuery{type=pool,index=p});
+                    }finally{accountRequests.Release();}
+                    if(!CanContinueArkSync(uid,token))return;
+                    if(pageRes==null || pageRes.error=="guest")return;
+                    if(pageRes.error!=null || pageRes.gacha==null)break;
+                    if(p==1){
+                        lastPage=pageRes.gacha.Pages;
+                        serverCount=pageRes.gacha.count;
+                    }
+                    if(pageRes.gacha.rows!=null){
+                        foreach(var row in pageRes.gacha.rows)accumulated.Add(ArkGachaStore.Clone(row));
+                    }
+                    int added,overlapLen;
+                    var merged=ArkGachaStore.MergePool(baseline,accumulated,out added,out overlapLen);
+                    arkArchive.pools[pool]=merged;
+                    bool anchored=ArkGachaStore.ReachedAnchor(baseline,overlapLen,wasComplete,serverCount,merged.Count);
+                    bool reachedEnd=p>=lastPage;
+                    unsavedPages++;
+                    if(reachedEnd)arkArchive.MarkComplete(pool);
+                    if(anchored || reachedEnd){
+                        SaveArkArchiveSafe();
+                        arkSyncedPools.Add(pool);
+                        unsavedPages=0;
+                    }else if(unsavedPages>=5){
+                        SaveArkArchiveSafe();
+                        unsavedPages=0;
+                    }
+                    UpdateArkActiveView(pool,merged);
+                    if(anchored || reachedEnd)break;
+                }
+            }
+        }catch(Exception){}
     }
 
     void GachaExpired(){
@@ -317,14 +521,20 @@ namespace YostarDesktop {
         AccountText("GachaCount").Text=FormatGachaCount(first,result.rows.Length,result.count);
         Visible("GachaCount",true);
         if(result.count==0){GachaNotice(L.T("该卡池暂无抽卡记录。","このスカウトの履歴はありません。","No records in this banner."),false);return;}
+        Visible("GachaBlank",false);
         SetGachaDraws(result.rows);
         Visible("GachaTable",true);
         Visible("GachaPages",true);
+        RenderGachaPages(result.Pages);
+    }
+
+    void RenderGachaPages(int totalPages){
+        GachaNumbers.Children.Clear();
         Command("GachaPrev").IsEnabled=gachaIndex>1;
-        Command("GachaNext").IsEnabled=gachaIndex<result.Pages;
+        Command("GachaNext").IsEnabled=gachaIndex<totalPages;
         int lastPage=0;
-        int start=Math.Max(1,Math.Min(gachaIndex-2,result.Pages-4));
-        foreach(int number in Enumerable.Range(start,Math.Min(5,result.Pages)).Concat(new[]{1,result.Pages}).Distinct().OrderBy(i=>i)){
+        int start=Math.Max(1,Math.Min(gachaIndex-2,totalPages-4));
+        foreach(int number in Enumerable.Range(start,Math.Min(5,totalPages)).Concat(new[]{1,totalPages}).Distinct().OrderBy(i=>i)){
             if(number>lastPage+1)GachaNumbers.Children.Add(RowText(" … ",12,"#ACACAC"));
             int destination=number;
             var chip=ButtonFor(number.ToString(),L.F("第 {0} 页","{0} ページ","Page {0}",number),()=>LoadGacha(gachaType,destination));
