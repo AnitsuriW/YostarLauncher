@@ -4,7 +4,7 @@ import json
 import os
 import re
 import shutil
-from seed import Package, ROOT
+from seed import Package, ROOT, retired_games
 
 def link(source, target):
     if target.exists() and os.path.samefile(source,target):
@@ -93,6 +93,18 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
     print(tag,version)
 
 if __name__=='__main__':
+    retired = retired_games()
+    built = 0
     for game in json.loads((ROOT/'config/games.json').read_text('utf8')):
-        build(game['id'])
+        tag = game['id']
+        if tag in retired:
+            print('Skipping retired game:', tag)
+            continue
+        if not (ROOT.parent/(tag+'_Gamelauncher')/'resources/app.asar').is_file():
+            print('Skipping uninstalled launcher:', tag)
+            continue
+        build(tag)
+        built += 1
+    if built == 0:
+        raise RuntimeError('No installed *_JP_Gamelauncher found next to YostarLauncher')
 

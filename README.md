@@ -91,7 +91,7 @@ python -m pip install opencv-python-headless
 ## 从源码构建
 
 1. 在 GitHub 选择需要的分支，然后点击 **Code → Download ZIP**。
-2. 解压后，将包含 `src`、`scripts`、`config`、`dicts` 和 `assets` 的文件夹改名为 `YostarLauncher`，放到五个原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件需要读取这些原版启动器的本地文件。
+2. 解压后，将包含 `src`、`scripts`、`config`、`dicts` 和 `assets` 的文件夹改名为 `YostarLauncher`，放到原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件会读取当前有效游戏的原版启动器本地文件（[config/sunset.json](config/sunset.json) 中已退场或未安装的原版目录会自动跳过）。
 3. 安装 Python 3 和 PowerShell 7，确保系统已启用 .NET Framework 4.x，并安装 Windows 字体 Noto Sans JP 和 Yu Gothic。
 4. 在 `YostarLauncher` 目录打开 PowerShell 7，运行下方命令生成本机组件。首次构建会联网读取官网字体，请确认字体适用于你的使用方式。
 

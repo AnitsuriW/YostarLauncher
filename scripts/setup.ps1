@@ -2,7 +2,38 @@ param([switch]$UseBundledLauncher)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 if ($UseBundledLauncher -and !(Test-Path -LiteralPath (Join-Path $root 'Yostar Launcher.exe') -PathType Leaf)) { throw 'Missing bundled launcher. Extract the release ZIP first.' }
-$source = Join-Path (Split-Path $root) 'Arknights_JP_Gamelauncher'
+$retired = @()
+$settingsPath = Join-Path $root 'data/settings.json'
+if (Test-Path -LiteralPath $settingsPath -PathType Leaf) {
+    try {
+        $cfg = Get-Content -LiteralPath $settingsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($cfg.retiredGames) { $retired += @($cfg.retiredGames) }
+    } catch {}
+}
+foreach ($sunsetPath in @((Join-Path $root 'config/sunset.json'), (Join-Path $root 'data/sunset.json'))) {
+    if (Test-Path -LiteralPath $sunsetPath -PathType Leaf) {
+        try {
+            $rules = Get-Content -LiteralPath $sunsetPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            foreach ($p in $rules.PSObject.Properties) {
+                if ($p.Value -and $p.Value.retireAt) {
+                    $dt = [DateTimeOffset]::Parse($p.Value.retireAt, [Globalization.CultureInfo]::InvariantCulture)
+                    if ($dt -le [DateTimeOffset]::UtcNow) { $retired += $p.Name }
+                }
+            }
+        } catch {}
+    }
+}
+$gamesList = Get-Content -LiteralPath (Join-Path $root 'config/games.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$source = $null; $sourceExe = $null
+foreach ($g in $gamesList) {
+    if ($retired -contains $g.id) { continue }
+    $candDir = Join-Path (Split-Path $root) ($g.id + '_Gamelauncher')
+    $candExe = Join-Path $candDir ($g.id + '_Gamelauncher.exe')
+    if (Test-Path -LiteralPath $candExe -PathType Leaf) {
+        $source = $candDir; $sourceExe = $candExe; break
+    }
+}
+if (!$source) { throw 'Missing installed *_JP_Gamelauncher directory next to YostarLauncher.' }
 $runtime = Join-Path $root 'runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
 & (Join-Path $PSScriptRoot 'icon.ps1')
@@ -13,7 +44,7 @@ foreach ($item in Get-ChildItem -LiteralPath $source -File) {
     }
 }
 Copy-Item -LiteralPath (Join-Path $source 'locales') -Destination $runtime -Recurse -Force
-Copy-Item -LiteralPath (Join-Path $source 'Arknights_JP_Gamelauncher.exe') -Destination (Join-Path $runtime 'source.tmp') -Force
+Copy-Item -LiteralPath $sourceExe -Destination (Join-Path $runtime 'source.tmp') -Force
 & python -X utf8 (Join-Path $PSScriptRoot 'runtime/brand.py')
 if ($LASTEXITCODE -ne 0) { throw 'Runtime packaging failed' }
 & python -X utf8 (Join-Path $PSScriptRoot 'runtime/prepare.py')
