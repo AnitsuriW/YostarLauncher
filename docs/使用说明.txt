@@ -30,7 +30,7 @@
 发布包与源码安装
 
 将 YostarLauncher 文件夹解压到五个日服游戏目录的同级目录，例如 D:\YostarGames。
-保留五个原版 *_JP_Gamelauncher 目录。联网组件依赖其中的本地程序包。
+保留当前有效游戏对应的 *_JP_Gamelauncher 目录。联网组件依赖其中的本地程序包（config/sunset.json 中已退场或未安装的原版目录会在安装与构建时自动跳过）。
 发布包已含主程序和字体。首次使用或移动目录后，在 YostarLauncher 目录用 PowerShell 7 运行 .\scripts\setup.ps1 -UseBundledLauncher（需要 Python 3），完成后即可打开主程序。自动识别 Logo 可选安装 python -m pip install opencv-python-headless。
 
 以下步骤仅供从源码构建。
