@@ -170,6 +170,8 @@ namespace YostarDesktop {
         CheckLocalization();
         CheckStellaOcrAndStore();
         CheckAzuproOcrAndCatalog();
+        CheckTransferProgress();
+        CheckArkGachaStore();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -312,6 +314,173 @@ namespace YostarDesktop {
            AzuproOcr.ParseLeveledPair("Page1/14",false,true,true,out pg,out tot) ||
            AzuproOcr.ParseLeveledPair("Page1/1",false,false,true,out pg,out tot))
             throw new Exception("Azupro ParseLeveledPair normalization or width guard failed");
+        if(catalog.MatchBanner("焔心を秘めし刀","1")!="焔心を秘めし刀" ||
+           catalog.MatchBanner("月下の契り","1")!="月下の契り")
+            throw new Exception("Azupro new banner name was overwritten by fuzzy matching");
+        using(var pillBmp=new System.Drawing.Bitmap(1024,599)){
+            using(var g=System.Drawing.Graphics.FromImage(pillBmp)){
+                g.Clear(System.Drawing.Color.FromArgb(240,240,240));
+                using(var dark=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(48,50,54)))
+                using(var ink=new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(55,55,58))){
+                    // Selected dark pill with white text strokes running horizontally across its middle rows.
+                    g.FillRectangle(dark,145,227,92,23);
+                    g.FillRectangle(System.Drawing.Brushes.White,156,234,70,9);
+                    // Unselected thin dark text elsewhere in sidebar.
+                    g.FillRectangle(ink,165,268,52,5);
+                }
+            }
+            var pill=AzuproOcr.FindActiveSidebarPill(pillBmp,new System.Drawing.Rectangle(262,245,597,17));
+            if(pill.IsEmpty || pill.Y>227 || pill.Bottom<250)
+                throw new Exception("Azupro FindActiveSidebarPill failed across white text rows: "+pill);
+        }
+    }
+
+    static void CheckTransferProgress(){
+        if(Transfer.FormatBytes(0)!="0 B" || Transfer.FormatBytes(512)!="512 B" ||
+           Transfer.FormatBytes(1536)!="1.5 KB" || Transfer.FormatBytes(56623104L)!="54 MB" ||
+           Transfer.FormatBytes(22655952486L)!="21.1 GB" || Transfer.FormatBytes(1556925645L)!="1.45 GB")
+            throw new Exception("Transfer.FormatBytes mismatch");
+        if(Transfer.FormatSpeed(0)!="-- MB/s" || Transfer.FormatSpeed(10485760.0)!="10 MB/s" ||
+           Transfer.FormatSpeed(524288.0)!="512 KB/s")
+            throw new Exception("Transfer.FormatSpeed mismatch");
+        if(Transfer.FormatEta(null)!="--:--:--" || Transfer.FormatEta(2161.0)!="00:36:01")
+            throw new Exception("Transfer.FormatEta mismatch");
+        var tracker=new TransferSpeedTracker();
+        var t1=new Transfer{state="downloading",percent=5,received=52428800L,total=1073741824L};
+        tracker.Update(t1,0.0);
+        if(t1.BytesPerSec!=0.0)throw new Exception("First resumed sample must not produce speed spike");
+        var t2=new Transfer{state="downloading",percent=7,received=73400320L,total=1073741824L};
+        tracker.Update(t2,2.0);
+        if(Math.Abs(t2.BytesPerSec-10485760.0)>1024.0 || !t2.RemainingSeconds.HasValue || t2.RemainingSeconds.Value<=0.0)
+            throw new Exception("TransferSpeedTracker speed/ETA calculation failed");
+        var t3=new Transfer{state="installing",percent=0};
+        tracker.Update(t3,3.0);
+        if(t3.total!=1073741824L || t3.received!=1073741824L || t3.percent!=100 || t3.Ratio!=1.0 || t3.BytesPerSec!=0.0)
+            throw new Exception("Installing state transition failed");
+    }
+
+    static void CheckArkGachaStore(){
+        Func<string,string,string,int,GachaDraw> make=(nm,pl,tm,st)=>new GachaDraw{name=nm,pool=pl,time=tm,stars=st};
+        var existingSameSec=new List<GachaDraw>{
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("クオーラ","テスト","2026-12-01 18:30:00",4)
+        };
+        var fetchedNewOnTop=new List<GachaDraw>{
+            make("アーミヤ","テスト","2026-12-02 10:00:00",5),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3),
+            make("フェン","テスト","2026-12-01 18:30:00",3)
+        };
+        int added,overlap;
+        var merged1=ArkGachaStore.MergePool(existingSameSec,fetchedNewOnTop,out added,out overlap);
+        if(added!=1 || overlap!=3 || merged1.Count!=5 || merged1[0].name!="アーミヤ" || merged1[4].name!="クオーラ")
+            throw new Exception("Same-second duplicate operator preservation failed");
+        if(!ArkGachaStore.ReachedAnchor(existingSameSec,overlap,true,5,merged1.Count) ||
+           ArkGachaStore.ReachedAnchor(existingSameSec,overlap,false,5,merged1.Count))
+            throw new Exception("ReachedAnchor complete-flag check failed");
+
+        var initialPartial=Enumerable.Range(0,10).Select(i=>make("op"+i,"テスト",new DateTime(2026,12,1,12,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),3)).ToList();
+        var full25=Enumerable.Range(-5,25).Select(i=>make("op"+i,"テスト",new DateTime(2026,12,1,12,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),3)).ToList();
+        var mergedFull=ArkGachaStore.MergePool(initialPartial,full25,out added,out overlap);
+        if(overlap!=10 || added!=15 || mergedFull.Count!=25 || mergedFull[0].name!="op-5" || mergedFull[24].name!="op19")
+            throw new Exception("Interrupted initial scan replacement failed");
+
+        var oldArchive=new List<GachaDraw>{make("古参","旧池","2026-01-01 10:00:00",6)};
+        var postHiatus=new List<GachaDraw>{make("新参","新池","2026-12-18 10:00:00",5)};
+        var mergedHiatus=ArkGachaStore.MergePool(oldArchive,postHiatus,out added,out overlap);
+        if(overlap!=0 || added!=1 || mergedHiatus.Count!=2 || mergedHiatus[0].name!="新参" || mergedHiatus[1].name!="古参")
+            throw new Exception("Long hiatus disjoint prepend failed");
+
+        var archive20=Enumerable.Range(0,20).Select(i=>make("keep"+i,"恒常",new DateTime(2026,10,1,12,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),4)).ToList();
+        var serverTrimmed10=archive20.Take(10).Select(ArkGachaStore.Clone).ToList();
+        var mergedTrimmed=ArkGachaStore.MergePool(archive20,serverTrimmed10,out added,out overlap);
+        if(added!=0 || overlap!=10 || mergedTrimmed.Count!=20)
+            throw new Exception("Expired tail trim lost local history");
+
+        // Review #1: Middle-gap healing (30 old + 10 new saved with 10-draw hole -> healed to 50, and 70 with expired tail).
+        var server50=Enumerable.Range(0,50).Select(i=>make("g"+i,"限定",new DateTime(2026,12,15,20,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),i%10==0?5:3)).ToList();
+        var holed40=server50.Take(10).Concat(server50.Skip(20)).ToList();
+        var healed50=ArkGachaStore.MergePool(holed40,server50,out added,out overlap);
+        if(healed50.Count!=50 || added!=10 || overlap!=40 || !Enumerable.Range(0,50).All(i=>ArkGachaStore.SameDraw(healed50[i],server50[i])))
+            throw new Exception("Middle-gap repair (40->50) failed: count="+healed50.Count+" added="+added);
+        var expiredTail20=Enumerable.Range(50,20).Select(i=>make("g"+i,"限定",new DateTime(2026,12,15,20,0,0).AddMinutes(-i).ToString("yyyy-MM-dd HH:mm:ss"),4)).ToList();
+        var holed60WithTail=holed40.Concat(expiredTail20).ToList();
+        var healed70=ArkGachaStore.MergePool(holed60WithTail,server50,out added,out overlap);
+        if(healed70.Count!=70 || added!=10 || healed70[15].name!="g15" || healed70[69].name!="g69")
+            throw new Exception("Middle-gap repair with expired tail (60->70) failed");
+
+        string tmpDir=Path.Combine(Store.Root,"work","yostar-id-tests","ark-store-test-"+Guid.NewGuid().ToString("N"));
+        string file=Path.Combine(tmpDir,"12345.json");
+        try{
+            var arch=new ArkArchive{uid="12345"};
+            arch.pools["リミテッドスカウト"]=mergedFull;
+            arch.pools["限定コラボ"]=new List<GachaDraw>{make("コラボ限定","コラボ","2025-11-01 12:00:00",6)};
+            arch.MarkComplete("リミテッドスカウト");
+            ArkGachaStore.Save(file,arch);
+            arch.pools["リミテッドスカウト"]=mergedHiatus;
+            ArkGachaStore.Save(file,arch);
+            var reloaded=ArkGachaStore.Load(file,"12345");
+            if(!File.Exists(file+".bak") || !reloaded.IsComplete("リミテッドスカウト") ||
+               reloaded.GetPool("リミテッドスカウト").Count!=2 || reloaded.GetPool("限定コラボ").Count!=1)
+                throw new Exception("ArkArchive Save/Load/.bak verification failed");
+
+            // Review #2: Corrupt main file must auto-recover from valid .bak and NEVER overwrite good .bak with corruption.
+            ArkGachaStore.Save(file,new ArkArchive{uid="12345",pools=new Dictionary<string,List<GachaDraw>>{{"リミテッドスカウト",server50.Take(30).ToList()}}});
+            ArkGachaStore.Save(file,new ArkArchive{uid="12345",pools=new Dictionary<string,List<GachaDraw>>{{"リミテッドスカウト",server50.Take(30).ToList()}}});
+            File.WriteAllText(file,"{CORRUPT JSON");
+            var recovered=ArkGachaStore.Load(file,"12345");
+            if(recovered.Corrupted || !recovered.RecoveredFromBackup || recovered.GetPool("リミテッドスカウト").Count!=30)
+                throw new Exception("Failed to auto-recover from valid .bak");
+            ArkGachaStore.Save(file,recovered);
+            var bakAfter=ArkGachaStore.Load(file+".bak","12345");
+            if(bakAfter.GetPool("リミテッドスカウト").Count!=30)
+                throw new Exception("Backup .bak was overwritten after recovering from corrupt main file");
+
+            File.WriteAllText(file,"{BOTH CORRUPT");
+            File.WriteAllText(file+".bak","{ALSO CORRUPT");
+            var bothBad=ArkGachaStore.Load(file,"12345");
+            if(!bothBad.Corrupted)throw new Exception("Expected Corrupted flag when both main and .bak are corrupt");
+            bool blockedSave=false;
+            try{ArkGachaStore.Save(file,bothBad);}catch(InvalidOperationException){blockedSave=true;}
+            if(!blockedSave || File.ReadAllText(file+".bak")!="{ALSO CORRUPT")
+                throw new Exception("Save must block overwriting disk when archive is corrupted");
+
+            var menu=ArkGachaStore.MergePoolTypes(new GachaMenu{defaultIndex=1,types=new[]{"スタンダードスカウト","リミテッドスカウト"}},reloaded);
+            if(menu.defaultIndex!=1 || menu.types.Length!=3 || menu.types[2]!="限定コラボ")
+                throw new Exception("MergePoolTypes did not preserve expired pool");
+            var pg2=ArkGachaStore.BuildPage("リミテッドスカウト",mergedFull,2);
+            if(pg2.index!=2 || pg2.count!=25 || pg2.rows.Length!=10 || pg2.rows[0].name!="op5")
+                throw new Exception("ArkGachaStore.BuildPage slicing mismatch");
+
+            // Review #6: Raw metadata round-trip + backward-compatible enrichment from legacy rows.
+            var legacyMeta=new List<GachaDraw>{make("エクシア","リミテッド","2026-12-01 18:30:00",6)};
+            var richMeta=new List<GachaDraw>{
+                new GachaDraw{name="フェン",pool="リミテッド",time="2026-12-02 09:00:00",stars=3,charId="char_131_flameb",poolId="POOL_02",type="LIMITED",at=1796169600000L},
+                new GachaDraw{name="エクシア",pool="リミテッド",time="2026-12-01 18:30:00",stars=6,charId="char_103_angel",poolId="POOL_01",type="LIMITED",at=1796117400000L}
+            };
+            var mergedMeta=ArkGachaStore.MergePool(legacyMeta,richMeta,out added,out overlap);
+            if(added!=1 || overlap!=1 || mergedMeta.Count!=2 ||
+               mergedMeta[1].charId!="char_103_angel" || mergedMeta[1].at!=1796117400000L)
+                throw new Exception("Legacy draw enrichment failed");
+            string metaFile=Path.Combine(tmpDir,"meta.json");
+            ArkGachaStore.Save(metaFile,new ArkArchive{uid="12345",pools=new Dictionary<string,List<GachaDraw>>{{"リミテッド",mergedMeta}}});
+            var metaReloaded=ArkGachaStore.Load(metaFile,"12345").GetPool("リミテッド");
+            if(metaReloaded.Count!=2 || metaReloaded[0].charId!="char_131_flameb" ||
+               metaReloaded[1].poolId!="POOL_01" || metaReloaded[1].type!="LIMITED" || metaReloaded[1].at!=1796117400000L)
+                throw new Exception("Raw metadata persistence round-trip failed");
+
+            // Review #1 & #4: Un-anchored Page 1 must NOT reach anchor prematurely (20 new + 30 old = 50 total).
+            int uAdd,uOverlap;
+            var baseline30=server50.Skip(20).Select(ArkGachaStore.Clone).ToList();
+            var page1Only10=server50.Take(10).Select(ArkGachaStore.Clone).ToList();
+            var partialMerge=ArkGachaStore.MergePool(baseline30,page1Only10,out uAdd,out uOverlap);
+            if(ArkGachaStore.ReachedAnchor(baseline30,uOverlap,true,50,partialMerge.Count))
+                throw new Exception("Un-anchored Page 1 must not be marked anchored");
+            if(!ArkGachaStore.ReachedAnchor(baseline30,25,true,50,server50.Count))
+                throw new Exception("Full anchored merge must satisfy ReachedAnchor");
+        }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
     }
  }
 
@@ -436,7 +605,8 @@ namespace YostarDesktop {
                         if(query=="?key=ark&index=1&size=10&type=空のスカウト")data=@"{""count"":0,""rows"":[]}";
                         else if(query=="?key=ark&index=2&size=10&type=テスト + & 限定")
                             data=@"{""count"":11,""rows"":[{""charName"":""テスト"",""star"":""6星"",""poolName"":""池"",
-                                 ""typeName"":""テスト + & 限定"",""atStr"":""2026-12-01 18:30:00"",""charId"":""SENSITIVE""}]}";
+                                 ""typeName"":""テスト + & 限定"",""atStr"":""2026-12-01 18:30:00"",""charId"":""char_103_angel"",
+                                 ""poolId"":""POOL_01"",""type"":""LIMITED"",""at"":1796117400000,""extraSecret"":""SENSITIVE""}]}";
                         else if(query=="?key=ark&index=3&size=10&type=テスト + & 限定" ||
                                 query=="?key=ark&index=1&size=10&type=テスト + & 限定")data=@"{""count"":11,""rows"":[]}";
                         else unexpected=true;
@@ -673,6 +843,8 @@ namespace YostarDesktop {
         var page=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
         Require(page!=null && page.index==2 && page.count==11 && page.rows.Length==1 && page.rows[0].name=="テスト" &&
                 page.rows[0].stars==6 && page.rows[0].pool=="池" && page.rows[0].time=="2026-12-01 18:30:00" &&
+                page.rows[0].charId=="char_103_angel" && page.rows[0].poolId=="POOL_01" &&
+                page.rows[0].type=="LIMITED" && page.rows[0].at==1796117400000L &&
                 paths.Count==3 && !leaked && !unexpected,"gacha query and fields");
         drawQuery.index=3;
         Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.index==2 && paths.Count==5,"shrinking gacha history");

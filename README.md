@@ -25,8 +25,8 @@ YostarLauncher/
 2. 点昵称 →「个人中心」查看左侧选中游戏的 UID、角色名、等级、服务器或雀魂的三麻和四麻段位。面板打开时也可点左侧游戏图标或按 Ctrl + 1 至 5 换游戏，角色、设备和引继码面板会跟随切换。没有关联角色时，管理入口不可用。
 3. 「デバイス管理」按最近登录时间列出设备，使用账号中心的 PC、Web、iOS 和 Android 图标。点「削除」在原生 WPF 确认框内核对游戏、UID、设备型号和登录时间，确认后直接调用官网接口删除并自动刷新设备列表。
 4. 「引継ぎコード管理」读取当前游戏的 SDK UID（`ゲームユーザーID`）和引继码，可直接点「コピーする」按官网格式复制，或点「再発行」在原生确认框内确认后直接再发行并即时更新。旧码在再发行后立即失效。
-5. 选择「アークナイツ」，点昵称 →「个人中心」→「抽卡记录（ガチャ履歴 / Gacha History）」。右上角可切换[账号中心](https://account.yostar.co.jp/game-info?game=ark&tab=gacha)提供的卡池。每页最多 10 条，按官网顺序显示干员、星级、卡池名和日本时间。换池回到第一页，刷新保留当前卡池和页码。切到其他游戏会清空记录并返回该游戏的个人中心。中文与英文界面提供「日本語 / 中文」切换及「更新对照表」按钮，日文界面固定显示日文原名。
-6. 选择「ステラソラ」或「アズールプロミリア」，可在个人中心点「抽卡记录」，或未登录时直接点左下角菜单 →「抽卡记录（OCR）」。支持调用 Windows 11 原生日语 OCR 实时监测 `StellaSora.exe` / `AzurPromiliaJP.exe` 游戏窗口（纯只读截屏、零模拟输入；在游戏内打开「ガチャ履歴」或「提供確率 → 履歴」逐页翻看即自动识别、跳过展开的下拉菜单、按页号精确重叠去重入库，并提供每页采集轻提示音、漏页提醒、状态栏闪烁与静音开关），也可单页抓取、批量导入/拖入游戏截图、清空当前卡池或导入/导出 JSON 备份（兼容本启动器备份与 StellaDB / ssgacha JSON）。界面根据 Windows 系统语言自动切换为简体中文、日文或英文（可用 `--lang=zh|ja|en` 参数覆盖）：中文与英文版支持「日本語 / 中文」名称切换及「更新词典」（分别从 [StellaSoraData](https://github.com/Hiro420/StellaSoraData) / [AzurPromiliaData](https://github.com/X-Zero-L/AzurPromiliaData) 在线更新并保留 `.bak` 备份），日文版省略切名与更新按钮，且日文版与英文版不显示保底/抽数统计分析栏。本地记录按账号分别保存在 `data/gacha/StellaSora_JP/` 与 `data/gacha/AZUPRO_JP/`。
+5. 选择「アークナイツ」，点昵称 →「个人中心」→「抽卡记录（ガチャ履歴 / Gacha History）」。右上角可切换[账号中心](https://account.yostar.co.jp/game-info?game=ark&tab=gacha)提供的卡池（以及曾保存过的已过期限定卡池）。打开卡池后第 1 页即时展示，并在后台温和限速静默增量同步并保留 `.bak` 备份（按 UID 存储在 `data/gacha/Arknights_JP/`），命中已有记录锚点即停，超出官网 3–6 个月保留期后历史记录依然完整连续；每页最多 10 条，按官网顺序显示干员、星级、卡池名和日本时间。退出登录不清除已保存的抽卡历史。中文与英文界面提供「日本語 / 中文」切换及「更新对照表」按钮，日文界面固定显示日文原名。
+6. 选择「ステラソラ」或「アズールプロミリア」，可在个人中心点「抽卡记录」，或未登录时直接点左下角菜单 →「抽卡记录」。支持实时监测 `StellaSora.exe` / `AzurPromiliaJP.exe` 游戏窗口（纯只读截屏、零模拟输入；在游戏内打开「ガチャ履歴」或「提供確率 → 履歴」逐页翻看即自动识别、跳过展开的下拉菜单、按页号精确重叠去重入库，并提供每页采集轻提示音、漏页提醒、状态栏闪烁与静音开关），也可单页抓取、批量导入/拖入游戏截图、清空当前卡池或导入/导出 JSON 备份（兼容本启动器备份与 StellaDB / ssgacha JSON）。界面根据 Windows 系统语言自动切换为简体中文、日文或英文（可用 `--lang=zh|ja|en` 参数覆盖）：中文与英文版支持「日本語 / 中文」名称切换及「更新词典」（分别从 [StellaSoraData](https://github.com/Hiro420/StellaSoraData) / [AzurPromiliaData](https://github.com/X-Zero-L/AzurPromiliaData) 在线更新并保留 `.bak` 备份），日文版省略切名与更新按钮，且日文版与英文版不显示保底/抽数统计分析栏。记录按账号分别保存在 `data/gacha/StellaSora_JP/` 与 `data/gacha/AZUPRO_JP/`。
 7. 换号时点昵称 →「退出登录」，清除本启动器专用的 WebView2 会话。游戏、外部浏览器和其他设备的会话不受影响。再次启动时点「ログイン」重新核验，能否复用会话由官网决定。
 
 「ガチャ記録」右上角的「干员名」默认选中「日本語」。选「中文」可在当前页切换干员名，悬停查看日文原名。切换时不会请求官网，卡池和页码保持不变。启动器会记住上次选择。
@@ -43,7 +43,7 @@ YostarLauncher/
 
 「充值中心」通过默认浏览器独立打开 [Yostar 充值网站](https://payment.yostar.co.jp/)。启动器没有接入跨站免登录。请以网页实际显示的账号为准，必要时重新验证。
 
-原生 WPF 面板按需调用账号中心网页使用的同源接口：角色、设备与引继码查询来自 `/api/user/detail`、`/api/user/game-list`、`/api/device`、`/api/transcode` 和 `/api/transcode/detail`；设备删除和引继码再发行分别调用 `POST /api/device/delete` 和 `POST /api/transcode/gen`；仅打开「ガチャ記録」时才查询 `/api/game/gacha-types` 和 `/api/game/gachas`，翻页只读取所选卡池的目标页。这些网页接口可能变更。启动器仅在内存中展示资料、引继码和抽卡记录，不写入本地文件，也不导入 HAR。WebView2 按官网规则将网页数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` 中。请勿上传该目录或包含验证码、会话信息和引继码的网络记录。
+原生 WPF 面板按需调用账号中心网页使用的同源接口：角色、设备与引继码查询来自 `/api/user/detail`、`/api/user/game-list`、`/api/device`、`/api/transcode` 和 `/api/transcode/detail`；设备删除和引继码再发行分别调用 `POST /api/device/delete` 和 `POST /api/transcode/gen`；仅打开「ガチャ記録」时才查询 `/api/game/gacha-types` 和 `/api/game/gachas`，并在本地 `data/gacha/Arknights_JP/` 做无感增量归档（资料、设备与引继码仅在内存中使用，不写入本地文件也不导入 HAR）。WebView2 按官网规则将网页数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` 中。请勿上传该目录或包含验证码、会话信息和引继码的网络记录。
 
 构建使用 Windows 11 x64、Microsoft Edge WebView2 运行时和 [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45)。首次编译会从 NuGet 下载并校验所需文件。请保留主程序旁的 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.Wpf.dll`、`WebView2Loader.dll`，以及 `assets`、`config`、`dicts`、`src` 和 `scripts` 目录。
 
