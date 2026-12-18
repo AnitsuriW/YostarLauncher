@@ -453,6 +453,23 @@ namespace YostarDesktop {
             var pg2=ArkGachaStore.BuildPage("リミテッドスカウト",mergedFull,2);
             if(pg2.index!=2 || pg2.count!=25 || pg2.rows.Length!=10 || pg2.rows[0].name!="op5")
                 throw new Exception("ArkGachaStore.BuildPage slicing mismatch");
+
+            // Review #6: Raw metadata round-trip + backward-compatible enrichment from legacy rows.
+            var legacyMeta=new List<GachaDraw>{make("エクシア","リミテッド","2026-12-01 18:30:00",6)};
+            var richMeta=new List<GachaDraw>{
+                new GachaDraw{name="フェン",pool="リミテッド",time="2026-12-02 09:00:00",stars=3,charId="char_131_flameb",poolId="POOL_02",type="LIMITED",at=1796169600000L},
+                new GachaDraw{name="エクシア",pool="リミテッド",time="2026-12-01 18:30:00",stars=6,charId="char_103_angel",poolId="POOL_01",type="LIMITED",at=1796117400000L}
+            };
+            var mergedMeta=ArkGachaStore.MergePool(legacyMeta,richMeta,out added,out overlap);
+            if(added!=1 || overlap!=1 || mergedMeta.Count!=2 ||
+               mergedMeta[1].charId!="char_103_angel" || mergedMeta[1].at!=1796117400000L)
+                throw new Exception("Legacy draw enrichment failed");
+            string metaFile=Path.Combine(tmpDir,"meta.json");
+            ArkGachaStore.Save(metaFile,new ArkArchive{uid="12345",pools=new Dictionary<string,List<GachaDraw>>{{"リミテッド",mergedMeta}}});
+            var metaReloaded=ArkGachaStore.Load(metaFile,"12345").GetPool("リミテッド");
+            if(metaReloaded.Count!=2 || metaReloaded[0].charId!="char_131_flameb" ||
+               metaReloaded[1].poolId!="POOL_01" || metaReloaded[1].type!="LIMITED" || metaReloaded[1].at!=1796117400000L)
+                throw new Exception("Raw metadata persistence round-trip failed");
         }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
     }
  }
@@ -578,7 +595,8 @@ namespace YostarDesktop {
                         if(query=="?key=ark&index=1&size=10&type=空のスカウト")data=@"{""count"":0,""rows"":[]}";
                         else if(query=="?key=ark&index=2&size=10&type=テスト + & 限定")
                             data=@"{""count"":11,""rows"":[{""charName"":""テスト"",""star"":""6星"",""poolName"":""池"",
-                                 ""typeName"":""テスト + & 限定"",""atStr"":""2026-12-01 18:30:00"",""charId"":""SENSITIVE""}]}";
+                                 ""typeName"":""テスト + & 限定"",""atStr"":""2026-12-01 18:30:00"",""charId"":""char_103_angel"",
+                                 ""poolId"":""POOL_01"",""type"":""LIMITED"",""at"":1796117400000,""extraSecret"":""SENSITIVE""}]}";
                         else if(query=="?key=ark&index=3&size=10&type=テスト + & 限定" ||
                                 query=="?key=ark&index=1&size=10&type=テスト + & 限定")data=@"{""count"":11,""rows"":[]}";
                         else unexpected=true;
@@ -815,6 +833,8 @@ namespace YostarDesktop {
         var page=(await Read(AccountSection.Gacha,"ark",drawQuery)).gacha;
         Require(page!=null && page.index==2 && page.count==11 && page.rows.Length==1 && page.rows[0].name=="テスト" &&
                 page.rows[0].stars==6 && page.rows[0].pool=="池" && page.rows[0].time=="2026-12-01 18:30:00" &&
+                page.rows[0].charId=="char_103_angel" && page.rows[0].poolId=="POOL_01" &&
+                page.rows[0].type=="LIMITED" && page.rows[0].at==1796117400000L &&
                 paths.Count==3 && !leaked && !unexpected,"gacha query and fields");
         drawQuery.index=3;
         Require((await Read(AccountSection.Gacha,"ark",drawQuery)).gacha.index==2 && paths.Count==5,"shrinking gacha history");

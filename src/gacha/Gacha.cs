@@ -33,8 +33,9 @@ namespace YostarDesktop {
  }
 
  internal sealed class GachaDraw {
-    public string name,pool,time;
+    public string name,pool,time,charId,poolId,type;
     public int stars;
+    public long? at;
  }
 
  internal sealed class OperatorName {
@@ -72,7 +73,10 @@ namespace YostarDesktop {
         if(type!=query.type || index!=Math.Min(query.index,Pages))return false;
         return rows.All(row=>row!=null && !String.IsNullOrWhiteSpace(row.name) && row.name.Length<=96 &&
             row.pool!=null && row.pool.Length<=96 && row.time!=null && row.time.Length==19 &&
-            row.stars>=0 && row.stars<=6);
+            row.stars>=0 && row.stars<=6 &&
+            (row.charId==null || row.charId.Length<=128) &&
+            (row.poolId==null || row.poolId.Length<=128) &&
+            (row.type==null || row.type.Length<=96));
     }
  }
 

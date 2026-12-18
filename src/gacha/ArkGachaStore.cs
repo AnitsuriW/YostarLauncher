@@ -54,7 +54,11 @@ namespace YostarDesktop {
 
     public static GachaDraw Clone(GachaDraw d){
         if(d==null)return null;
-        return new GachaDraw{name=d.name,pool=d.pool,time=d.time,stars=d.stars};
+        return new GachaDraw{name=d.name,pool=d.pool,time=d.time,stars=d.stars,charId=d.charId,poolId=d.poolId,type=d.type,at=d.at};
+    }
+
+    static bool OptMatch(string a,string b){
+        return String.IsNullOrEmpty(a) || String.IsNullOrEmpty(b) || String.Equals(a,b,StringComparison.Ordinal);
     }
 
     public static bool SameDraw(GachaDraw a,GachaDraw b){
@@ -62,13 +66,28 @@ namespace YostarDesktop {
         return String.Equals(a.name,b.name,StringComparison.Ordinal) &&
                String.Equals(a.pool,b.pool,StringComparison.Ordinal) &&
                String.Equals(a.time,b.time,StringComparison.Ordinal) &&
-               a.stars==b.stars;
+               a.stars==b.stars &&
+               OptMatch(a.charId,b.charId) &&
+               OptMatch(a.poolId,b.poolId) &&
+               OptMatch(a.type,b.type) &&
+               (!a.at.HasValue || !b.at.HasValue || a.at.Value==b.at.Value);
+    }
+
+    static void EnrichDraw(GachaDraw target,GachaDraw source){
+        if(target==null || source==null)return;
+        if(String.IsNullOrEmpty(target.charId) && !String.IsNullOrEmpty(source.charId))target.charId=source.charId;
+        if(String.IsNullOrEmpty(target.poolId) && !String.IsNullOrEmpty(source.poolId))target.poolId=source.poolId;
+        if(String.IsNullOrEmpty(target.type) && !String.IsNullOrEmpty(source.type))target.type=source.type;
+        if(!target.at.HasValue && source.at.HasValue)target.at=source.at;
     }
 
     static bool ValidDraw(GachaDraw row){
         return row!=null && !String.IsNullOrWhiteSpace(row.name) && row.name.Length<=96 &&
                row.pool!=null && row.pool.Length<=96 && row.time!=null && row.time.Length==19 &&
-               row.stars>=0 && row.stars<=6;
+               row.stars>=0 && row.stars<=6 &&
+               (row.charId==null || row.charId.Length<=128) &&
+               (row.poolId==null || row.poolId.Length<=128) &&
+               (row.type==null || row.type.Length<=96);
     }
 
     static bool TryReadFile(string file,string uid,out ArkArchive loaded){
@@ -168,9 +187,11 @@ namespace YostarDesktop {
         if(bestStart>=0 && bestLen>=1){
             overlapLen=bestLen;
             if(bestStart+m<=n){
+                for(int j=0;j<m;j++)EnrichDraw(fetchedCopy[bestStart+j],existingCopy[j]);
                 added=Math.Max(0,n-m);
                 return fetchedCopy;
             }
+            for(int j=0;j<bestLen;j++)EnrichDraw(existingCopy[j],fetchedCopy[bestStart+j]);
             added=bestStart;
             var merged=new List<GachaDraw>(bestStart+m);
             for(int k=0;k<bestStart;k++)merged.Add(fetchedCopy[k]);
@@ -219,9 +240,12 @@ namespace YostarDesktop {
                 overlapLen=bestScore;
                 int rem=m-bestH;
                 if(bestTailStart+rem<=n){
+                    for(int j=0;j<bestH;j++)EnrichDraw(fetchedCopy[bestPre+j],existingCopy[j]);
+                    for(int j=0;j<rem;j++)EnrichDraw(fetchedCopy[bestTailStart+j],existingCopy[bestH+j]);
                     added=Math.Max(0,n-m);
                     return fetchedCopy;
                 }
+                for(int j=0;j<bestTLen;j++)EnrichDraw(existingCopy[bestH+j],fetchedCopy[bestTailStart+j]);
                 added=bestTailStart-bestH;
                 var healed=new List<GachaDraw>(bestTailStart+rem);
                 for(int k=0;k<bestTailStart;k++)healed.Add(fetchedCopy[k]);
