@@ -2,6 +2,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Collections.Generic;
 using System.Linq;
@@ -173,6 +174,7 @@ namespace YostarDesktop {
         CheckTransferProgress();
         CheckArkGachaStore();
         await CheckGameSunset();
+        await CheckSelfUpdater();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -530,6 +532,114 @@ namespace YostarDesktop {
                 @"corrupt", (DateTimeOffset?)DateTimeOffset.UtcNow)));
             if(badReply || File.ReadAllText(cached)!=snapshot)
                 throw new Exception("Corrupt remote reply overwrote valid sunset cache");
+        }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
+    }
+
+    static async Task CheckSelfUpdater(){
+        if(!SelfUpdater.AllowedDownloadHost(new Uri("https://github.com/AnitsuriW/YostarLauncher/releases/download/v1.3.0/YostarLauncher-v1.3.0.zip")) ||
+           !SelfUpdater.AllowedDownloadHost(new Uri("https://objects.githubusercontent.com/github-production-release-asset/test.zip")) ||
+           !SelfUpdater.AllowedDownloadHost(new Uri("https://release-assets.githubusercontent.com/test.zip")) ||
+           SelfUpdater.AllowedDownloadHost(new Uri("http://github.com/test.zip")) ||
+           SelfUpdater.AllowedDownloadHost(new Uri("https://github.com:8443/test.zip")) ||
+           SelfUpdater.AllowedDownloadHost(new Uri("https://user:pass@github.com/test.zip")) ||
+           SelfUpdater.AllowedDownloadHost(new Uri("https://evil.example.com/test.zip")))
+            throw new Exception("AllowedDownloadHost validation failed");
+
+        var now=new DateTimeOffset(2026,12,20,12,0,0,TimeSpan.Zero);
+        if(!SelfUpdater.ShouldAutoCheck(new Settings(),now) ||
+           SelfUpdater.ShouldAutoCheck(new Settings{lastUpdateCheckUtc=now.AddHours(-1).ToString("o")},now) ||
+           !SelfUpdater.ShouldAutoCheck(new Settings{lastUpdateCheckUtc=now.AddHours(-6).ToString("o")},now))
+            throw new Exception("ShouldAutoCheck interval logic failed");
+
+        string notes=SelfUpdater.FormatReleaseNotes("### 新特性\r\n- 支持 **自动更新**\r\n- 修复 [链接](https://github.com/AnitsuriW/YostarLauncher) 问题\r\n\r\n\r\n`test`");
+        if(!notes.Contains("新特性") || !notes.Contains("• 支持 自动更新") || !notes.Contains("• 修复 链接 问题") ||
+           notes.Contains("###") || notes.Contains("**") || notes.Contains("`") || notes.Contains("\n\n\n"))
+            throw new Exception("FormatReleaseNotes cleanup failed: "+notes);
+        if(String.IsNullOrWhiteSpace(SelfUpdater.FormatReleaseNotes("")))
+            throw new Exception("Blank release notes should return localized fallback");
+
+        string validJson=@"{
+            ""tag_name"":""v1.3.0"",
+            ""name"":""v1.3.0 更新"",
+            ""body"":""### 更新内容\n- 新增启动器自动更新"",
+            ""html_url"":""https://github.com/AnitsuriW/YostarLauncher/releases/tag/v1.3.0"",
+            ""draft"":false,
+            ""prerelease"":false,
+            ""assets"":[
+                {""name"":""YostarLauncher-v1.3.0.zip"",""browser_download_url"":""https://github.com/AnitsuriW/YostarLauncher/releases/download/v1.3.0/YostarLauncher-v1.3.0.zip"",""size"":12345},
+                {""name"":""SHA256SUMS.txt"",""browser_download_url"":""https://github.com/AnitsuriW/YostarLauncher/releases/download/v1.3.0/SHA256SUMS.txt"",""size"":120}
+            ]
+        }";
+        var cur=new Version(1,2,5,0);
+        var rel=SelfUpdater.ParseRelease(validJson,cur);
+        if(rel==null || rel.version!="1.3.0" || rel.zipName!="YostarLauncher-v1.3.0.zip" || rel.zipSize!=12345 || !rel.notes.Contains("• 新增启动器自动更新"))
+            throw new Exception("ParseRelease valid release failed");
+        if(SelfUpdater.ParseRelease(validJson,new Version(1,3,0,0))!=null ||
+           SelfUpdater.ParseRelease(validJson,new Version(1,4,0,0))!=null)
+            throw new Exception("ParseRelease must return null when current >= remote");
+        if(SelfUpdater.ParseRelease(validJson.Replace(@"""prerelease"":false",@"""prerelease"":true"),cur)!=null ||
+           SelfUpdater.ParseRelease(validJson.Replace(@"""draft"":false",@"""draft"":true"),cur)!=null ||
+           SelfUpdater.ParseRelease(validJson.Replace("SHA256SUMS.txt","OTHER.txt"),cur)!=null ||
+           SelfUpdater.ParseRelease(validJson.Replace("https://github.com/AnitsuriW/YostarLauncher/releases/download","https://evil.example.com/download"),cur)!=null)
+            throw new Exception("ParseRelease safety filters failed");
+
+        var mockCheck=await SelfUpdater.CheckLatestAsync(cur,url=>Task.FromResult(validJson));
+        if(!mockCheck.checkedOk || mockCheck.release==null || mockCheck.release.version!="1.3.0")
+            throw new Exception("CheckLatestAsync mock failed");
+
+        string sampleHash="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        string sumsBody=sampleHash+"  *./YostarLauncher-v1.3.0.zip\r\n";
+        if(SelfUpdater.ParseSha256Sums(sumsBody,"YostarLauncher-v1.3.0.zip")!=sampleHash ||
+           SelfUpdater.ParseSha256Sums(sumsBody,"other.zip")!=null ||
+           SelfUpdater.ParseSha256Sums("short  YostarLauncher-v1.3.0.zip","YostarLauncher-v1.3.0.zip")!=null)
+            throw new Exception("ParseSha256Sums failed");
+
+        string tmpDir=Path.Combine(Store.Root,"work","yostar-id-tests","update-test-"+Guid.NewGuid().ToString("N"));
+        try{
+            Directory.CreateDirectory(tmpDir);
+            string goodZip=Path.Combine(tmpDir,"good.zip");
+            using(var archive=ZipFile.Open(goodZip,ZipArchiveMode.Create)){
+                var exeEntry=archive.CreateEntry("Yostar Launcher.exe");
+                using(var w=new StreamWriter(exeEntry.Open()))w.Write("MZ");
+                var cfgEntry=archive.CreateEntry("config/sunset.json");
+                using(var w=new StreamWriter(cfgEntry.Open()))w.Write("{}");
+            }
+            string actualHash=SelfUpdater.ComputeSha256(goodZip);
+            if(!SelfUpdater.VerifySha256(goodZip,actualHash) ||
+               SelfUpdater.VerifySha256(goodZip,new string('0',64)))
+                throw new Exception("VerifySha256 check failed");
+
+            string staging=Path.Combine(tmpDir,"staging");
+            SelfUpdater.ExtractSafely(goodZip,staging);
+            if(!File.Exists(Path.Combine(staging,"Yostar Launcher.exe")) ||
+               !File.Exists(Path.Combine(staging,"config","sunset.json")))
+                throw new Exception("ExtractSafely did not extract expected files");
+
+            string slipZip=Path.Combine(tmpDir,"slip.zip");
+            using(var archive=ZipFile.Open(slipZip,ZipArchiveMode.Create)){
+                var badEntry=archive.CreateEntry("../evil.txt");
+                using(var w=new StreamWriter(badEntry.Open()))w.Write("bad");
+            }
+            bool slipBlocked=false;
+            try{SelfUpdater.ExtractSafely(slipZip,staging);}catch(InvalidDataException){slipBlocked=true;}
+            if(!slipBlocked)throw new Exception("ExtractSafely failed to reject zip slip path traversal");
+
+            string dataZip=Path.Combine(tmpDir,"protected.zip");
+            using(var archive=ZipFile.Open(dataZip,ZipArchiveMode.Create)){
+                var exeEntry=archive.CreateEntry("Yostar Launcher.exe");
+                using(var w=new StreamWriter(exeEntry.Open()))w.Write("MZ");
+                var dataEntry=archive.CreateEntry("data/settings.json");
+                using(var w=new StreamWriter(dataEntry.Open()))w.Write("{}");
+            }
+            bool protectedBlocked=false;
+            try{SelfUpdater.ExtractSafely(dataZip,staging);}catch(InvalidDataException){protectedBlocked=true;}
+            if(!protectedBlocked)throw new Exception("ExtractSafely failed to reject protected directory overwrite");
+
+            string scriptPath=Path.Combine(tmpDir,"apply-update.ps1");
+            SelfUpdater.WriteApplyScript(scriptPath,staging,tmpDir,0);
+            string scriptText=File.ReadAllText(scriptPath,Encoding.UTF8);
+            if(!scriptText.Contains("Yostar Launcher.exe") || !scriptText.Contains("$distDirs = @('assets', 'config', 'dicts', 'docs', 'scripts', 'src')"))
+                throw new Exception("WriteApplyScript content mismatch");
         }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
     }
  }

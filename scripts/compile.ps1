@@ -4,7 +4,7 @@ $root=Split-Path $PSScriptRoot
 & (Join-Path $PSScriptRoot 'webview.ps1')
 $framework = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
-$refs = @('System.Windows.Forms.dll','System.Web.Extensions.dll','System.Net.Http.dll','System.Xaml.dll','System.Runtime.Serialization.dll')
+$refs = @('System.Windows.Forms.dll','System.Web.Extensions.dll','System.Net.Http.dll','System.Xaml.dll','System.Runtime.Serialization.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll')
 $refs += @("$root\Microsoft.Web.WebView2.Core.dll","$root\Microsoft.Web.WebView2.Wpf.dll",'System.Drawing.dll')
 $refs += @('System.Numerics.dll','System.Numerics.Vectors.dll','System.Runtime.dll','System.Runtime.WindowsRuntime.dll')
 foreach ($name in 'Windows.Foundation','Windows.Globalization','Windows.System','Windows.UI','Windows.Graphics','Windows.Media','Windows.Storage') {
@@ -17,7 +17,7 @@ $refArgs = $refs | ForEach-Object { '/reference:' + $_ }
 $src=Join-Path $root 'src'
 $refArgs += "/resource:$src\account\account-read.js,account-read.js"
 $refArgs += "/resource:$root\config\operator-keys.json,operator-keys.json"
-$sources = 'app/Localization.cs','app/Fonts.cs','app/Sunset.cs','app/Start.cs','app/Content.cs','app/Artwork.cs','app/Logos.cs','app/Updates.cs','account/YostarId.cs','account/AccountPanel.cs','gacha/ArkGachaStore.cs','gacha/Gacha.cs','gacha/OperatorUpdate.cs','gacha/StellaCatalog.cs','gacha/StellaOcr.cs','gacha/AzuproOcr.cs','gacha/StellaGachaStore.cs','gacha/StellaGacha.cs' | ForEach-Object { Join-Path $src $_ }
+$sources = 'app/Localization.cs','app/Fonts.cs','app/Sunset.cs','app/SelfUpdate.cs','app/Start.cs','app/Content.cs','app/Artwork.cs','app/Logos.cs','app/Updates.cs','account/YostarId.cs','account/AccountPanel.cs','gacha/ArkGachaStore.cs','gacha/Gacha.cs','gacha/OperatorUpdate.cs','gacha/StellaCatalog.cs','gacha/StellaOcr.cs','gacha/AzuproOcr.cs','gacha/StellaGachaStore.cs','gacha/StellaGacha.cs' | ForEach-Object { Join-Path $src $_ }
 if ($TestYostarId) {
     $sources += Join-Path $root 'tests\test_yostar_id.cs'
     $refArgs += '/main:YostarDesktop.YostarId'
