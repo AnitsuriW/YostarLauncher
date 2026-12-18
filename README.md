@@ -106,7 +106,15 @@ python -m pip install fonttools brotli opencv-python-headless
 
 ## 更新
 
-联网时，启动器会自动检查五款游戏和对应原版启动器的版本。也可以在设置中手动检查当前游戏。原版启动器通过自身更新功能升级，整合版通过本仓库的压缩包升级。
+联网时，启动器会定期向本仓库 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases) 检查整合版更新，并在设置 →「关于」页提供手动「检查更新」。检测到新版时会主动弹出深色更新窗，完整展示当前与目标版本号及该版本的 Release Notes：
+
+- 下载地址严格限制在 `github.com` / `*.githubusercontent.com` HTTPS 白名单，并强制对照附件 `SHA256SUMS.txt` 校验更新包哈希与路径安全；
+- 若当前有游戏正在下载，会提示等待或暂停后再执行自更新；
+- 应用更新前自动备份上一版 `Yostar Launcher.exe` 至 `work/update/backup/`，仅替换可分发文件，完整保留用户的 `data/`、`providers/`、`runtime/` 与游戏目录，替换完成后自动重启启动器。
+
+制作 Release 发行包时，可运行 `.\scripts\package.ps1` 自动构建并生成 `work/release/YostarLauncher-v<ver>.zip` 与 `SHA256SUMS.txt`。
+
+联网时，启动器同时会检查当前有效游戏和对应原版启动器的版本，也可以在设置中手动检查当前游戏。原版启动器通过自身更新功能升级。
 
 公告栏目沿用各游戏官网新闻数据中的原名。蓝色星原没有可用的官方启动器轮播图时，按原比例展示官网新闻缩略图，点击可打开对应文章。
 
