@@ -58,18 +58,68 @@
     </Setter.Value>
    </Setter>
   </Style>
-  <Style x:Key="LauncherMenuItem" TargetType="MenuItem">
-   <Setter Property="Foreground" Value="White"/>
+  <Style x:Key="LauncherContextMenu" TargetType="ContextMenu">
+   <Setter Property="HasDropShadow" Value="False"/>
    <Setter Property="Background" Value="Transparent"/>
-   <Setter Property="Padding" Value="12,8"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="SnapsToDevicePixels" Value="True"/>
+   <Setter Property="UseLayoutRounding" Value="True"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ContextMenu">
+      <Border Name="MenuChrome" Margin="10" MinWidth="216" Background="#F51B1B1F" BorderBrush="#3C3C42"
+              BorderThickness="1" CornerRadius="12" Padding="6" Effect="{StaticResource Shadow}">
+       <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+      </Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="LauncherMenuSeparator" TargetType="Separator">
+   <Setter Property="Margin" Value="8,5"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Separator">
+      <Border Name="Line" Height="1" Background="#28FFFFFF" SnapsToDevicePixels="True"/>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="LauncherMenuItem" TargetType="MenuItem">
+   <Setter Property="Foreground" Value="#F0F0F4"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Height" Value="36"/>
+   <Setter Property="Padding" Value="10,0"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="MenuItem">
-      <Border Name="Body" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="6">
-       <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+      <Border Name="Body" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="8" Margin="0,1">
+       <Grid>
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition Width="26"/>
+         <ColumnDefinition Width="*"/>
+         <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <ContentPresenter Name="IconHost" ContentSource="Icon" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+        <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+        <TextBlock Name="Shortcut" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="#8E929D"
+                   FontFamily="Segoe UI" FontSize="11.5" VerticalAlignment="Center" Margin="20,0,2,0"/>
+       </Grid>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Body" Property="Background" Value="#414141"/></Trigger>
+       <Trigger Property="IsHighlighted" Value="True">
+        <Setter TargetName="Body" Property="Background" Value="#2F2F37"/>
+        <Setter Property="Foreground" Value="White"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True">
+        <Setter TargetName="Body" Property="Background" Value="#3C3C46"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Body" Property="Opacity" Value=".45"/>
+       </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
