@@ -1,140 +1,224 @@
 # Yostar Launcher
 
-Windows 11 个人版 · 1.2.5
+**简体中文** · [日本語](docs/README.ja.md) · [English](docs/README.en.md)
 
-在一个窗口中管理明日方舟、蔚蓝档案、星塔旅人、雀魂和蓝色星原的日服客户端。支持查看公告、检查版本、下载游戏和断点续传。
+一款面向 Windows 11 的**非官方**日服 PC 游戏整合启动器。在一个窗口中管理《明日方舟》《蔚蓝档案》《星塔旅人》《雀魂》和《蓝色星原：旅谣》的日服客户端，支持浏览官方公告、下载与更新游戏、管理日本 Yostar ID，并在本机永久归档抽卡记录。
 
-![蔚蓝档案界面](docs/images/Preview.png)
+[下载发布包](https://github.com/AnitsuriW/YostarLauncher/releases) · [核心特性](#核心特性) · [快速安装](#快速安装) · [抽卡记录](#抽卡记录) · [更新与备份](#更新与备份) · [从源码构建](#从源码构建) · [免责声明](#免责声明)
 
-## 目录结构
+> [!IMPORTANT]
+> **非官方第三方项目声明**：本项目为玩家个人开发的**非官方**开源整合启动器，与株式会社 Yostar（Yostar, Inc.）、上海悠星网络科技有限公司及各游戏的开发商与版权方（Hypergryph / Studio Montagne、NEXON Games、Cat Food Studio、Manjuu 等）无任何隶属、合作、授权或背书关系。请勿就本启动器的问题联系官方客服。
+
+![Yostar Launcher 主界面，左侧切换游戏，右侧显示蔚蓝档案的公告与启动按钮](docs/images/Preview.png)
+
+## 核心特性
+
+- **五合一客户端管理**：在单个无边框深色窗口内切换日服客户端，查看各游戏专属排版的官方公告与轮播图，支持客户端下载、断点续传及悬浮进度卡片（实时速率、体积与剩余时间）。
+- **原生 Yostar ID 面板**：仅在首次验证时使用内置 WebView2（Google 登录可调用系统默认浏览器完成授权，免重复输入账号），角色信息、设备移除与引继码复制/重新发行均由原生深色 WPF 界面完成。
+- **本地永久抽卡记录**：
+  - **明日方舟**：无感增量同步并永久保存在本机，突破官网仅保留最近 90 天的限制，下架限定卡池仍可随时翻阅。
+  - **星塔旅人 / 蓝色星原**：纯只读屏幕 OCR 识别（**零模拟点击、零内存读取**），支持翻页实时监测、截图批量拖入及 JSON 导入导出。
+- **三语自动适配**：根据 Windows 系统语言自动切换**简体中文 / 日本語 / English** 界面，中文与英文界面内置抽卡记录中日文名称切换与在线词典更新。
+- **安全自动更新**：对接 GitHub Releases，弹窗展示版本变更与 Release Notes，强制校验 `SHA256SUMS.txt` 哈希后自动替换升级并完整保留本地个人数据。
+
+## 快速安装
+
+环境要求：**Windows 11 x64**、**Python 3**（在终端运行 `python --version` 可正常输出版本号），以及系统自带的 **.NET Framework 4.x**、**Microsoft Edge WebView2 Runtime** 和 **PowerShell**（Windows PowerShell 5.1 或 PowerShell 7）。
+
+### 1. 并列放置原版启动器与发布包
+
+1. 先安装至少一款仍受支持的日服官方 PC 启动器。
+2. 前往 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases)，在 **Assets** 中下载 `YostarLauncher-v<版本号>.zip`（内含 `Yostar Launcher.exe`），解压到可写的 `YostarLauncher` 文件夹。
+   > 若下载的是 GitHub 自动生成的 `Source code` 源码包，请改按[从源码构建](#从源码构建)步骤操作。
+3. 将 `YostarLauncher` 与各游戏的官方启动器目录放在**同一父目录**下，并保留所使用的官方启动器文件夹（以《明日方舟》为例）：
 
 ```text
-YostarLauncher/
-├── assets/          # 应用图标、品牌图与五款游戏内置资源
-├── config/          # 游戏配置、社媒入口与干员键名映射
-├── dicts/           # 抽卡记录中日文对照词典（运行期在线更新保留 .bak）
-├── docs/            # 使用说明与预览截图
-├── scripts/         # 安装、构建、字体封装、运行时整理与 Logo 工具
-├── src/             # 启动器 C# 源码（app / account / gacha）与 XAML 界面（ui）
-└── tests/           # 离线自动化与单元验证测试
+D:\YostarGames\
+├── YostarLauncher\
+│   └── Yostar Launcher.exe
+└── Arknights_JP_Gamelauncher\
+    └── Arknights_JP_Gamelauncher.exe
 ```
 
-## 日本 Yostar ID 和充值中心
+| 游戏 | 日服名称 | 官方启动器目录 | 抽卡记录方式 |
+| --- | --- | --- | --- |
+| 明日方舟 | アークナイツ | `Arknights_JP_Gamelauncher` | Yostar ID 中心同步 + 本地永久归档 |
+| 蔚蓝档案 | ブルーアーカイブ | `BlueArchive_JP_Gamelauncher` | — |
+| 星塔旅人 | ステラソラ | `StellaSora_JP_Gamelauncher` | 游戏窗口只读 OCR / 截图导入 |
+| 雀魂 | 雀魂 -じゃんたま- | `MajSoul_JP_Gamelauncher` | — |
+| 蓝色星原 | アズールプロミリア | `AZUPRO_JP_Gamelauncher` | 游戏窗口只读 OCR / 截图导入 |
 
-1. 点击右上角「ログイン」，再点侧栏中的「ログイン」。两个按钮的无障碍名称都是「登录 Yostar ID」。在启动器内的 [日本 Yostar ID 中心](https://account.yostar.co.jp/) 完成邮箱和人机验证；**选择 Google 账号登录时，启动器会自动调用系统默认浏览器打开官方 `/google` 授权页，在系统浏览器授权出现「認証完了」后复制地址栏链接（`Ctrl+L` → `Ctrl+C`），回到启动器点击「读取剪贴板并完成登录」（或手动粘贴提交），也支持随时一键切换为内置窗口直接登录**。读到昵称后面板自动收起。如果已显示个人资料但面板仍开着，点「已完成验证」重试。
-2. 点昵称 →「个人中心」查看左侧选中游戏的 UID、角色名、等级、服务器或雀魂的三麻和四麻段位。面板打开时也可点左侧游戏图标或按 Ctrl + 1 至 5 换游戏，角色、设备和引继码面板会跟随切换。没有关联角色时，管理入口不可用。
-3. 「デバイス管理」按最近登录时间列出设备，使用账号中心的 PC、Web、iOS 和 Android 图标。点「削除」在原生 WPF 确认框内核对游戏、UID、设备型号和登录时间，确认后直接调用官网接口删除并自动刷新设备列表。
-4. 「引継ぎコード管理」读取当前游戏的 SDK UID（`ゲームユーザーID`）和引继码，可直接点「コピーする」按官网格式复制，或点「再発行」在原生确认框内确认后直接再发行并即时更新。旧码在再发行后立即失效。
-5. 选择「アークナイツ」，点昵称 →「个人中心」→「抽卡记录（ガチャ履歴 / Gacha History）」。右上角可切换[账号中心](https://account.yostar.co.jp/game-info?game=ark&tab=gacha)提供的卡池（以及曾保存过的已过期限定卡池）。打开卡池后第 1 页即时展示，并在后台温和限速静默增量同步并保留 `.bak` 备份（按 UID 存储在 `data/gacha/Arknights_JP/`），命中已有记录锚点即停，超出官网 3–6 个月保留期后历史记录依然完整连续；每页最多 10 条，按官网顺序显示干员、星级、卡池名和日本时间。退出登录不清除已保存的抽卡历史。中文与英文界面提供「日本語 / 中文」切换及「更新对照表」按钮，日文界面固定显示日文原名。
-6. 选择「ステラソラ」或「アズールプロミリア」，可在个人中心点「抽卡记录」，或未登录时直接点左下角菜单 →「抽卡记录」。支持实时监测 `StellaSora.exe` / `AzurPromiliaJP.exe` 游戏窗口（纯只读截屏、零模拟输入；在游戏内打开「ガチャ履歴」或「提供確率 → 履歴」逐页翻看即自动识别、跳过展开的下拉菜单、按页号精确重叠去重入库，并提供每页采集轻提示音、漏页提醒、状态栏闪烁与静音开关），也可单页抓取、批量导入/拖入游戏截图、清空当前卡池或导入/导出 JSON 备份（兼容本启动器备份与 StellaDB / ssgacha JSON）。界面根据 Windows 系统语言自动切换为简体中文、日文或英文（可用 `--lang=zh|ja|en` 参数覆盖）：中文与英文版支持「日本語 / 中文」名称切换及「更新词典」（分别从 [StellaSoraData](https://github.com/Hiro420/StellaSoraData) / [AzurPromiliaData](https://github.com/X-Zero-L/AzurPromiliaData) 在线更新并保留 `.bak` 备份），日文版省略切名与更新按钮，且日文版与英文版不显示保底/抽数统计分析栏。记录按账号分别保存在 `data/gacha/StellaSora_JP/` 与 `data/gacha/AZUPRO_JP/`。
-7. 换号时点昵称 →「退出登录」，清除本启动器专用的 WebView2 会话。游戏、外部浏览器和其他设备的会话不受影响。再次启动时点「ログイン」重新核验，能否复用会话由官网决定。
+### 2. 初始化并启动
 
-「ガチャ記録」右上角的「干员名」默认选中「日本語」。选「中文」可在当前页切换干员名，悬停查看日文原名。切换时不会请求官网，卡池和页码保持不变。启动器会记住上次选择。
+在解压后的 `YostarLauncher` 目录打开终端（PowerShell），运行：
 
-中文名来自启动器同级目录下的 [dicts/character-i18n-new.json](dicts/character-i18n-new.json)（星塔旅人与蓝色星原分别为 [dicts/stella-i18n.json](dicts/stella-i18n.json) 与 [dicts/azupro-i18n.json](dicts/azupro-i18n.json)）。点语言开关旁的「更新对照表」可手动联网更新，完成后当前页立即生效。右侧圆形刷新按钮会重新读取本地表和当前卡池记录。未收录或有歧义的名称保留日文。
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -UseBundledLauncher
+```
 
-更新器读取 [AK-Dataknights 跟踪的版本](https://github.com/MusicOnline/AK-Dataknights/blob/main/data/.game-data-sha)，从同一版 [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) 下载中日服干员和职业切换数据。它只请求公开文件，不发送账号和抽卡记录。现有键名保持不变，新条目用游戏 ID 生成键名。日服暂无对应名称的条目写入 `jp: null`，后续更新时补齐。
+脚本会读取同级目录中的官方启动器以生成本机 `runtime/` 与 `providers/` 组件，自动跳过未安装或已停止支持的游戏。**首次使用、移动启动器目录或新增某款官方启动器后，均需运行一次**（初始化期间请保持联网，以便按需补齐运行依赖）。
 
-对照表内容有变化并通过校验时，启动器会保留上一版 `dicts/character-i18n-new.json.bak` 并替换原表。下载或校验失败时继续使用本地表。更新需要访问 `raw.githubusercontent.com`。
+完成后双击 **Yostar Launcher.exe** 启动（请保留主程序同级的 DLL 与子目录）：
 
-「ガチャ記録」显示「一時リスト」时，启动器暂时无法获取官网卡池列表。此时保留现有选项，首次加载为空时提供 7 个已知卡池名称。临时列表可能包含已过期的卡池，点右上角刷新可重新获取。每个卡池的抽卡记录都由官网实时返回，单个卡池加载失败时仍可切换。
+- **关联已安装的游戏**：点击左下角四格菜单 → **选择游戏目录**，选中同时包含游戏主程序与 `game-launcher-config.json` 的文件夹。
+- **下载新游戏**：选中游戏后点击右下角 **下载游戏**。鼠标悬停按钮可查看下载速率与剩余时间，点击按钮可随时暂停或继续。
 
-只有登录验证会显示内嵌网页（选择 Google 登录时会按官网 `/google` 授权方式呼起系统默认浏览器完成授权，复制「認証完了」地址栏回传即可登录，也可切换为内置窗口登录）。「削除」、「再発行」、退出登录与清空卡池等确认或提示操作均在启动器统一样式的深色 WPF 弹窗内完成，不会弹出老式系统确认框；「削除」和「再発行」期间会暂时锁定游戏切换，确认后在当前已验证的同源会话内直接提交请求并刷新结果。
+## Yostar ID 与充值
 
-「充值中心」通过默认浏览器独立打开 [Yostar 充值网站](https://payment.yostar.co.jp/)。启动器没有接入跨站免登录。请以网页实际显示的账号为准，必要时重新验证。
+点击右上角 **登录**，在 [日本 Yostar ID 中心](https://account.yostar.co.jp/) 完成邮箱验证码与人机验证。登录成功后点击右上角昵称 → **个人中心**，即可查看左侧当前选中游戏的 UID、角色昵称、等级、服务器或雀魂段位。
 
-原生 WPF 面板按需调用账号中心网页使用的同源接口：角色、设备与引继码查询来自 `/api/user/detail`、`/api/user/game-list`、`/api/device`、`/api/transcode` 和 `/api/transcode/detail`；设备删除和引继码再发行分别调用 `POST /api/device/delete` 和 `POST /api/transcode/gen`；仅打开「ガチャ記録」时才查询 `/api/game/gacha-types` 和 `/api/game/gachas`，并在本地 `data/gacha/Arknights_JP/` 做无感增量归档（资料、设备与引继码仅在内存中使用，不写入本地文件也不导入 HAR）。WebView2 按官网规则将网页数据保存在当前 Windows 用户的 `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` 中。请勿上传该目录或包含验证码、会话信息和引继码的网络记录。
+- **Google 账号登录**：在登录页点击 Google 图标会自动调用**系统默认浏览器**打开官方授权页（直接复用浏览器已登录的 Google 账号）。页面显示「認証完了」后，在浏览器地址栏按 `Ctrl+L` → `Ctrl+C` 复制完整回调链接，回到启动器点击 **读取剪贴板并完成登录** 即可；也可随时点 **改用内置窗口登录**。请勿向他人泄露回调链接。
+- **设备与引继码管理**：支持按游戏查看登录设备并移除旧设备，或直接查看、复制及 **重新发行** 引继码。所有敏感操作均通过启动器原生确认框核对游戏与 UID，**引继码重新发行后旧码立即失效**。
+- **退出登录**：仅清除本启动器独立的 WebView2 会话，已保存在本机的抽卡记录、游戏客户端及外部浏览器的登录状态均不受影响。
+- **充值中心**：点击右上角充值按钮将在系统默认浏览器中独立打开 [Yostar 官方充值网站](https://payment.yostar.co.jp/)，付款前请核对网页显示的账号与角色。
 
-构建使用 Windows 11 x64、Microsoft Edge WebView2 运行时和 [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45)。首次编译会从 NuGet 下载并校验所需文件。请保留主程序旁的 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.Wpf.dll`、`WebView2Loader.dll`，以及 `assets`、`config`、`dicts`、`src` 和 `scripts` 目录。
+## 抽卡记录
 
-## 1.2.5 发布包
+### 明日方舟
 
-从 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases) 下载附件 YostarLauncher.zip。退出旧版后解压，升级时保留 data 目录。将 YostarLauncher 放在五个原版 *_JP_Gamelauncher 目录旁边，并保留这些目录。
+选择 **明日方舟 → 昵称 → 个人中心 → 抽卡记录**。打开页面即展示最新第 1 页，并在后台温和限速增量同步其余卡池，按游戏 UID 独立保存至 `data/gacha/Arknights_JP/<UID>.json`（每页最多 10 条，时间为日本标准时间 JST）。
 
-发布包已包含主程序和公告字体。首次使用、迁移目录或更新联网组件时，在 YostarLauncher 目录打开 PowerShell 7，使用 Python 3 运行以下命令。第一条用于自动识别游戏 Logo，可选。
+- **永久保留过期历史**：根据[日服官方 FAQ](https://www.arknights.jp/contact-1-hint)，Yostar ID 中心仅保留最近约 **90 天**的抽卡记录。建议每月打开一次抽卡记录页留出数秒同步时间；已归档的记录与已下架限定卡池在超出官网保留期后仍可完整连续查看。
+- **防覆盖与容灾恢复**：每次写入自动维护 `.bak` 备份并在主存档异常时自动恢复；支持检测外部导入并无损合并，官网保留期内的旧记录还会自动补全 `charId / poolId / type / at` 原始字段。
+
+### 星塔旅人与蓝色星原
+
+1. 确保已在 Windows **设置 → 时间和语言 → 语言和区域** 中安装 **日语（日本語）** 语言包的基础 OCR 功能。
+2. 选择对应游戏，从 **个人中心 → 抽卡记录** 进入（按游戏 UID 存档），或未登录时从左下角菜单打开 **抽卡记录**（保存在该游戏的 `local.json`）。
+   > **提示**：两个入口分别对应独立存档文件。若发现记录为空，请确认是否使用了与上次相同的入口。
+3. 点击 **开始监测**，在游戏内打开「ガチャ履歴」（蓝色星原为「提供確率 → 履歴」）并**手动逐页翻看**。启动器仅做只读窗口截图识别，绝不向游戏发送任何点击或按键指令；每采完一页会有轻提示音，若翻页过快提示漏页，翻回对应页码即可自动补齐（右侧喇叭按钮可静音）。
+4. 也支持 **抓取当前页**、直接将多张游戏截图拖入面板批量识别，以及 **导入 JSON / 导出 JSON**（兼容本启动器备份与 StellaDB / ssgacha 格式）。执行 **清空** 前建议先导出备份。
+
+### 名称切换与词典更新
+
+- **简体中文**与 **English** 界面支持切换「日本語 / 中文」名称，并提供 **更新对照表** / **更新词典** 按钮在线拉取最新译名（更新前自动保留 `.bak` 备份）。
+- **日本語** 界面固定展示日文原名，不显示译名切换与抽卡保底分析；星塔旅人与蓝色星原的抽数/保底统计栏仅在简体中文界面展示。
+
+| 游戏 | 本地词典文件 | 在线更新数据源 |
+| --- | --- | --- |
+| 明日方舟 | [dicts/character-i18n-new.json](dicts/character-i18n-new.json) | [AK-Dataknights](https://github.com/MusicOnline/AK-Dataknights) · [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) |
+| 星塔旅人 | [dicts/stella-i18n.json](dicts/stella-i18n.json) | [StellaSoraData](https://github.com/Hiro420/StellaSoraData) |
+| 蓝色星原 | [dicts/azupro-i18n.json](dicts/azupro-i18n.json) | [AzurPromiliaData](https://github.com/X-Zero-L/AzurPromiliaData) |
+
+词典更新需连接 `raw.githubusercontent.com`；网络不可用时继续使用本地词典，尚未收录译名的条目保留日文原名。
+
+## 更新与备份
+
+| 更新对象 | 操作方式 |
+| --- | --- |
+| **Yostar Launcher** | 联网启动时自动按周期检查（发现新版主动弹出 Release Notes 更新窗）；也可在 **设置 → 关于 → 检查更新** 手动触发 |
+| **游戏客户端** | 按 `F5` 或在 **设置 → 游戏管理** 中点击 **检查更新** |
+| **官方原版启动器** | 在 **设置 → 游戏管理** 中点击 **打开原版更新**，由官方启动器完成升级 |
+
+- **安全自更新**：点击 **立即更新** 前请先完成或暂停正在进行的游戏下载。启动器仅允许从 GitHub 官方域名下载更新包，强制核验 `SHA256SUMS.txt` 的 SHA-256 哈希，自动将上一版主程序备份至 `work/update/backup/`，替换完成后自动重启，并完整保留 `data/`、`providers/` 与 `runtime/`。
+- **发行商变更与停服兼容**：启动器会同步 [`config/sunset.json`](config/sunset.json) 中的退场时间表；当某款游戏到达预设的移交或停服时间后，下次启动将自动从侧栏无感隐藏。
+- **迁移与备份**：更换电脑或手动重装前，请退出启动器并备份整个 `data/` 文件夹。迁移到新环境后，将 `data/` 放回 `YostarLauncher` 目录并重新执行一次初始化脚本即可。
+
+| 路径 | 保存内容 |
+| --- | --- |
+| `data/settings.json` | 游戏安装路径、Logo 显示模式与启动器偏好设置 |
+| `data/gacha/` | `Arknights_JP`、`StellaSora_JP`、`AZUPRO_JP` 本地抽卡历史存档与 `.bak` 备份 |
+| `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` | 当前系统用户的 WebView2 官网会话数据 |
+
+> [!CAUTION]
+> 向他人分享本工具时请仅分发官方 Release 压缩包。**切勿上传或分享个人的 `data/` 目录、`%LOCALAPPDATA%\YostarLauncher` 目录、引继码、邮箱验证码、Google 授权回调链接，或包含会话 Cookie 的 `.har` 抓包文件。**
+
+## 界面语言与快捷键
+
+启动器默认跟随 Windows 系统显示语言自动切换，也可通过启动参数 `--lang=zh`、`--lang=ja`、`--lang=en`（或环境变量 `YOSTAR_LANG`）临时指定语言，例如：
+
+```powershell
+& ".\Yostar Launcher.exe" --lang=zh
+```
+
+| 快捷键 | 功能 |
+| --- | --- |
+| `Ctrl+1` ～ `Ctrl+5` | 按左侧边栏顺序快速切换游戏 |
+| `F5` | 刷新当前游戏的官方公告、轮播图并检查客户端版本 |
+| `F8` | 临时切换各游戏专属公告字体与系统默认字体 |
+| `F11` | 切换沉浸模式（隐藏侧栏与顶底控件欣赏壁纸） |
+| `Esc` | 返回上一级、关闭当前面板/弹窗或退出沉浸模式 |
+
+<details>
+<summary>游戏 Logo 自动识别与专属公告字体</summary>
+
+在 **设置 → 游戏 Logo** 中可按游戏单独选择 **自动识别**、**始终显示 Logo** 或 **仅使用官方背景**。如需启用本地 OpenCV SIFT 自动识别（仅在背景左上角不含游戏标志时叠加透明 PNG），可执行：
 
 ```powershell
 python -m pip install opencv-python-headless
-.\scripts\setup.ps1 -UseBundledLauncher
 ```
 
-完成后双击「Yostar Launcher.exe」。右上角齿轮打开居中设置面板，向下滚动可管理当前游戏、查看同步时间和检查更新。「关于」显示个人版版本号。启动器会根据 Windows 系统语言自动呈现全中文、全日文或全英文界面（测试或强制切换可传入 `--lang=zh` / `--lang=ja` / `--lang=en`）。
+未安装 OpenCV 或识别置信度不足时会自动保留原图；若活动背景本身已带标题导致双重叠加，可将该游戏设为 **仅使用官方背景**。
 
-## 游戏 Logo
+![五款游戏的公告栏目、标题和日期字体对比](docs/images/NewsPreview.png)
 
-在设置中按游戏选择「自动识别」「始终显示 Logo」或「仅使用官方背景」。自动模式只检查背景左上角。检测到已有标志或结果不确定时保留原图，缺少标志时叠加透明 PNG。强制显示可能与背景自带的标志重叠。
-
-识别使用本地 Python、OpenCV 和 SIFT，按背景内容、参考图和算法版本缓存到 `data/logos/matches`。缺少依赖时保留原图，手动模式仍可用。将鼠标停在游戏 Logo 选项上可查看自动判断结果。
-
-五款游戏均内置透明 Logo，图片及来源见各游戏目录的 logo.png 和 logo-source.json。启动器不会额外联网获取 Logo。
-
-蓝色星原使用日服原版启动器默认背景中的蓝白标题。运行 `python scripts/logos/logo_sources.py --inspect AZUPRO_JP` 可从本地 app.asar 重新提取。原版更新更换素材后，脚本可使用已校验的随附背景。提取位置仅用于制作透明素材，不参与活动背景识别。
-
-其余四款使用日服官网素材。手动运行 `python scripts/logos/logo_sources.py` 可查找这四款游戏的高清图片，匹配成功后保存在 data/logos。
-
-## 公告字体
-
-1.2.3 默认启用下表中的字体。首次安装时在本机生成「Yostar Launcher.exe」，将所需的官网字体封装到程序中。仓库提供源码和构建脚本。
-
-![五款游戏的公告栏](docs/images/NewsPreview.png)
-
-| 游戏 | 栏目 | 标题 | 日期 |
+| 游戏 | 栏目字体 | 标题字体 | 日期字体 |
 | --- | --- | --- | --- |
 | 明日方舟 | Source Han Sans JP Bold | Source Han Sans JP Medium | Bender |
-| 蔚蓝档案 | 1.2.2 原字体 | Noto Sans JP | Noto Sans JP |
-| 星塔旅人 | 1.2.2 原字体 | 1.2.2 原字体 | Outfit Medium |
+| 蔚蓝档案 | 默认 | Noto Sans JP | Noto Sans JP |
+| 星塔旅人 | 默认 | 默认 | Outfit Medium |
 | 雀魂 | FOT-Greco Std | FOT-Greco Std | FTT-KswGokubutokaisho |
 | 蓝色星原 | Yu Gothic | Yu Gothic | Yu Gothic |
 
-选中栏目显示白色粗体和青色下划线。日期保留月/日格式。星塔旅人的日期字体根据官网首页截图与官网字体样本比对选取。
+鼠标悬停在公告栏右上角「查看全部公告」箭头按钮上可查看当前生效字体。源码构建环境下如需重新采集官网字体，退出启动器后运行 `scripts\refresh-fonts.cmd`。
+
+</details>
 
 ## 从源码构建
 
-1. 在 GitHub 选择需要的分支，然后点击 **Code → Download ZIP**。
-2. 解压后，将包含 `src`、`scripts`、`config`、`dicts` 和 `assets` 的文件夹改名为 `YostarLauncher`，放到原版 `*_JP_Gamelauncher` 文件夹的同级目录。联网组件会读取当前有效游戏的原版启动器本地文件（[config/sunset.json](config/sunset.json) 中已退场或未安装的原版目录会自动跳过）。
-3. 安装 Python 3 和 PowerShell 7，确保系统已启用 .NET Framework 4.x，并安装 Windows 字体 Noto Sans JP 和 Yu Gothic。
-4. 在 `YostarLauncher` 目录打开 PowerShell 7，运行下方命令生成本机组件。首次构建会联网读取官网字体，请确认字体适用于你的使用方式。
+1. 将本仓库克隆或解压为 `YostarLauncher`，按[快速安装](#快速安装)说明与日服官方启动器目录并列放置。
+2. 确保系统已安装 `Yu Gothic` 字体及 `%WINDIR%\Fonts\NotoSansJP-VF.ttf`。
+3. 在项目根目录打开 PowerShell，安装构建依赖并执行初始化构建：
 
 ```powershell
 python -m pip install fonttools brotli opencv-python-headless
-.\scripts\setup.ps1
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
 ```
 
-完成后双击 `Yostar Launcher.exe`。已有游戏可在设置中选择安装目录，未安装的游戏可点击「下载游戏」。
+首次构建会采集官网公告字体并在需要时从 NuGet 下载校验 [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45)，最终在项目根目录生成 `Yostar Launcher.exe`。二次分发构建产物前，请自行确认相关字体与素材的使用许可。
 
-启动器运行时从本地加载字体。悬停在公告右上角箭头可查看当前字体。需要重新获取官网字体时，退出启动器后运行 `scripts/refresh-fonts.cmd`。
+### 分支与贡献规范
 
-## 更新
+- `main` 为稳定发布分支（承载正式版 Release 与在线配置文件）。
+- `dev` 为日常开发集成分支。**提交 Pull Request 时，请基于 `dev` 分支开发并将目标分支（base）指向 `dev`。**
 
-联网时，启动器会定期向本仓库 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases) 检查整合版更新，并在设置 →「关于」页提供手动「检查更新」。检测到新版时会主动弹出深色更新窗，完整展示当前与目标版本号及该版本的 Release Notes：
+<details>
+<summary>目录结构、自动化测试与发布打包</summary>
 
-- 下载地址严格限制在 `github.com` / `*.githubusercontent.com` HTTPS 白名单，并强制对照附件 `SHA256SUMS.txt` 校验更新包哈希与路径安全；
-- 若当前有游戏正在下载，会提示等待或暂停后再执行自更新；
-- 应用更新前自动备份上一版 `Yostar Launcher.exe` 至 `work/update/backup/`，仅替换可分发文件，完整保留用户的 `data/`、`providers/`、`runtime/` 与游戏目录，替换完成后自动重启启动器。
+```text
+YostarLauncher/
+├── assets/          # 窗口图标、品牌标识与各游戏启动按钮/透明 Logo 素材
+├── config/          # 游戏元数据 (games.json)、社媒图标、干员键名映射与退场时间表 (sunset.json)
+├── dicts/           # 明日方舟、星塔旅人、蓝色星原中日文名称对照词典
+├── docs/            # 多语言 README、本地使用说明与界面预览图
+├── scripts/         # 环境初始化 (setup.ps1)、编译构建 (build.ps1) 与发布打包 (package.ps1)
+├── src/             # C# 源码（app / account / gacha）与 WPF XAML 界面（ui）
+└── tests/           # 离线模拟账号中心测试与单元验证套件
+```
 
-制作 Release 发行包时，可运行 `.\scripts\package.ps1` 自动构建并生成 `work/release/YostarLauncher-v<ver>.zip` 与 `SHA256SUMS.txt`。
-
-联网时，启动器同时会检查当前有效游戏和对应原版启动器的版本，也可以在设置中手动检查当前游戏。原版启动器通过自身更新功能升级。
-
-公告栏目沿用各游戏官网新闻数据中的原名。蓝色星原没有可用的官方启动器轮播图时，按原比例展示官网新闻缩略图，点击可打开对应文章。
-
-## 快捷键
-
-| 按键 | 功能 |
-| --- | --- |
-| Ctrl + 1 至 5 | 切换游戏 |
-| F5 | 刷新官方内容并检查版本 |
-| F8 | 临时切换专属字体和原版字体 |
-| F11 | 切换沉浸模式 |
-| Esc | 关闭账号面板、设置或退出沉浸模式 |
-
-### 离线验证登录流程
-
-在项目目录执行下列命令。测试使用独立的临时配置和模拟官网，检查登录识别、资料筛选、设备排序与删除、引继码读取与再发行、卡池选择与分页、验证页位置、刷新时保持网页隐藏、错误处理及退出，不连接真实账号。测试结果写入 `work/yostar-id-tests/result.txt`。运行 `.\scripts\build.ps1 -Verify` 可另外核对各游戏原版启动按钮的常态和悬停图，测试 WPF 确认框、设备删除、引继码复制/再发行、抽卡记录和切换游戏，并生成示例截图。
+在已完成初始化的目录中运行离线单元与模拟官网测试（无需登录真实账号）：
 
 ```powershell
-.\scripts\compile.ps1 -Target "$PWD\YostarLauncher.build.exe" -TestYostarId
-$test = Start-Process .\YostarLauncher.build.exe -WindowStyle Hidden -Wait -PassThru
+.\scripts\compile.ps1 -Target "$PWD\YostarLauncher.test.exe" -TestYostarId
+$test = Start-Process .\YostarLauncher.test.exe -WindowStyle Hidden -Wait -PassThru
 Get-Content .\work\yostar-id-tests\result.txt
 if ($test.ExitCode) { throw 'Yostar ID test failed' }
+Remove-Item .\YostarLauncher.test.exe -Force
 ```
+
+运行三语界面自检与发布打包：
+
+```powershell
+.\scripts\build.ps1 -Verify
+.\scripts\package.ps1
+```
+
+`package.ps1` 会在 `work/release/` 下生成 `YostarLauncher-v<version>.zip` 与 `SHA256SUMS.txt`（自动排除 `data/`、`providers/`、`runtime/` 与 `work/`），发布 GitHub Release 时请同时上传这两个文件。
+
+</details>
+
+## 免责声明
+
+1. **非官方性质**：`Yostar Launcher` 是由社区玩家独立编写的第三方**非官方**工具，旨在为同时游玩多款日服客户端的桌面端玩家提供便利，与株式会社 Yostar（Yostar, Inc.）、上海悠星网络科技有限公司及各关联游戏开发商、发行商与版权方不存在任何官方关联、商业合作或授权关系。
+2. **知识产权归属**：本项目中涉及的游戏名称、角色名称、图标、背景图像、启动按钮及官网字体等全部知识产权均归各自原权利人所有。
+3. **合规与安全边界**：本启动器不修改、不破解任何游戏客户端程序或内存数据，不拦截或篡改游戏通信协议，也不向游戏窗口注入任何模拟按键或鼠标点击。账号验证均在用户本机的独立 WebView2 环境或系统浏览器中直接与官方站点交互，所有配置与抽卡存档仅保存在用户本地磁盘，不包含任何遥测上报行为。使用本软件所产生的任何风险由使用者自行承担。

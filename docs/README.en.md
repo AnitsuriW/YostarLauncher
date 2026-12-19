@@ -1,0 +1,224 @@
+# Yostar Launcher
+
+[简体中文](../README.md) · [日本語](README.ja.md) · **English**
+
+An **unofficial** all-in-one Windows 11 desktop launcher for the Japanese PC editions of *Arknights*, *Blue Archive*, *Stella Sora*, *Mahjong Soul*, and *Azur Promilia*. Browse official news with authentic typography, download and update game clients, manage your Japanese Yostar ID, and permanently archive your gacha history on your PC.
+
+[Download Releases](https://github.com/AnitsuriW/YostarLauncher/releases) · [Key features](#key-features) · [Quick start](#quick-start) · [Gacha history](#gacha-history) · [Updates and backups](#updates-and-backups) · [Build from source](#build-from-source) · [Disclaimer](#disclaimer)
+
+> [!IMPORTANT]
+> **Unofficial Third-Party Project**: Yostar Launcher is an independent, community-made **unofficial** open-source launcher. It is not affiliated with, endorsed by, authorized by, or supported by Yostar, Inc. or any game developer, publisher, or rights holder (including Hypergryph / Studio Montagne, NEXON Games, Cat Food Studio, and Manjuu). Please do not contact official customer support regarding this launcher.
+
+![Yostar Launcher main window with the game switcher on the left and Blue Archive news and launch button on the right](images/Preview.png)
+
+## Key features
+
+- **Five-in-one JP client hub**: Switch seamlessly between Japanese PC clients in a frameless dark WPF window, read official announcements rendered in each game's signature fonts, and download or update games with pause/resume support and a live hover progress card (transfer speed, size, and ETA).
+- **Native Yostar ID management**: Embedded WebView2 is used strictly for sign-in verification (with external default-browser support for Google OAuth so you don't have to re-enter credentials), while profile inspection, device removal, and transfer code copy/reissue all run in native dark WPF dialogs.
+- **Permanent local gacha archives**:
+  - **Arknights**: Incrementally syncs and archives pulls per UID on disk, preserving your full history well beyond the official 90-day retention window—including expired limited banners.
+  - **Stella Sora & Azur Promilia**: Pure read-only Windows OCR capture (**zero simulated clicks/keystrokes, zero memory reading**), supporting live page-turn monitoring, batch screenshot drag-and-drop, and JSON import/export.
+- **Automatic trilingual UI**: Follows your Windows display language out of the box (**English / 日本語 / 简体中文**), with optional Japanese/Chinese name switching and online dictionary updates.
+- **Verified self-updates**: Checks GitHub Releases, displays version diffs and Release Notes in a dark modal, verifies `SHA256SUMS.txt` before staging, and updates in place without touching your `data/`, `providers/`, or `runtime/` directories.
+
+## Quick start
+
+Prerequisites: **Windows 11 x64**, **Python 3** (`python --version` available in PowerShell), plus **.NET Framework 4.x**, **Microsoft Edge WebView2 Runtime**, and **PowerShell** (Windows PowerShell 5.1 or PowerShell 7), which come pre-installed on Windows 11.
+
+### 1. Place the official launchers and release archive side by side
+
+1. Install the official Japanese PC launcher for at least one supported game.
+2. On [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases), download `YostarLauncher-v<version>.zip` under **Assets** (which contains `Yostar Launcher.exe`) and extract it into a writable folder named `YostarLauncher`.
+   > If you downloaded GitHub's auto-generated `Source code` archive instead, follow [Build from source](#build-from-source).
+3. Place `YostarLauncher` under the **same parent folder** as your official `*_JP_Gamelauncher` directories, and keep the official launcher folders installed (example for *Arknights*):
+
+```text
+D:\YostarGames\
+├── YostarLauncher\
+│   └── Yostar Launcher.exe
+└── Arknights_JP_Gamelauncher\
+    └── Arknights_JP_Gamelauncher.exe
+```
+
+| Game | Japanese Title | Official Launcher Folder | Gacha History Method |
+| --- | --- | --- | --- |
+| Arknights | アークナイツ | `Arknights_JP_Gamelauncher` | Yostar ID Center sync + local permanent archive |
+| Blue Archive | ブルーアーカイブ | `BlueArchive_JP_Gamelauncher` | — |
+| Stella Sora | ステラソラ | `StellaSora_JP_Gamelauncher` | Read-only window OCR / screenshot import |
+| Mahjong Soul | 雀魂 -じゃんたま- | `MajSoul_JP_Gamelauncher` | — |
+| Azur Promilia | アズールプロミリア | `AZUPRO_JP_Gamelauncher` | Read-only window OCR / screenshot import |
+
+### 2. Run setup and launch
+
+Open a PowerShell terminal inside the extracted `YostarLauncher` folder and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -UseBundledLauncher
+```
+
+The setup script inspects the sibling official launchers to build local `runtime/` and `providers/` directories, automatically skipping uninstalled or retired titles. **Run this command once on first install, after moving the folder, or after installing an additional official launcher.** Stay connected to the internet during setup so missing dependencies can be fetched if needed.
+
+Once complete, double-click **Yostar Launcher.exe** (keep all bundled DLLs and subfolders alongside the executable):
+
+- **Already have the game installed?** Click the bottom-left grid menu → **Select Game Folder**, and choose the directory containing both the game executable and `game-launcher-config.json`.
+- **Installing a new game?** Select the title and click **Download** in the bottom-right corner. Hover over the button to inspect download progress, speed, and ETA, or click to pause and resume.
+
+## Yostar ID and top-ups
+
+Click **Log In** in the upper-right corner to complete email verification and human check in the [Japanese Yostar ID Center](https://account.yostar.co.jp/). Once signed in, click your nickname → **Profile** to view your Game User ID (UID), nickname, level, server, or *Mahjong Soul* ranks for the currently selected game.
+
+- **Google sign-in**: Clicking Google sign-in opens the official authorization flow in your **system default browser**, letting you authorize with an already signed-in Google account. Once the browser shows 「認証完了」, press `Ctrl+L` then `Ctrl+C` to copy the full URL, return to the launcher, and click **Paste from Clipboard & Sign In** (or choose **Use Built-in Window** at any time). Never share the callback URL with anyone.
+- **Device & transfer code management**: Remove old signed-in devices, copy your Game User ID and transfer code, or **Reissue** a transfer code directly through native confirmation dialogs. Double-check the game title and UID before confirming—**reissuing a transfer code immediately invalidates the previous code**.
+- **Sign Out**: Clears only the launcher's dedicated WebView2 session. Your local gacha archives, installed games, and external browser sessions remain untouched.
+- **Top-Up Center**: Opens the official [Yostar Top-Up Center](https://payment.yostar.co.jp/) in your default browser. Verify the displayed account before completing any purchase.
+
+## Gacha history
+
+### Arknights
+
+Open **Arknights → your nickname → Profile → Gacha History**. Page 1 appears immediately while other banners sync gently in the background and save per UID under `data/gacha/Arknights_JP/<UID>.json` (up to 10 pulls per page, displayed in Japan Standard Time, JST).
+
+- **Permanent history beyond 90 days**: Per the [official Japanese FAQ](https://www.arknights.jp/contact-1-hint), the Yostar ID Center only retains the last **90 days** of pulls (and excludes certain banners). Open Gacha History roughly once a month and give background sync a moment to finish—archived pulls and retired limited banners remain viewable locally forever.
+- **Crash-safe & merge-aware storage**: Every write maintains a `.bak` backup with automatic recovery, folds in external JSON edits without overwriting them, and backfills raw metadata (`charId / poolId / type / at`) for pulls still within the official retention window.
+
+### Stella Sora and Azur Promilia
+
+1. In Windows **Settings → Time & language → Language & region**, make sure the **Japanese** language pack (with Basic typing / OCR support) is installed.
+2. Select the game and open **Profile → Gacha History** (saved per game UID) or, when signed out, open the bottom-left menu → **Gacha History** (saved to `local.json` for that game).
+   > **Note**: Those two entry points read from separate archive files. If your history appears empty, check that you opened it from the same entry point used previously.
+3. Click **Start Monitor**, open 「ガチャ履歴」 in-game (or 「提供確率 → 履歴」 in *Azur Promilia*), and **turn the pages manually**. The launcher only captures read-only window frames and never sends simulated clicks or keystrokes. A soft chime plays on each captured page, and a warning appears if a page is skipped (use the speaker icon to mute).
+4. You can also click **Capture Page**, drag and drop multiple screenshots onto the panel, or use **Import JSON / Export JSON** (compatible with launcher backups and StellaDB / ssgacha files). Export a JSON backup before clicking **Clear**.
+
+### Names and dictionaries
+
+- In the **English** and **Simplified Chinese** interfaces, you can toggle between original Japanese names (`日本語`) and Chinese translations (`中文`), and refresh local dictionaries online via **Update Table** / **Update Dict** (keeping a `.bak` backup automatically).
+- The **Japanese** interface always displays original Japanese names cleanly. Pull count and pity summary bars for *Stella Sora* and *Azur Promilia* are shown only in the Simplified Chinese interface.
+
+| Game | Bundled Dictionary | Upstream Data Sources |
+| --- | --- | --- |
+| Arknights | [character-i18n-new.json](../dicts/character-i18n-new.json) | [AK-Dataknights](https://github.com/MusicOnline/AK-Dataknights) · [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) |
+| Stella Sora | [stella-i18n.json](../dicts/stella-i18n.json) | [StellaSoraData](https://github.com/Hiro420/StellaSoraData) |
+| Azur Promilia | [azupro-i18n.json](../dicts/azupro-i18n.json) | [AzurPromiliaData](https://github.com/X-Zero-L/AzurPromiliaData) |
+
+Updating dictionaries requires access to `raw.githubusercontent.com`. If offline or unmatched, entries fall back cleanly to their Japanese names.
+
+## Updates and backups
+
+| Component | How to Update |
+| --- | --- |
+| **Yostar Launcher** | Checked automatically on startup when online (displays a Release Notes modal when a newer release is available), or manually via **Settings → About → Check Updates** |
+| **Selected Game** | Press `F5` or click **Check Updates** under **Settings → Game Management** |
+| **Official JP Launcher** | Click **Open Official Updater** under **Settings → Game Management** |
+
+- **Safe self-replacement**: Pause or finish active game downloads before updating the launcher. The updater enforces an official GitHub HTTPS host whitelist, verifies the archive against `SHA256SUMS.txt`, backs up the previous executable to `work/update/backup/`, and restarts automatically while preserving `data/`, `providers/`, and `runtime/`.
+- **Publisher transitions & sunsetting**: When online, the launcher syncs [`config/sunset.json`](../config/sunset.json); once a title passes its scheduled publisher transfer or service end timestamp, it is silently hidden from the sidebar on subsequent launches.
+- **PC migration & backups**: Before moving to a new PC or reinstalling manually, close the launcher and back up the entire `data/` directory. Copy `data/` into the new `YostarLauncher` directory and run the setup script once to restore all preferences and gacha archives.
+
+| Location | Contents |
+| --- | --- |
+| `data/settings.json` | Game installation paths, logo preferences, and launcher settings |
+| `data/gacha/` | Local gacha archives and `.bak` backups for `Arknights_JP`, `StellaSora_JP`, and `AZUPRO_JP` |
+| `%LOCALAPPDATA%\YostarLauncher\YostarID-JP` | Dedicated WebView2 session data for the current Windows user |
+
+> [!CAUTION]
+> Share only the official release ZIP when distributing the launcher. **Never upload or share your personal `data/` folder, `%LOCALAPPDATA%\YostarLauncher` directory, transfer codes, verification codes, Google OAuth callback URLs, or `.har` network captures containing session cookies.**
+
+## Language and shortcuts
+
+By default, the launcher follows your Windows display language. Pass `--lang=zh`, `--lang=ja`, or `--lang=en` (or set `YOSTAR_LANG`) to override the UI language for a session:
+
+```powershell
+& ".\Yostar Launcher.exe" --lang=en
+```
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+1` – `Ctrl+5` | Switch games by sidebar order |
+| `F5` | Refresh official news/banners and check client version |
+| `F8` | Toggle between game-specific news fonts and default UI fonts |
+| `F11` | Toggle immersive mode (hides sidebar and chrome) |
+| `Esc` | Go back, close an open panel/modal, or exit immersive mode |
+
+<details>
+<summary>Game logo detection and news typography</summary>
+
+Under **Settings → Game Logo**, choose **Auto-detect**, **Always show logo**, or **Original artwork only** per game. To enable local OpenCV SIFT detection (which overlays a transparent PNG logo only when the background artwork lacks one in the top-left corner), run:
+
+```powershell
+python -m pip install opencv-python-headless
+```
+
+If OpenCV is absent or detection is inconclusive, Auto-detect preserves the original artwork. If an event wallpaper causes overlapping logos, select **Original artwork only** for that title.
+
+![Comparison of category, headline, and date fonts across the five games' news panels](images/NewsPreview.png)
+
+| Game | Category Tab | Headline | Date |
+| --- | --- | --- | --- |
+| Arknights | Source Han Sans JP Bold | Source Han Sans JP Medium | Bender |
+| Blue Archive | Default | Noto Sans JP | Noto Sans JP |
+| Stella Sora | Default | Default | Outfit Medium |
+| Mahjong Soul | FOT-Greco Std | FOT-Greco Std | FTT-KswGokubutokaisho |
+| Azur Promilia | Yu Gothic | Yu Gothic | Yu Gothic |
+
+Hover over the **View All News** arrow in the top-right corner of the news card to inspect active font families. In a source build, close the launcher and run `scripts\refresh-fonts.cmd` to re-collect official web fonts.
+
+</details>
+
+## Build from source
+
+1. Clone or extract this repository into a folder named `YostarLauncher`, placed alongside your official `*_JP_Gamelauncher` folders as shown in [Quick start](#quick-start).
+2. Ensure the `Yu Gothic` font family and `%WINDIR%\Fonts\NotoSansJP-VF.ttf` are installed on Windows.
+3. Open PowerShell in the project root, install the Python build dependencies, and run setup:
+
+```powershell
+python -m pip install fonttools brotli opencv-python-headless
+powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1
+```
+
+The initial build collects official news fonts, downloads and verifies [WebView2 SDK 1.0.3179.45](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3179.45) from NuGet if needed, and outputs `Yostar Launcher.exe` in the repository root. Verify font and asset licensing terms before redistributing custom builds.
+
+### Branching and contributing
+
+- `main` tracks stable releases and live configuration files.
+- `dev` is the active integration branch. **When submitting a Pull Request, please branch off `dev` and target `dev` as the base branch.**
+
+<details>
+<summary>Repository layout, offline tests, and release packaging</summary>
+
+```text
+YostarLauncher/
+├── assets/          # Window icons, branding, and per-game launch button / transparent logo assets
+├── config/          # Game definitions (games.json), social icons, operator keys, and sunset schedule (sunset.json)
+├── dicts/           # Bundled JP/CN name dictionaries for Arknights, Stella Sora, and Azur Promilia
+├── docs/            # Translated READMEs, local user guide, and preview screenshots
+├── scripts/         # Setup (setup.ps1), compiler/build scripts (build.ps1), and release packager (package.ps1)
+├── src/             # C# source code (app / account / gacha) and WPF XAML views (ui)
+└── tests/           # Offline mock Yostar ID Center and unit test suite
+```
+
+Run the offline mock Yostar ID Center and unit test suite (no real account required):
+
+```powershell
+.\scripts\compile.ps1 -Target "$PWD\YostarLauncher.test.exe" -TestYostarId
+$test = Start-Process .\YostarLauncher.test.exe -WindowStyle Hidden -Wait -PassThru
+Get-Content .\work\yostar-id-tests\result.txt
+if ($test.ExitCode) { throw 'Yostar ID test failed' }
+Remove-Item .\YostarLauncher.test.exe -Force
+```
+
+Run the UI self-test and build a release archive:
+
+```powershell
+.\scripts\build.ps1 -Verify
+.\scripts\package.ps1
+```
+
+`package.ps1` generates `YostarLauncher-v<version>.zip` and `SHA256SUMS.txt` under `work/release/` (excluding `data/`, `providers/`, `runtime/`, and `work/`). Upload both files when publishing a GitHub Release.
+
+</details>
+
+## Disclaimer
+
+1. **Unofficial software**: `Yostar Launcher` is an independent, fan-made **unofficial** project created for personal desktop convenience. It is in no way affiliated with, authorized, maintained, sponsored, or endorsed by Yostar, Inc. or any of the respective game studios, publishers, or copyright holders.
+2. **Intellectual property**: All game titles, character names, icons, background illustrations, launch button graphics, and official fonts referenced or displayed by the launcher remain the sole property of their respective copyright and trademark owners.
+3. **Safety & scope**: This launcher does not modify, patch, or read game client binaries or process memory, does not intercept or tamper with game network traffic, and never sends simulated mouse clicks or keystrokes to game windows. Account sign-in interacts directly with official websites in an isolated local WebView2 profile or your system browser, and all settings and gacha archives are stored strictly on your local disk with zero telemetry. Use of this software is entirely at your own risk.
