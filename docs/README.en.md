@@ -4,7 +4,7 @@
 
 An **unofficial** all-in-one Windows 11 desktop launcher for the Japanese PC editions of *Arknights*, *Blue Archive*, *Stella Sora*, *Mahjong Soul*, and *Azur Promilia*. Browse official news with authentic typography, download and update game clients, manage your Japanese Yostar ID, and permanently archive your gacha history on your PC.
 
-[Download Releases](https://github.com/AnitsuriW/YostarLauncher/releases) · [Key features](#key-features) · [Quick start](#quick-start) · [Gacha history](#gacha-history) · [Updates and backups](#updates-and-backups) · [Build from source](#build-from-source) · [Disclaimer](#disclaimer)
+[Download Releases](https://github.com/AnitsuriW/YostarLauncher/releases) · [Key features](#key-features) · [Quick start](#quick-start) · [Gacha history](#gacha-history) · [Updates and backups](#updates-and-backups) · [Build from source](#build-from-source) · [License & disclaimer](#license-and-disclaimer)
 
 > [!IMPORTANT]
 > **Unofficial Third-Party Project**: Yostar Launcher is an independent, community-made **unofficial** open-source launcher. It is not affiliated with, endorsed by, authorized by, or supported by Yostar, Inc. or any game developer, publisher, or rights holder (including Hypergryph / Studio Montagne, NEXON Games, Cat Food Studio, and Manjuu). Please do not contact official customer support regarding this launcher.
@@ -217,8 +217,9 @@ Run the UI self-test and build a release archive:
 
 </details>
 
-## Disclaimer
+## License and disclaimer
 
-1. **Unofficial software**: `Yostar Launcher` is an independent, fan-made **unofficial** project created for personal desktop convenience. It is in no way affiliated with, authorized, maintained, sponsored, or endorsed by Yostar, Inc. or any of the respective game studios, publishers, or copyright holders.
-2. **Intellectual property**: All game titles, character names, icons, background illustrations, launch button graphics, and official fonts referenced or displayed by the launcher remain the sole property of their respective copyright and trademark owners.
-3. **Safety & scope**: This launcher does not modify, patch, or read game client binaries or process memory, does not intercept or tamper with game network traffic, and never sends simulated mouse clicks or keystrokes to game windows. Account sign-in interacts directly with official websites in an isolated local WebView2 profile or your system browser, and all settings and gacha archives are stored strictly on your local disk with zero telemetry. Use of this software is entirely at your own risk.
+- **Open-source license**: Original source code, build scripts, and UI definitions in this repository are licensed under the **[GNU General Public License v3.0 (GPL-3.0)](../LICENSE)** (Copyright (C) 2026 AnitsuriW and contributors), with a GPL-3.0 Section 7 additional permission for linking the Microsoft Edge WebView2 SDK and Windows/.NET system libraries. Upstream repository attributions, WebView2 redistribution notices, and official game IP exclusions are detailed in **[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)**.
+- **Unofficial software**: `Yostar Launcher` is an independent, fan-made **unofficial** project created for personal desktop convenience. It is in no way affiliated with, authorized, maintained, sponsored, or endorsed by Yostar, Inc. or any of the respective game studios, publishers, or copyright holders.
+- **Intellectual property**: All game titles, character names, icons, background illustrations, launch button graphics, and official fonts referenced or displayed by the launcher remain the sole property of their respective copyright and trademark owners and are **excluded from the GPL-3.0 license**.
+- **Safety & scope**: This launcher does not modify, patch, or read game client binaries or process memory, does not intercept or tamper with game network traffic, and never sends simulated mouse clicks or keystrokes to game windows. Account sign-in interacts directly with official websites in an isolated local WebView2 profile or your system browser, and all settings and gacha archives are stored strictly on your local disk with zero telemetry. Use of this software is entirely at your own risk.
