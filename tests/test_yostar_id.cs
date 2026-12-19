@@ -483,6 +483,44 @@ namespace YostarDesktop {
                 throw new Exception("Un-anchored Page 1 must not be marked anchored");
             if(!ArkGachaStore.ReachedAnchor(baseline30,25,true,50,server50.Count))
                 throw new Exception("Full anchored merge must satisfy ReachedAnchor");
+
+            // Metadata backfill: only rows still retained by the server (newest serverCount) count.
+            var legacyTail=new List<GachaDraw>{
+                new GachaDraw{name="A",pool="P",time="2026-12-03 10:00:00",stars=3,charId="c_a",at=1L},
+                new GachaDraw{name="B",pool="P",time="2026-12-02 10:00:00",stars=4},
+                new GachaDraw{name="C",pool="P",time="2026-12-01 10:00:00",stars=5}
+            };
+            if(ArkGachaStore.NeedsBackfill(legacyTail,1) || !ArkGachaStore.NeedsBackfill(legacyTail,2) ||
+               ArkGachaStore.NeedsBackfill(null,5))
+                throw new Exception("NeedsBackfill window check failed");
+
+            // External import must survive a stale in-memory save: union keeps both blocks, enriches, no dupes.
+            var memoryCopy=new List<GachaDraw>{
+                new GachaDraw{name="新",pool="P",time="2026-10-27 05:59:13",stars=6,charId="c_new",at=9L},
+                new GachaDraw{name="旧",pool="P",time="2026-10-14 16:02:04",stars=3}
+            };
+            var diskCopy=new List<GachaDraw>{
+                new GachaDraw{name="旧",pool="P",time="2026-10-14 16:02:04",stars=3,charId="c_old",at=5L},
+                new GachaDraw{name="X",pool="Q",time="2026-07-16 18:26:52",stars=3,charId="c_x",at=3L},
+                new GachaDraw{name="X",pool="Q",time="2026-07-16 18:26:52",stars=3,charId="c_x",at=3L},
+                new GachaDraw{name="Y",pool="R",time="2026-04-27 06:16:47",stars=4,charId="c_y",at=2L}
+            };
+            var unioned=ArkGachaStore.UnionPool(memoryCopy,diskCopy);
+            if(unioned.Count!=5 || unioned[0].name!="新" || unioned[1].charId!="c_old" || unioned[1].at!=5L ||
+               unioned[2].name!="X" || unioned[3].name!="X" || unioned[4].name!="Y")
+                throw new Exception("UnionPool failed to combine external import");
+            if(ArkGachaStore.UnionPool(unioned,diskCopy).Count!=5)
+                throw new Exception("UnionPool must be idempotent");
+
+            var memArch=new ArkArchive{uid="12345",pools=new Dictionary<string,List<GachaDraw>>{{"リミテッドスカウト",memoryCopy}}};
+            var diskArch=new ArkArchive{uid="12345",completedPools=new[]{"仮面舞踏会スカウト"},pools=new Dictionary<string,List<GachaDraw>>{
+                {"リミテッドスカウト",diskCopy},
+                {"仮面舞踏会スカウト",new List<GachaDraw>{new GachaDraw{name="若葉睦",pool="道化たちの歌",time="2026-02-17 07:31:45",stars=5}}}
+            }};
+            ArkGachaStore.MergeArchiveInto(memArch,diskArch);
+            if(memArch.GetPool("リミテッドスカウト").Count!=5 || memArch.GetPool("仮面舞踏会スカウト").Count!=1 ||
+               !memArch.IsComplete("仮面舞踏会スカウト"))
+                throw new Exception("MergeArchiveInto lost externally imported pools");
         }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
     }
 
