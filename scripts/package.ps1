@@ -52,7 +52,9 @@ try {
         'Microsoft.Web.WebView2.Core.dll',
         'Microsoft.Web.WebView2.Wpf.dll',
         'WebView2Loader.dll',
-        'README.md'
+        'README.md',
+        'LICENSE',
+        'THIRD_PARTY_NOTICES.md'
     )
     foreach ($file in $rootFiles) {
         $srcFile = Join-Path $root $file
