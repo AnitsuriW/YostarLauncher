@@ -9,7 +9,7 @@ An **unofficial** all-in-one Windows 11 desktop launcher for the Japanese PC edi
 > [!IMPORTANT]
 > **Unofficial Third-Party Project**: Yostar Launcher is an independent, community-made **unofficial** open-source launcher. It is not affiliated with, endorsed by, authorized by, or supported by Yostar, Inc. or any game developer, publisher, or rights holder (including Hypergryph / Studio Montagne, NEXON Games, Cat Food Studio, and Manjuu). Please do not contact official customer support regarding this launcher.
 
-![Yostar Launcher main window with the game switcher on the left and Blue Archive news and launch button on the right](images/Preview.png)
+![Yostar Launcher main window with the game switcher on the left and Blue Archive news and launch button on the right](images/Preview-en.png)
 
 ## Key features
 

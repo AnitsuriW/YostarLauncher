@@ -9,7 +9,7 @@
 > [!IMPORTANT]
 > **非官方第三方项目声明**：本项目为玩家个人开发的**非官方**开源整合启动器，与株式会社 Yostar（Yostar, Inc.）、上海悠星网络科技有限公司及各游戏的开发商与版权方（Hypergryph / Studio Montagne、NEXON Games、Cat Food Studio、Manjuu 等）无任何隶属、合作、授权或背书关系。请勿就本启动器的问题联系官方客服。
 
-![Yostar Launcher 主界面，左侧切换游戏，右侧显示蔚蓝档案的公告与启动按钮](docs/images/Preview.png)
+![Yostar Launcher 主界面，左侧切换游戏，右侧显示蔚蓝档案的公告与启动按钮](docs/images/Preview-zh.png)
 
 ## 核心特性
 

@@ -9,7 +9,7 @@ Windows 11 向けのサードパーティ製**非公式**統合ランチャー�
 > [!IMPORTANT]
 > **非公式プロジェクトに関するご注意**：本ソフトウェアは個人が開発したサードパーティ製の**非公式**オープンソースランチャーです。株式会社 Yostar、ならびに各タイトルの開発元・配信元・権利元（Hypergryph / Studio Montagne、NEXON Games、Cat Food Studio、Manjuu ほか）とは一切関係がなく、公認・提携・監修を受けたものではありません。本ランチャーに関するお問い合わせを各公式サポート窓口へ送らないでください。
 
-![Yostar Launcher のメイン画面。左側にゲーム一覧、右側にブルーアーカイブのお知らせと起動ボタン](images/Preview.png)
+![Yostar Launcher のメイン画面。左側にゲーム一覧、右側にブルーアーカイブのお知らせと起動ボタン](images/Preview-ja.png)
 
 ## 主な機能
 
