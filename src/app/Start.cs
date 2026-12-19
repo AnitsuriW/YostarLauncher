@@ -862,19 +862,35 @@ namespace YostarDesktop {
         }
     }
     ContextMenu OptionsMenu(){
-        var menu=new ContextMenu{PlacementTarget=Btn("Options"),Placement=System.Windows.Controls.Primitives.PlacementMode.Top,
-            Background=BrushOf("#191919"),BorderBrush=BrushOf("#3B3B3B"),Padding=new Thickness(5)};
-        Action<string,Action> add=(title,action)=>{
-            var item=new MenuItem{Header=title,Style=(Style)window.FindResource("LauncherMenuItem")};
-            item.Click+=(s,e)=>action();menu.Items.Add(item);
+        var menu=new ContextMenu{
+            PlacementTarget=Btn("Options"),
+            Placement=System.Windows.Controls.Primitives.PlacementMode.Top,
+            HorizontalOffset=-12,
+            VerticalOffset=4,
+            FontFamily=L.UiFont,
+            Language=L.UiLanguage,
+            Style=(Style)window.FindResource("LauncherContextMenu")
         };
-        add(L.T("选择游戏目录","ゲームフォルダを選択","Select Game Folder"),Locate);
-        add(L.T("打开游戏目录","ゲームフォルダを開く","Open Game Folder"),()=>{if(Directory.Exists(active.Folder))Process.Start("explorer.exe","\""+active.Folder+"\"");else Locate();});
-        add(L.T("游戏官网","公式サイト","Official Website"),()=>Store.Open(active.site));
-        if(IsOcrGachaGame(active.accountKey))add(L.GachaTitle,OpenStellaGachaDirect);
-        menu.Items.Add(new Separator());
-        add(L.T("最大化或还原","最大化 / 元に戻す","Maximize / Restore"),Maximize);
-        add(L.T("沉浸模式    F11","没入モード    F11","Immersive Mode    F11"),ToggleImmersive);
+        var itemStyle=(Style)window.FindResource("LauncherMenuItem");
+        var sepStyle=(Style)window.FindResource("LauncherMenuSeparator");
+        var iconFont=new FontFamily("Segoe MDL2 Assets");
+        var iconBrush=BrushOf("#B8BCC6");
+        Action<string,string,string,Action> add=(glyph,title,shortcut,action)=>{
+            var icon=new TextBlock{
+                Text=glyph,FontFamily=iconFont,FontSize=14,Foreground=iconBrush,
+                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center
+            };
+            var item=new MenuItem{Header=title,Icon=icon,InputGestureText=shortcut??"",Style=itemStyle};
+            item.Click+=(s,e)=>action();
+            menu.Items.Add(item);
+        };
+        add("\uF12B",L.T("选择游戏目录","ゲームフォルダを選択","Select Game Folder"),null,Locate);
+        add("\uED25",L.T("打开游戏目录","ゲームフォルダを開く","Open Game Folder"),null,()=>{if(Directory.Exists(active.Folder))Process.Start("explorer.exe","\""+active.Folder+"\"");else Locate();});
+        add("\uE774",L.T("游戏官网","公式サイト","Official Website"),null,()=>Store.Open(active.site));
+        if(IsOcrGachaGame(active.accountKey))add("\uE81C",L.GachaTitle,null,OpenStellaGachaDirect);
+        menu.Items.Add(new Separator{Style=sepStyle});
+        add(window.WindowState==WindowState.Maximized?"\uE923":"\uE922",L.T("最大化或还原","最大化 / 元に戻す","Maximize / Restore"),null,Maximize);
+        add("\uE740",L.T("沉浸模式","没入モード","Immersive Mode"),"F11",ToggleImmersive);
         return menu;
     }
     void Options(){OptionsMenu().IsOpen=true;}
@@ -997,9 +1013,32 @@ namespace YostarDesktop {
         ToggleImmersive();
         if(Btn("Login").Visibility!=Visibility.Visible || Btn("Pay").Visibility!=Visibility.Visible)
             throw new Exception("Missing account buttons");
-        var option=(MenuItem)OptionsMenu().Items[0];
-        if(!option.ApplyTemplate() || option.Template.FindName("Body",option)==null)
+        var optMenu=OptionsMenu();
+        optMenu.ApplyTemplate();
+        optMenu.Measure(new Size(360,420));
+        optMenu.Arrange(new Rect(optMenu.DesiredSize));
+        optMenu.UpdateLayout();
+        var option=(MenuItem)optMenu.Items[0];
+        option.ApplyTemplate();
+        if(optMenu.Template==null || optMenu.Template.FindName("MenuChrome",optMenu)==null ||
+           option.Template==null || option.Template.FindName("Body",option)==null)
             throw new Exception("Missing game options style");
+        var sep=optMenu.Items.OfType<Separator>().FirstOrDefault();
+        if(sep!=null)sep.ApplyTemplate();
+        if(sep==null || sep.Template==null || sep.Template.FindName("Line",sep)==null)
+            throw new Exception("Missing game options separator style");
+        int mw=Math.Max(1,(int)Math.Ceiling(optMenu.DesiredSize.Width));
+        int mh=Math.Max(1,(int)Math.Ceiling(optMenu.DesiredSize.Height));
+        var menuBmp=new RenderTargetBitmap(mw,mh,96,96,PixelFormats.Pbgra32);
+        var menuVis=new DrawingVisual();
+        using(var dc=menuVis.RenderOpen()){
+            dc.DrawRectangle(BrushOf("#121215"),null,new Rect(0,0,mw,mh));
+            dc.DrawRectangle(new VisualBrush(optMenu),null,new Rect(0,0,mw,mh));
+        }
+        menuBmp.Render(menuVis);
+        var menuPng=new PngBitmapEncoder();
+        menuPng.Frames.Add(BitmapFrame.Create(menuBmp));
+        using(var mf=File.Create(Path.Combine(Store.Profile,"options-menu.png")))menuPng.Save(mf);
         active.Transfer=new Transfer{state="downloading",percent=26,received=56623104L,total=22655952486L,BytesPerSec=10485760.0};
         downloadPreview=true;
         PlayState();
