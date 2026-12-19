@@ -266,6 +266,62 @@ namespace YostarDesktop {
         return existingCopy;
     }
 
+    // True when any record still retained by the server (the newest serverCount rows) lacks raw metadata.
+    public static bool NeedsBackfill(List<GachaDraw> rows,int serverCount){
+        if(rows==null)return false;
+        int limit=Math.Min(rows.Count,Math.Max(0,serverCount));
+        for(int i=0;i<limit;i++){
+            var r=rows[i];
+            if(r!=null && (!r.at.HasValue || String.IsNullOrEmpty(r.charId)))return true;
+        }
+        return false;
+    }
+
+    // Order-independent union of two copies of the same pool (e.g. in-memory vs. externally edited file).
+    // Rows sharing a timestamp belong to one pull; keep the larger batch and enrich it from the other copy.
+    public static List<GachaDraw> UnionPool(List<GachaDraw> a,List<GachaDraw> b){
+        var left=(a??new List<GachaDraw>()).Where(ValidDraw).Select(Clone).ToList();
+        var right=(b??new List<GachaDraw>()).Where(ValidDraw).Select(Clone).ToList();
+        if(right.Count==0)return left;
+        if(left.Count==0)return right;
+        var byTimeL=new Dictionary<string,List<GachaDraw>>(StringComparer.Ordinal);
+        var byTimeR=new Dictionary<string,List<GachaDraw>>(StringComparer.Ordinal);
+        foreach(var r in left){List<GachaDraw> l;if(!byTimeL.TryGetValue(r.time,out l))byTimeL[r.time]=l=new List<GachaDraw>();l.Add(r);}
+        foreach(var r in right){List<GachaDraw> l;if(!byTimeR.TryGetValue(r.time,out l))byTimeR[r.time]=l=new List<GachaDraw>();l.Add(r);}
+        var times=byTimeL.Keys.Concat(byTimeR.Keys).Distinct(StringComparer.Ordinal).ToList();
+        times.Sort((x,y)=>String.CompareOrdinal(y,x));
+        var result=new List<GachaDraw>(Math.Max(left.Count,right.Count));
+        foreach(string t in times){
+            List<GachaDraw> la,lb;
+            byTimeL.TryGetValue(t,out la);
+            byTimeR.TryGetValue(t,out lb);
+            la=la??new List<GachaDraw>();lb=lb??new List<GachaDraw>();
+            var primary=lb.Count>la.Count?lb:la;
+            var other=primary==la?lb:la;
+            var used=new bool[other.Count];
+            foreach(var row in primary){
+                for(int i=0;i<other.Count;i++){
+                    if(!used[i] && SameDraw(row,other[i])){used[i]=true;EnrichDraw(row,other[i]);break;}
+                }
+            }
+            result.AddRange(primary);
+        }
+        return result;
+    }
+
+    // Fold an on-disk archive into the in-memory copy so external imports are never overwritten.
+    public static void MergeArchiveInto(ArkArchive target,ArkArchive disk){
+        if(target==null || disk==null || disk.pools==null)return;
+        if(target.pools==null)target.pools=new Dictionary<string,List<GachaDraw>>(StringComparer.Ordinal);
+        foreach(var kv in disk.pools){
+            if(String.IsNullOrWhiteSpace(kv.Key))continue;
+            target.pools[kv.Key]=UnionPool(target.GetPool(kv.Key),kv.Value);
+        }
+        if(disk.completedPools!=null){
+            foreach(string t in disk.completedPools)target.MarkComplete(t);
+        }
+    }
+
     public static bool ReachedAnchor(List<GachaDraw> existing,int overlapLen,bool wasComplete,int serverTotalCount,int mergedCount){
         return wasComplete && existing!=null && existing.Count>0 &&
                overlapLen>=Math.Min(3,existing.Count) && serverTotalCount<=mergedCount;
