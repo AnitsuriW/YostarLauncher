@@ -393,7 +393,7 @@ namespace YostarDesktop {
         sb.AppendLine("$errorLog = "+PsLiteral(errorLog));
         sb.AppendLine("$exeName = 'Yostar Launcher.exe'");
         sb.AppendLine("$exeTarget = Join-Path $appRoot $exeName");
-        sb.AppendLine("$rootFiles = @($exeName, 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.Wpf.dll', 'WebView2Loader.dll', 'README.md')");
+        sb.AppendLine("$rootFiles = @($exeName, 'Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.Wpf.dll', 'WebView2Loader.dll', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md')");
         sb.AppendLine("$distDirs = @('assets', 'config', 'dicts', 'docs', 'scripts', 'src')");
         sb.AppendLine("$backupExe = $null");
         sb.AppendLine("try {");
