@@ -94,7 +94,7 @@ namespace YostarDesktop {
     string gachaType;
     int gachaIndex=1;
     ArkArchive arkArchive;
-    string arkArchivePath,arkArchiveUid;
+    string arkArchivePath,arkArchiveUid,arkArchiveStamp;
     string[] arkServerPools;
     readonly HashSet<string> arkSyncedPools=new HashSet<string>(StringComparer.Ordinal);
     int arkSyncToken;
@@ -213,6 +213,7 @@ namespace YostarDesktop {
         arkArchive=null;
         arkArchivePath=null;
         arkArchiveUid=null;
+        arkArchiveStamp=null;
         arkServerPools=null;
         arkSyncedPools.Clear();
     }
@@ -254,12 +255,34 @@ namespace YostarDesktop {
         Part<Border>("Drawer").Width=488;
     }
 
+    static string FileStamp(string path){
+        try{
+            var info=new FileInfo(path);
+            return info.Exists?info.LastWriteTimeUtc.Ticks+":"+info.Length:null;
+        }catch(Exception){return null;}
+    }
+
+    // Another process (or a manual import) changed the archive since we last read/wrote it: fold it in.
+    void AbsorbExternalArkChanges(){
+        if(check || arkArchive==null || arkArchive.Corrupted || String.IsNullOrEmpty(arkArchivePath))return;
+        string stamp=FileStamp(arkArchivePath);
+        if(stamp==null || stamp==arkArchiveStamp)return;
+        var disk=ArkGachaStore.Load(arkArchivePath,arkArchiveUid);
+        if(disk.Corrupted || disk.RecoveredFromBackup)return;
+        ArkGachaStore.MergeArchiveInto(arkArchive,disk);
+        arkArchiveStamp=stamp;
+    }
+
     void EnsureArkArchive(string uid){
         if(check || String.IsNullOrWhiteSpace(uid))return;
-        if(arkArchive!=null && String.Equals(arkArchiveUid,uid,StringComparison.Ordinal))return;
+        if(arkArchive!=null && String.Equals(arkArchiveUid,uid,StringComparison.Ordinal)){
+            AbsorbExternalArkChanges();
+            return;
+        }
         arkArchiveUid=uid;
         arkArchivePath=ArkGachaStore.ArchivePath(uid);
         arkArchive=ArkGachaStore.Load(arkArchivePath,uid);
+        arkArchiveStamp=arkArchive.RecoveredFromBackup?null:FileStamp(arkArchivePath);
         if(arkArchive.RecoveredFromBackup){
             string ignored;
             if(SaveArkArchiveSafe(out ignored))arkArchive.RecoveredFromBackup=false;
@@ -274,7 +297,9 @@ namespace YostarDesktop {
             return false;
         }
         try{
+            AbsorbExternalArkChanges();
             ArkGachaStore.Save(arkArchivePath,arkArchive);
+            arkArchiveStamp=FileStamp(arkArchivePath);
             return true;
         }catch(UnauthorizedAccessException){
             error=L.T("抽卡记录保存失败：缺少目录写入权限。","ガチャ履歴の保存に失敗しました：フォルダへの書き込み権限がありません。","Failed to save gacha archive: folder write permission denied.");
@@ -409,7 +434,8 @@ namespace YostarDesktop {
             int added,overlapLen;
             var merged=ArkGachaStore.MergePool(baseline,page1Rows,out added,out overlapLen);
             bool finishedPool=page1Data.gacha.Pages<=1 ||
-                ArkGachaStore.ReachedAnchor(baseline,overlapLen,wasComplete,page1Data.gacha.count,merged.Count);
+                (ArkGachaStore.ReachedAnchor(baseline,overlapLen,wasComplete,page1Data.gacha.count,merged.Count) &&
+                 !ArkGachaStore.NeedsBackfill(merged,page1Data.gacha.count));
             if(finishedPool){
                 var prevCompleted=arkArchive.completedPools;
                 arkArchive.pools[gachaType]=merged;
@@ -421,7 +447,7 @@ namespace YostarDesktop {
                     arkArchive.completedPools=prevCompleted;
                     pendingNotice=saveErr;
                 }
-                RenderGacha(ArkGachaStore.BuildPage(gachaType,merged,gachaIndex));
+                RenderGacha(ArkGachaStore.BuildPage(gachaType,arkArchive.GetPool(gachaType),gachaIndex));
                 launchBgSync=pendingNotice==null;
                 bgToken=arkSyncToken;
             }else{
@@ -537,7 +563,8 @@ namespace YostarDesktop {
                         }
                         int added,overlapLen;
                         var merged=ArkGachaStore.MergePool(originalBaseline,accumulated,out added,out overlapLen);
-                        bool anchored=ArkGachaStore.ReachedAnchor(originalBaseline,overlapLen,wasComplete,expectedCount,merged.Count);
+                        bool anchored=ArkGachaStore.ReachedAnchor(originalBaseline,overlapLen,wasComplete,expectedCount,merged.Count) &&
+                                      !ArkGachaStore.NeedsBackfill(merged,expectedCount);
                         bool reachedEnd=p>=lastPage;
                         unsavedPages++;
                         if(anchored || reachedEnd){
@@ -547,7 +574,7 @@ namespace YostarDesktop {
                             string saveErr;
                             if(SaveArkArchiveSafe(out saveErr)){
                                 arkSyncedPools.Add(pool);
-                                UpdateArkActiveView(pool,merged);
+                                UpdateArkActiveView(pool,arkArchive.GetPool(pool));
                             }else{
                                 arkArchive.completedPools=prevCompleted;
                                 ShowArkArchiveNotice(saveErr);
@@ -563,7 +590,7 @@ namespace YostarDesktop {
                                 return;
                             }
                             unsavedPages=0;
-                            UpdateArkActiveView(pool,merged);
+                            UpdateArkActiveView(pool,arkArchive.GetPool(pool));
                         }
                     }
                     if(!drifted || poolDone)break;
