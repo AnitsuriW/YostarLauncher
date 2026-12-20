@@ -174,6 +174,7 @@ namespace YostarDesktop {
         CheckTransferProgress();
         CheckArkGachaStore();
         CheckArkGachaAnalysis();
+        CheckOcrGachaAnalysis();
         await CheckGameSunset();
         await CheckSelfUpdater();
     }
@@ -587,6 +588,83 @@ namespace YostarDesktop {
            ArkAvatarCache.ResolveCharId("アーミヤ",null)!="char_002_amiya" ||
            ArkAvatarCache.ValidCharId("../evil") || !ArkAvatarCache.ValidCharId("char_4222_taraxa"))
             throw new Exception("ArkAvatarCache charId resolution or validation failed");
+    }
+
+    static void CheckOcrGachaAnalysis(){
+        // Stella Sora Pickup Character (storage 1): dual-track pity, UP/off-banner, 10-pull multi-5* chunking
+        var emptyStella=OcrGachaAnalyzer.Analyze(false,"1",160,new List<StellaDraw>());
+        if(emptyStella.totalPulls!=0 || emptyStella.fiveStarCount!=0 || emptyStella.pityLimit!=160 ||
+           !emptyStella.isPickupPool || !emptyStella.hasSpecialRecruit || emptyStella.hasGuaranteedUp ||
+           Math.Abs(emptyStella.nextFiveStarRate-2.0)>0.01)
+            throw new Exception("Empty Stella OcrPoolAnalysis failed");
+
+        Func<string,string,string,string,int,bool,StellaDraw> mkS=(id,type,name,banner,stars,up)=>new StellaDraw{
+            id=id,type=type,name=name,banner=banner,time="2026/11/17 12:32",storage="1",stars=stars,up=up
+        };
+        // Chronological:
+        // First 10-pull at 12:32 (no 5*), then second 10-pull at 12:32 with BOTH チーシア(5*, off) at idx 13 and レイス(5*, up) at idx 14!
+        // Then newer banner 3 pulls (no 5*) -> sinceAnyFive=8, sinceUpFive=8 (wait: 5 after idx 14 in batch + 3 in new banner = 8).
+        var sChrono=new List<StellaDraw>();
+        for(int i=0;i<10;i++)sChrono.Add(mkS("d211005","disc","寒煙","白銀の武器乙女",3,false));
+        for(int i=0;i<3;i++)sChrono.Add(mkS("d211007","disc","希望","白銀の武器乙女",3,false));
+        sChrono.Add(mkS("c141","character","チーシア","白銀の武器乙女",5,false)); // pull 14 (cost 14)
+        sChrono.Add(mkS("c143","character","レイス","白銀の武器乙女",5,true));    // pull 15 (cost 1 -> 1-pull + double 5*)
+        for(int i=0;i<5;i++)sChrono.Add(mkS("c107","character","ティリア","白銀の武器乙女",i==0?4:3,false));
+        sChrono.Add(new StellaDraw{id="c125",type="character",name="フリージア",banner="杯に浮かぶ笑顔は茜色",time="2026/12/08 16:43",storage="1",stars=5,up=false}); // pull 6 (cost 6, off-banner!)
+        sChrono.Add(new StellaDraw{id="c127",type="character",name="テレサ",banner="杯に浮かぶ笑顔は茜色",time="2026/12/11 04:54",storage="1",stars=4,up=false});
+        sChrono.Add(new StellaDraw{id="d212003",type="disc",name="死出の舞踏会",banner="杯に浮かぶ笑顔は茜色",time="2026/12/11 04:54",storage="1",stars=3,up=false});
+        sChrono.Reverse(); // newest -> oldest
+
+        var stRes=OcrGachaAnalyzer.Analyze(false,"1",160,sChrono);
+        if(stRes.totalPulls!=23 || stRes.fiveStarCount!=3 || stRes.upFiveStarCount!=1 ||
+           stRes.sinceAnyFive!=2 || stRes.sinceUpFive!=8 || stRes.latestBannerPulls!=3 ||
+           stRes.multiGoldBatches!=1 || stRes.onePullCount!=1 || stRes.banners.Count!=2 ||
+           stRes.banners[0].bannerName!="杯に浮かぶ笑顔は茜色" || stRes.banners[1].bannerName!="白銀の武器乙女" ||
+           stRes.banners[1].fiveStars.Count!=2 || stRes.banners[1].fiveStars[0].multiGoldCount!=2 ||
+           stRes.banners[1].fiveStars[0].pullsCost!=1 || stRes.banners[1].fiveStars[1].pullsCost!=14 ||
+           stRes.banners[0].fiveStars[0].pullsCost!=6 || stRes.banners[0].unhitFourStars.Count!=1)
+            throw new Exception("Stella Sora OcrGachaAnalyzer calculation mismatch");
+
+        // Azur Promilia exact soft/high/hard pity probability curves
+        if(Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",69,69,0)-0.8)>0.01 || // pull 70 = 0.8%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",70,70,0)-2.8)>0.01 || // pull 71 = 2.8%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",79,79,0)-20.8)>0.01 || // pull 80 = 20.8%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",80,80,0)-28.8)>0.01 || // pull 81 = 28.8%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",89,89,0)-100.0)>0.01 || // pull 90 = 100%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"2",59,59,0)-1.2)>0.01 || // anima pull 60 = 1.2%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"2",60,60,0)-3.2)>0.01 || // anima pull 61 = 3.2%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"2",70,70,0)-29.2)>0.01 || // anima pull 71 = 29.2%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"2",79,79,0)-100.0)>0.01 || // anima pull 80 = 100%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"8",29,29,0)-100.0)>0.01 || // beginner pull 30 = 100%
+           Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"8",29,29,1)-0.8)>0.01)      // beginner pull 30 with 5* = 0.8%
+            throw new Exception("Azur Promilia probability curve mismatch");
+
+        // Azur Promilia guaranteed-UP limited pool (storage 1) + cross-banner pity carry-over
+        var apChrono=new List<StellaDraw>();
+        for(int i=0;i<29;i++)apChrono.Add(new StellaDraw{id="a10014",type="anima",name="疑心",banner="桃花の契り",time="2026-11-26 14:08",storage="1",stars=3});
+        apChrono.Add(new StellaDraw{id="h101010",type="character",name="塗山小玉",banner="桃花の契り",time="2026-11-26 19:19",storage="1",stars=5,up=false});
+        for(int i=0;i<70;i++)apChrono.Add(new StellaDraw{id="a10062",type="anima",name="道を分かつとも",banner="焔心を秘めし刀",time="2026-12-17 12:18",storage="1",stars=i%10==0?4:3});
+        apChrono.Reverse(); // newest -> oldest
+        var apRes=OcrGachaAnalyzer.Analyze(true,"1",90,apChrono);
+        if(!apRes.isAzupro || !apRes.hasGuaranteedUp || apRes.totalPulls!=100 || apRes.fiveStarCount!=1 ||
+           apRes.upFiveStarCount!=1 || apRes.sinceAnyFive!=70 || apRes.sinceUpFive!=70 ||
+           Math.Abs(apRes.nextFiveStarRate-2.8)>0.01 || apRes.banners.Count!=2 ||
+           apRes.banners[1].fiveStars[0].pullsCost!=30 || apRes.banners[0].fiveStars.Count!=0)
+            throw new Exception("Azur Promilia OcrGachaAnalyzer calculation mismatch");
+
+        // Avatar key resolution & URL safety
+        string url,cachePath;
+        if(OcrAvatarCache.ResolveKey(false,"c121","character","カエデ")!="nova:c121" ||
+           !OcrAvatarCache.TryResolveRemote("nova:c121",out url,out cachePath) || !url.EndsWith("/head_12101_XL.webp") ||
+           OcrAvatarCache.ResolveKey(false,"d214001","disc","在りし日の記憶")!="nova:d214001" ||
+           !OcrAvatarCache.TryResolveRemote("nova:d214001",out url,out cachePath) || !url.EndsWith("/outfit_4001.webp") ||
+           OcrAvatarCache.ResolveKey(true,"h101010","character","塗山小玉")!="azupro:xiaoyu.webp" ||
+           !OcrAvatarCache.TryResolveRemote("azupro:xiaoyu.webp",out url,out cachePath) || !url.EndsWith("/xiaoyu.webp") ||
+           OcrAvatarCache.ResolveKey(true,"","character","源千代")!="azupro:chiyo.png" ||
+           OcrAvatarCache.ResolveKey(true,"a10122","anima","花ノ舞")!="azupro:flower.jpg" ||
+           OcrAvatarCache.ResolveKey(true,"a10014","anima","疑心")!=null ||
+           OcrAvatarCache.TryResolveRemote("azupro:../evil.png",out url,out cachePath))
+            throw new Exception("OcrAvatarCache resolution or validation failed");
     }
 
     static async Task CheckGameSunset(){
