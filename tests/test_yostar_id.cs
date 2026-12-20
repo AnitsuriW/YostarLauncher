@@ -173,6 +173,7 @@ namespace YostarDesktop {
         CheckAzuproOcrAndCatalog();
         CheckTransferProgress();
         CheckArkGachaStore();
+        CheckArkGachaAnalysis();
         await CheckGameSunset();
         await CheckSelfUpdater();
     }
@@ -522,6 +523,70 @@ namespace YostarDesktop {
                !memArch.IsComplete("仮面舞踏会スカウト"))
                 throw new Exception("MergeArchiveInto lost externally imported pools");
         }finally{try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch(Exception){}}
+    }
+
+    static void CheckArkGachaAnalysis(){
+        // Empty pool
+        var empty=ArkGachaAnalyzer.Analyze("リミテッドスカウト",new List<GachaDraw>());
+        if(empty.totalPulls!=0 || empty.sixStarCount!=0 || empty.currentPity!=0 || empty.nextSixStarRate!=2 ||
+           empty.luckTier!=0 || empty.banners.Count!=0)
+            throw new Exception("Empty ArkPoolAnalysis failed");
+
+        // Soft pity curve: 0..49 -> 2%, 50 -> 4%, 60 -> 24%, 98 -> 100%
+        if(ArkGachaAnalyzer.NextSixStarRatePercent(0)!=2 ||
+           ArkGachaAnalyzer.NextSixStarRatePercent(49)!=2 ||
+           ArkGachaAnalyzer.NextSixStarRatePercent(50)!=4 ||
+           ArkGachaAnalyzer.NextSixStarRatePercent(60)!=24 ||
+           ArkGachaAnalyzer.NextSixStarRatePercent(98)!=100)
+            throw new Exception("NextSixStarRatePercent formula mismatch");
+
+        if(ArkGachaAnalyzer.PullBarTone(1)!="green" || ArkGachaAnalyzer.PullBarTone(30)!="green" ||
+           ArkGachaAnalyzer.PullBarTone(31)!="gold" || ArkGachaAnalyzer.PullBarTone(50)!="gold" ||
+           ArkGachaAnalyzer.PullBarTone(51)!="red")
+            throw new Exception("PullBarTone thresholds mismatch");
+
+        Func<string,string,int,long,string,string,GachaDraw> mk=(n,p,s,at,t,cid)=>new GachaDraw{
+            name=n,pool=p,stars=s,at=at,time=t,charId=cid
+        };
+
+        // Limited pool (independent pity per banner):
+        // Old banner B1 (oldest->newest): 3*, 5*, 6*(cost 3), 3*, 3* (unhitPity=2)
+        // New banner B2 (oldest->newest): 5*, 6*(cost 2, at=200), 6*(cost 1, at=200 -> double 6* + 1-pull!), 4* (unhitPity=1)
+        var limitedChrono=new List<GachaDraw>{
+            mk("フェン","風雪に誓って",3,100,"2026-04-14 16:00:00","char_123_fang"),
+            mk("アーミヤ","風雪に誓って",5,101,"2026-04-14 16:01:00","char_002_amiya"),
+            mk("エクシア","風雪に誓って",6,102,"2026-04-14 16:02:00","char_103_angel"),
+            mk("メランサ","風雪に誓って",3,103,"2026-04-14 16:03:00","char_208_melan"),
+            mk("メランサ","風雪に誓って",3,104,"2026-04-14 16:04:00","char_208_melan"),
+            mk("テキサス","約諾",5,200,"2026-10-14 16:05:06","char_102_texas"),
+            mk("ケルシー","約諾",6,200,"2026-10-14 16:05:06","char_1052_kalts2"),
+            mk("ソーンズ","約諾",6,200,"2026-10-14 16:05:06","char_1039_thorn2"),
+            mk("クオーラ","約諾",4,205,"2026-10-15 10:00:00","char_150_snakek")
+        };
+        limitedChrono.Reverse(); // newest -> oldest
+        var lim=ArkGachaAnalyzer.Analyze("リミテッドスカウト",limitedChrono,(jp,cid)=>ArkAvatarCache.ResolveCharId(jp,cid));
+        if(!lim.independentBannerPity || lim.totalPulls!=9 || lim.sixStarCount!=3 || lim.fiveStarCount!=2 ||
+           lim.fourStarCount!=1 || lim.threeStarCount!=3 || lim.currentPity!=1 || lim.multiGoldBatches!=1 ||
+           lim.onePullCount!=1 || Math.Abs(lim.avgSixStarPulls-2.0)>0.001 || lim.minSixStarPulls!=1 || lim.maxSixStarPulls!=3 ||
+           lim.banners.Count!=2 || lim.banners[0].poolName!="約諾" || lim.banners[1].poolName!="風雪に誓って")
+            throw new Exception("Limited independent pity analysis mismatch");
+        // Verify newest banner B2's 6-stars (newest->oldest) are both marked multiGoldCount==2 and cost 1 & 2 (NOT carrying B1's 2 unhit pity!)
+        var b2=lim.banners[0];
+        if(b2.sixStars.Count!=2 || b2.sixStars[0].pullsCost!=1 || b2.sixStars[0].multiGoldCount!=2 ||
+           b2.sixStars[1].pullsCost!=2 || b2.sixStars[1].multiGoldCount!=2 || b2.sixStars[1].fiveStarsBefore.Count!=1 ||
+           b2.unhitPity!=1 || lim.banners[1].unhitPity!=2)
+            throw new Exception("Limited banner multi-gold or pity reset mismatch");
+
+        // Shared pity pool (スタンダードスカウト): B1's 2 unhit pulls MUST carry into B2's first 6-star -> cost = 2 + 2 = 4!
+        var std=ArkGachaAnalyzer.Analyze("スタンダードスカウト",limitedChrono,(jp,cid)=>ArkAvatarCache.ResolveCharId(jp,cid));
+        if(std.independentBannerPity || std.banners[0].sixStars[1].pullsCost!=4 || Math.Abs(std.avgSixStarPulls-(8.0/3.0))>0.001)
+            throw new Exception("Standard shared pity carry-over mismatch");
+
+        // Avatar charId resolution from JP display name when explicit charId is null
+        if(ArkAvatarCache.ResolveCharId("エクシア",null)!="char_103_angel" ||
+           ArkAvatarCache.ResolveCharId("アーミヤ",null)!="char_002_amiya" ||
+           ArkAvatarCache.ValidCharId("../evil") || !ArkAvatarCache.ValidCharId("char_4222_taraxa"))
+            throw new Exception("ArkAvatarCache charId resolution or validation failed");
     }
 
     static async Task CheckGameSunset(){
