@@ -33,7 +33,7 @@ namespace YostarDesktop {
             : L.T("抽卡分析","ガチャ分析","Analysis");
         var stack=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         stack.Children.Add(new TextBlock{
-            Text=glyph,FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=12.5,
+            Text=glyph,FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=13,
             VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,6,0)
         });
         stack.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});
@@ -189,12 +189,13 @@ namespace YostarDesktop {
             Padding=new Thickness(12,5,14,5),HorizontalAlignment=HorizontalAlignment.Left
         };
         var rankRow=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-        var rankPrefix=RowText(L.T("当前评价","評価","Rank"),11.5,rank.Item3);
-        rankPrefix.Opacity=0.82;
+        var rankPrefix=RowText(L.T("当前评价","評価","Rank"),14,rank.Item3);
+        rankPrefix.FontWeight=FontWeights.SemiBold;
+        rankPrefix.Opacity=0.85;
         rankPrefix.VerticalAlignment=VerticalAlignment.Center;
         rankPrefix.Margin=new Thickness(0,0,8,0);
         rankRow.Children.Add(rankPrefix);
-        var rankValue=RowText(rank.Item1,14.5,rank.Item3);
+        var rankValue=RowText(rank.Item1,14,rank.Item3);
         rankValue.FontWeight=FontWeights.Bold;
         rankValue.VerticalAlignment=VerticalAlignment.Center;
         rankRow.Children.Add(rankValue);
@@ -265,7 +266,7 @@ namespace YostarDesktop {
             Padding=new Thickness(12,10,12,10),Margin=margin
         };
         var s=new StackPanel();
-        var t=RowText(title,11.5,"#9FA1AE");
+        var t=RowText(title,12,"#9FA1AE");
         s.Children.Add(t);
         var valRow=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,4,0,0)};
         var b=RowText(big,22,bigColor);
@@ -280,7 +281,7 @@ namespace YostarDesktop {
             valRow.Children.Add(u);
         }
         s.Children.Add(valRow);
-        var sb=RowText(sub,11.5,subColor);
+        var sb=RowText(sub,12,subColor);
         sb.Margin=new Thickness(0,4,0,0);
         s.Children.Add(sb);
         box.Child=s;
@@ -288,7 +289,7 @@ namespace YostarDesktop {
     }
 
     static Border StatTag(string text,string bg,string border,string fg){
-        var tb=new TextBlock{Text=text,FontSize=11.5,FontWeight=FontWeights.SemiBold,Foreground=BrushOf(fg)};
+        var tb=new TextBlock{Text=text,FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=BrushOf(fg)};
         return new Border{
             CornerRadius=new CornerRadius(6),Background=BrushOf(bg),
             BorderBrush=BrushOf(border),BorderThickness=new Thickness(1),
@@ -333,7 +334,7 @@ namespace YostarDesktop {
         bar.Children.Add(right);
 
         var left=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-        var heading=RowText(L.T("分卡池记录","スカウト別履歴","By Banner"),14.5,"#F2F2F5");
+        var heading=RowText(L.T("分卡池记录","スカウト別履歴","By Banner"),15,"#F2F2F5");
         heading.FontWeight=FontWeights.SemiBold;
         left.Children.Add(heading);
         var sub=RowText(L.F("  ·  {0} 个卡池","  ·  {0} スカウト","  ·  {0} banners",a.banners.Count),12,"#8F92A0");
@@ -345,7 +346,7 @@ namespace YostarDesktop {
 
     Button ModeChip(string label,bool active,Action onClick){
         var b=new Button{
-            Content=label,Height=24,Padding=new Thickness(10,0,10,0),FontSize=11.5,
+            Content=label,Height=24,Padding=new Thickness(10,0,10,0),FontSize=12,
             Background=active?BrushOf("#EAEAEF"):Brushes.Transparent,
             Foreground=active?BrushOf("#17171B"):BrushOf("#B8BAC4"),
             FontWeight=active?FontWeights.SemiBold:FontWeights.Normal
@@ -369,29 +370,29 @@ namespace YostarDesktop {
             Padding=new Thickness(11,4,11,4),VerticalAlignment=VerticalAlignment.Top
         };
         DockPanel.SetDock(badge,Dock.Right);
-        var badgeText=RowText(L.F("{0} 抽","{0} 連","{0} pulls",b.totalPulls),12.5,"#FFFFFF");
+        var badgeText=RowText(L.F("{0} 抽","{0} 連","{0} pulls",b.totalPulls),13,"#FFFFFF");
         badgeText.FontWeight=FontWeights.Bold;
         badge.Child=badgeText;
         header.Children.Add(badge);
 
         var titleStack=new StackPanel{Margin=new Thickness(0,0,10,0)};
-        var line1=new StackPanel{Orientation=Orientation.Horizontal};
-        var bName=RowText(b.poolName,14.5,"#FFFFFF");
+        var line1=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        var bName=RowText(b.poolName,15,"#FFFFFF");
         bName.FontWeight=FontWeights.SemiBold;
         line1.Children.Add(bName);
         string range=b.DateRange;
         if(!String.IsNullOrEmpty(range)){
-            var dRange=RowText("  "+range,11.5,"#8F92A0");
+            var dRange=RowText(range,12,"#8F92A0");
             dRange.FontFamily=new FontFamily("Segoe UI");
-            dRange.VerticalAlignment=VerticalAlignment.Bottom;
-            dRange.Margin=new Thickness(2,0,0,1);
+            dRange.VerticalAlignment=VerticalAlignment.Center;
+            dRange.Margin=new Thickness(8,0,0,0);
             line1.Children.Add(dRange);
         }
         titleStack.Children.Add(line1);
         string subInfo=b.sixStarCount>0
             ? L.F("6★ {0}  ·  均 {1:0.0} 抽  ·  5★ {2}","★6 {0}  ·  平均 {1:0.0} 連  ·  ★5 {2}","6★ {0}  ·  Avg {1:0.0}  ·  5★ {2}",b.sixStarCount,b.avgSixStarPulls,b.fiveStarCount)
             : L.F("5★ {0}  ·  4★ {1}  ·  3★ {2}","★5 {0}  ·  ★4 {1}  ·  ★3 {2}","5★ {0}  ·  4★ {1}  ·  3★ {2}",b.fiveStarCount,b.fourStarCount,b.threeStarCount);
-        var subLine=RowText(subInfo,11.5,"#9FA1AE");
+        var subLine=RowText(subInfo,12,"#9FA1AE");
         subLine.Margin=new Thickness(0,3,0,0);
         titleStack.Children.Add(subLine);
         header.Children.Add(titleStack);
@@ -403,7 +404,7 @@ namespace YostarDesktop {
         }
 
         if(b.sixStars.Count==0){
-            var empty=RowText(L.T("本卡池未出六星","このスカウトの ★6 履歴はありません","No 6★ pulls in this banner"),12.5,"#848794");
+            var empty=RowText(L.T("本卡池未出六星","このスカウトの ★6 履歴はありません","No 6★ pulls in this banner"),13,"#848794");
             empty.HorizontalAlignment=HorizontalAlignment.Center;
             empty.Margin=new Thickness(0,10,0,6);
             stack.Children.Add(empty);
@@ -441,7 +442,7 @@ namespace YostarDesktop {
             BorderBrush=BrushOf("#3E404E"),BorderThickness=new Thickness(1),
             Height=22,MinWidth=barW,HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(9,0,9,0)
         };
-        var txt=RowText(L.F("已垫 {0} 抽","現在 {0} 連","Pity {0}",b.unhitPity),11.5,"#C6C8D4");
+        var txt=RowText(L.F("已垫 {0} 抽","現在 {0} 連","Pity {0}",b.unhitPity),12,"#C6C8D4");
         txt.VerticalAlignment=VerticalAlignment.Center;
         pill.Child=txt;
         wrap.Children.Add(pill);
@@ -503,16 +504,16 @@ namespace YostarDesktop {
         Grid.SetColumn(rightStack,1);
 
         if(!arkAnalysisCompact){
-            var nameRow=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,0,4)};
+            var nameRow=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,0,4)};
             var opName=RowText(opDisplay,13,"#F4F4F8");
             opName.FontWeight=FontWeights.SemiBold;
             opName.ToolTip=hit.draw.name;
             nameRow.Children.Add(opName);
             if(hit.draw.time!=null && hit.draw.time.Length>=16){
-                var hm=RowText("  "+hit.draw.time.Substring(11,5),11,"#8A8C98");
+                var hm=RowText(hit.draw.time.Substring(11,5),11,"#8A8C98");
                 hm.FontFamily=new FontFamily("Segoe UI");
-                hm.VerticalAlignment=VerticalAlignment.Bottom;
-                hm.Margin=new Thickness(2,0,0,1);
+                hm.VerticalAlignment=VerticalAlignment.Center;
+                hm.Margin=new Thickness(8,0,0,0);
                 nameRow.Children.Add(hm);
             }
             rightStack.Children.Add(nameRow);
@@ -531,7 +532,7 @@ namespace YostarDesktop {
             Height=24,Width=barW,Padding=new Thickness(9,0,8,0),
             HorizontalAlignment=HorizontalAlignment.Left
         };
-        var barText=RowText(L.F("{0} 抽","{0} 連","{0}",hit.pullsCost),12.5,fg);
+        var barText=RowText(L.F("{0} 抽","{0} 連","{0}",hit.pullsCost),13,fg);
         barText.FontWeight=FontWeights.Bold;
         barText.VerticalAlignment=VerticalAlignment.Center;
         bar.Child=barText;
@@ -544,7 +545,7 @@ namespace YostarDesktop {
                 Padding=new Thickness(6,2,6,2),Margin=new Thickness(7,0,0,0),
                 VerticalAlignment=VerticalAlignment.Center
             };
-            var luckyText=RowText(L.T("一发入魂","1連引き","1-Pull"),10.5,"#69F0B8");
+            var luckyText=RowText(L.T("一发入魂","1連引き","1-Pull"),11,"#69F0B8");
             luckyText.FontWeight=FontWeights.SemiBold;
             luckyPill.Child=luckyText;
             barRow.Children.Add(luckyPill);
