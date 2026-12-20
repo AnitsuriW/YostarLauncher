@@ -43,7 +43,7 @@ namespace YostarDesktop {
         btn.Foreground=BrushOf(arkAnalysisOpen?"#F2F2F5":"#FFDE22");
         btn.ToolTip=arkAnalysisOpen
             ? L.T("返回抽卡记录分页列表","ガチャ履歴の一覧に戻る","Return to paginated gacha history")
-            : L.T("分析当前选中卡池类别的出货与水位统计","選択中のスカウト種別の排出・天井統計を表示","Analyze pull rates and pity for the selected banner category");
+            : L.T("分析当前选中卡池类别的出货与水位统计","選択中のスカウト種別の排出率・仮天井カウントを表示","Analyze pull rates and pity for the selected banner category");
         System.Windows.Automation.AutomationProperties.SetName(btn,label);
     }
 
@@ -163,12 +163,12 @@ namespace YostarDesktop {
     static Tuple<string,string,string> LuckRankStyle(int tier){
         switch(tier){
             case 1:return Tuple.Create(L.T("天选欧皇","神引き","Legendary"),"#26C485","#0A1E15");
-            case 2:return Tuple.Create(L.T("大欧皇","大当たり","Very Lucky"),"#3BC489","#0B2016");
-            case 3:return Tuple.Create(L.T("小欧","やや幸運","Lucky"),"#53C49E","#0B2019");
+            case 2:return Tuple.Create(L.T("大欧皇","豪運","Very Lucky"),"#3BC489","#0B2016");
+            case 3:return Tuple.Create(L.T("小欧","引き強","Lucky"),"#53C49E","#0B2019");
             case 4:return Tuple.Create(L.T("平平无奇","標準","Average"),"#E8BE54","#241A05");
-            case 5:return Tuple.Create(L.T("有点非","やや不運","Unlucky"),"#EB8B46","#261306");
+            case 5:return Tuple.Create(L.T("有点非","引き弱","Unlucky"),"#EB8B46","#261306");
             case 6:return Tuple.Create(L.T("非酋附体","爆死気味","Rough Luck"),"#E05B52","#FFFFFF");
-            default:return Tuple.Create(L.T("待出货","★6 未排出","No 6★ Yet"),"#3D3E48","#E6E6EE");
+            default:return Tuple.Create(L.T("待出货","★6未排出","No 6★ Yet"),"#3D3E48","#E6E6EE");
         }
     }
 
@@ -218,9 +218,9 @@ namespace YostarDesktop {
         string avgTone=a.sixStarCount==0?"#C8C8D2":(a.avgSixStarPulls<=30.0?"#45D496":(a.avgSixStarPulls<=50.0?"#F0C65B":"#F06C64"));
         string avgSub=a.sixStarCount>0
             ? L.F("最欧 {0}  ·  最非 {1}","最短 {0}  ·  最長 {1}","Min {0}  ·  Max {1}",a.minSixStarPulls,a.maxSixStarPulls)
-            : L.T("暂无六星出货","★6 履歴なし","No 6★ pulls yet");
+            : L.T("暂无六星出货","★6履歴なし","No 6★ pulls yet");
         metrics.Children.Add(MetricBox(
-            L.T("六星平均","★6 平均","Avg 6★"),
+            L.T("六星平均","★6平均","Avg 6★"),
             avgNum,
             a.sixStarCount>0?L.T("抽","連",""):"",
             avgTone,
@@ -228,7 +228,7 @@ namespace YostarDesktop {
             "#B6B8C4",
             new Thickness(3,0,3,0)));
 
-        string pityTitle=L.T("当前水位","★6カウント","Current Pity");
+        string pityTitle=L.T("当前水位","仮天井カウント","Current Pity");
         string pityTone=a.currentPity>=50?"#F06C64":(a.currentPity>=35?"#F0C65B":"#FFFFFF");
         string rateSub=L.F("下抽 6★ 概率 {0}%","次回の★6確率 {0}%","Next 6★ rate {0}%",a.nextSixStarRate);
         metrics.Children.Add(MetricBox(
@@ -244,9 +244,9 @@ namespace YostarDesktop {
         // Bottom highlight & rarity distribution pills
         var pills=new WrapPanel{Margin=new Thickness(0,11,0,0)};
         if(a.multiGoldBatches>0)
-            pills.Children.Add(StatTag(L.F("十连多金 ×{0}","10連複数★6 ×{0}","Multi 6★ ×{0}",a.multiGoldBatches),"#173A2C","#2D6E52","#50E3A4"));
+            pills.Children.Add(StatTag(L.F("十连多金 ×{0}","10連複数抜き ×{0}","Multi 6★ ×{0}",a.multiGoldBatches),"#173A2C","#2D6E52","#50E3A4"));
         if(a.onePullCount>0)
-            pills.Children.Add(StatTag(L.F("一发入魂 ×{0}","1連引き ×{0}","1-Pull ×{0}",a.onePullCount),"#183542","#2A647D","#67D7F5"));
+            pills.Children.Add(StatTag(L.F("一发入魂 ×{0}","一発引き ×{0}","1-Pull ×{0}",a.onePullCount),"#183542","#2A647D","#67D7F5"));
         double fiveRate=a.totalPulls>0?(a.fiveStarCount*100.0/a.totalPulls):0.0;
         pills.Children.Add(StatTag(L.F("6★ {0} ({1:0.0}%)","★6 {0} ({1:0.0}%)","6★ {0} ({1:0.0}%)",a.sixStarCount,sixRate),"#332B14","#5B4B1E","#FFDC38"));
         pills.Children.Add(StatTag(L.F("5★ {0} ({1:0.0}%)","★5 {0} ({1:0.0}%)","5★ {0} ({1:0.0}%)",a.fiveStarCount,fiveRate),"#332519","#593E27","#FFB45E"));
@@ -309,7 +309,7 @@ namespace YostarDesktop {
             BorderBrush=BrushOf(arkAnalysisShowFive?"#8A6238":"#3D3E48"),
             BorderThickness=new Thickness(1),
             Foreground=BrushOf(arkAnalysisShowFive?"#FFB45E":"#B8BAC4"),
-            Content=(arkAnalysisShowFive?"✓ ":"")+L.T("显示五星","★5 表示","Show 5★")
+            Content=(arkAnalysisShowFive?"✓ ":"")+L.T("显示五星","★5表示","Show 5★")
         };
         fiveBtn.Click+=(s,e)=>{arkAnalysisShowFive=!arkAnalysisShowFive;RenderArkAnalysis();};
         right.Children.Add(fiveBtn);
@@ -404,7 +404,7 @@ namespace YostarDesktop {
         }
 
         if(b.sixStars.Count==0){
-            var empty=RowText(L.T("本卡池未出六星","このスカウトの ★6 履歴はありません","No 6★ pulls in this banner"),13,"#848794");
+            var empty=RowText(L.T("本卡池未出六星","このスカウトでは★6未排出です","No 6★ pulls in this banner"),13,"#848794");
             empty.HorizontalAlignment=HorizontalAlignment.Center;
             empty.Margin=new Thickness(0,10,0,6);
             stack.Children.Add(empty);
@@ -527,7 +527,7 @@ namespace YostarDesktop {
                 Padding=new Thickness(6,2,6,2),Margin=new Thickness(7,0,0,0),
                 VerticalAlignment=VerticalAlignment.Center
             };
-            var luckyText=RowText(L.T("一发入魂","1連引き","1-Pull"),11,"#69F0B8");
+            var luckyText=RowText(L.T("一发入魂","一発引き","1-Pull"),11,"#69F0B8");
             luckyText.FontWeight=FontWeights.SemiBold;
             luckyPill.Child=luckyText;
             barRow.Children.Add(luckyPill);
