@@ -335,7 +335,7 @@ namespace YostarDesktop {
         bar.Children.Add(right);
 
         var left=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-        var heading=RowText(L.T("分卡池记录","スカウト別履歴","By Banner"),15,"#F2F2F5");
+        var heading=RowText(L.T("各卡池详情","スカウト別履歴","By Banner"),15,"#F2F2F5");
         heading.FontWeight=FontWeights.SemiBold;
         left.Children.Add(heading);
         var sub=RowText(L.F("  ·  {0} 个卡池","  ·  {0} スカウト","  ·  {0} banners",a.banners.Count),12,"#8F92A0");

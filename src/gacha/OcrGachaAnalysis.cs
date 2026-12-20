@@ -206,7 +206,7 @@ namespace YostarDesktop {
     }
 
     // Compute full analytics directly in memory from existing StellaArchive rows (ordered newest -> oldest).
-    public static OcrPoolAnalysis Analyze(bool isAzupro,string storageId,int pityLimit,IList<StellaDraw> rowsNewestFirst){
+    public static OcrPoolAnalysis Analyze(bool isAzupro,string storageId,int pityLimit,IList<StellaDraw> rowsNewestFirst,Func<string,string,string> resolveIcon=null){
         int cap=pityLimit>0?pityLimit:DefaultPityLimit(isAzupro,storageId);
         var result=new OcrPoolAnalysis{
             isAzupro=isAzupro,
@@ -270,7 +270,8 @@ namespace YostarDesktop {
             pityAny++;
             pityUp++;
 
-            string avatarKey=OcrAvatarCache.ResolveKey(isAzupro,d.id,d.type,d.name);
+            string icon=resolveIcon!=null?resolveIcon(d.id,d.name):null;
+            string avatarKey=OcrAvatarCache.ResolveKey(isAzupro,d.id,d.type,d.name,icon);
             if(d.stars==5){
                 result.fiveStarCount++;
                 currentBanner.fiveStarCount++;
@@ -359,58 +360,6 @@ namespace YostarDesktop {
     static readonly Regex StellaDiscId=new Regex(@"^d\d{2}(\d{3,6})$",RegexOptions.Compiled);
     static readonly Regex SafeAzuproFile=new Regex(@"^[a-z0-9-]+\.(webp|png|jpg)$",RegexOptions.Compiled);
 
-    static readonly Dictionary<string,string> AzuproById=new Dictionary<string,string>(StringComparer.Ordinal){
-        {"h101010","xiaoyu.webp"},
-        {"h101014","lan-xiangzi.png"},
-        {"h111001","faridah.webp"},
-        {"h108002","luruka.webp"},
-        {"h101008","peipei.png"},
-        {"h112001","cathbelle.webp"},
-        {"h107003","abby.webp"},
-        {"h109002","shalle.webp"},
-        {"h103002","ruby.webp"},
-        {"h107002","metsa.webp"},
-        {"h109001","morwyn.webp"},
-        {"h199003","nono.webp"},
-        {"h102001","lily.webp"},
-        {"h101007","pengpeng.webp"},
-        {"h108005","katalua.webp"},
-        {"h108003","mitty.webp"},
-        {"h107001","symphoria.webp"},
-        {"h199008","maple.png"},
-        {"h108001","terara.webp"},
-        {"h101003","han-youyou.webp"},
-        {"h112002","anais.webp"},
-        {"a10122","flower.jpg"}
-    };
-
-    static readonly Dictionary<string,string> AzuproByJp=new Dictionary<string,string>(StringComparer.Ordinal){
-        {"塗山小玉","xiaoyu.webp"},
-        {"源千代","chiyo.png"},
-        {"蘭香子","lan-xiangzi.png"},
-        {"ファランタ","faridah.webp"},
-        {"ルルカ","luruka.webp"},
-        {"ペイペイ","peipei.png"},
-        {"キャスベル","cathbelle.webp"},
-        {"アビィ","abby.webp"},
-        {"シャル","shalle.webp"},
-        {"ルビーナ","ruby.webp"},
-        {"メーツァ","metsa.webp"},
-        {"モーレン","morwyn.webp"},
-        {"ノノ","nono.webp"},
-        {"リリィ","lily.webp"},
-        {"ポンポン","pengpeng.webp"},
-        {"カタル","katalua.webp"},
-        {"ミィティ","mitty.webp"},
-        {"シンフォーリア","symphoria.webp"},
-        {"メイプル","maple.png"},
-        {"テララ","terara.webp"},
-        {"寒悠悠","han-youyou.webp"},
-        {"アニス","anais.webp"},
-        {"花ノ舞","flower.jpg"},
-        {"妖影斬り","shadow.jpg"}
-    };
-
     static readonly ConcurrentDictionary<string,BitmapImage> Memory=new ConcurrentDictionary<string,BitmapImage>(StringComparer.Ordinal);
     static readonly ConcurrentDictionary<string,bool> Missing=new ConcurrentDictionary<string,bool>(StringComparer.Ordinal);
     static readonly SemaphoreSlim Gate=new SemaphoreSlim(4,4);
@@ -427,13 +376,11 @@ namespace YostarDesktop {
         return client;
     }
 
-    public static string ResolveKey(bool isAzupro,string itemId,string itemType,string jpName){
+    public static string ResolveKey(bool isAzupro,string itemId,string itemType,string jpName,string icon=null){
         if(isAzupro){
-            string file=null;
-            if(!String.IsNullOrWhiteSpace(itemId))AzuproById.TryGetValue(itemId.Trim(),out file);
-            if(file==null && !String.IsNullOrWhiteSpace(jpName))
-                AzuproByJp.TryGetValue(jpName.Trim().Normalize(NormalizationForm.FormKC),out file);
-            return file!=null && SafeAzuproFile.IsMatch(file)?"azupro:"+file:null;
+            if(String.IsNullOrWhiteSpace(icon))return null;
+            string cleanFile=icon.Trim();
+            return SafeAzuproFile.IsMatch(cleanFile)?"azupro:"+cleanFile:null;
         }
         if(String.IsNullOrWhiteSpace(itemId))return null;
         string clean=itemId.Trim();
