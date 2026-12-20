@@ -229,7 +229,7 @@ namespace YostarDesktop {
             "#B6B8C4",
             new Thickness(3,0,3,0)));
 
-        string pityTitle=L.T("当前水位","現在天井","Current Pity");
+        string pityTitle=L.T("当前水位","★6未排出","Current Pity");
         string pityTone=a.currentPity>=50?"#F06C64":(a.currentPity>=35?"#F0C65B":"#FFFFFF");
         string rateSub=L.F("下抽 6★ 概率 {0}%","次回の★6確率 {0}%","Next 6★ rate {0}%",a.nextSixStarRate);
         metrics.Children.Add(MetricBox(
@@ -442,7 +442,7 @@ namespace YostarDesktop {
             BorderBrush=BrushOf("#3E404E"),BorderThickness=new Thickness(1),
             Height=22,MinWidth=barW,HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(9,0,9,0)
         };
-        var txt=RowText(L.F("已垫 {0} 抽","現在 {0} 連","Pity {0}",b.unhitPity),12,"#C6C8D4");
+        var txt=RowText(L.F("已垫 {0} 抽","★6未排出 {0} 連","Pity {0}",b.unhitPity),12,"#C6C8D4");
         txt.VerticalAlignment=VerticalAlignment.Center;
         pill.Child=txt;
         wrap.Children.Add(pill);
