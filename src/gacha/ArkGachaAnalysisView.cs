@@ -181,20 +181,8 @@ namespace YostarDesktop {
         };
         var stack=new StackPanel();
 
-        // Top row: Luck rank banner + pity rule badge
+        // Top row: Luck rank banner
         var top=new DockPanel();
-        string pityRuleText=a.independentBannerPity
-            ? L.T("分卡池独立保底","スカウト別天井","Independent Banner Pity")
-            : L.T("同类别跨池继承保底","同カテゴリ天井引継ぎ","Shared Category Pity");
-        var rulePill=new Border{
-            CornerRadius=new CornerRadius(6),Background=BrushOf("#2C2C34"),
-            BorderBrush=BrushOf("#3D3E48"),BorderThickness=new Thickness(1),
-            Padding=new Thickness(9,4,9,4),VerticalAlignment=VerticalAlignment.Center
-        };
-        DockPanel.SetDock(rulePill,Dock.Right);
-        rulePill.Child=RowText(pityRuleText,11.5,"#B6B8C4");
-        top.Children.Add(rulePill);
-
         var rank=LuckRankStyle(a.luckTier);
         var rankPill=new Border{
             CornerRadius=new CornerRadius(8),Background=BrushOf(rank.Item2),
@@ -240,9 +228,7 @@ namespace YostarDesktop {
             "#B6B8C4",
             new Thickness(3,0,3,0)));
 
-        string pityTitle=a.independentBannerPity
-            ? L.T("最新池水位","最新天井","Latest Pity")
-            : L.T("当前水位","現在天井","Current Pity");
+        string pityTitle=L.T("当前水位","現在天井","Current Pity");
         string pityTone=a.currentPity>=50?"#F06C64":(a.currentPity>=35?"#F0C65B":"#FFFFFF");
         string rateSub=L.F("下抽 6★ 概率 {0}%","次回の★6確率 {0}%","Next 6★ rate {0}%",a.nextSixStarRate);
         metrics.Children.Add(MetricBox(
