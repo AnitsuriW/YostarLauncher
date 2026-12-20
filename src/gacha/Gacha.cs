@@ -114,6 +114,7 @@ namespace YostarDesktop {
             var choice=GachaPools.SelectedItem as string;
             if(choice!=null && choice!=gachaType)LoadGacha(choice,1);
         };
+        InitArkAnalysis();
     }
 
     void RefreshGacha(){LoadGacha(gachaType,gachaIndex,true);}
@@ -130,7 +131,8 @@ namespace YostarDesktop {
             // The user may have changed pools, signed out, or left Arknights while downloading.
             if(IsOpen("GachaLanguage")){
                 LoadOperatorNames(nameUpdate.FilePath);
-                SetGachaDraws(gachaDraws);
+                if(arkAnalysisOpen)RenderArkAnalysis();
+                else SetGachaDraws(gachaDraws);
             }
         }catch(HttpRequestException){status=L.T("无法从 GitHub 获取对照表，请检查网络后重试。","GitHub から対応表を取得できません。ネットワークを確認して再試行してください。","Could not fetch table from GitHub. Check your network and retry.");}
         catch(TaskCanceledException){status=L.T("下载超时，已保留当前对照表。","タイムアウトしました。現在の対応表を保持しています。","Download timed out. Kept existing table.");}
@@ -164,6 +166,7 @@ namespace YostarDesktop {
         if(!L.ShowGachaNameControls || !GachaChinese.IsEnabled || Store.Config.gachaChineseNames==chinese)return;
         Store.Config.gachaChineseNames=chinese;
         if(stellaGachaMode){PopulateStellaPools();RenderStellaView();}
+        else if(arkAnalysisOpen)RenderArkAnalysis();
         else SetGachaDraws(gachaDraws);
         if(check)return;
         try{Save();}
@@ -251,6 +254,11 @@ namespace YostarDesktop {
         Visible("GachaFallback",false);
         Visible("GachaPanel",false);
         Visible("GachaCount",false);
+        arkAnalysisOpen=false;
+        arkAnalysisRenderSeq++;
+        Visible("GachaAnalysisBtn",false);
+        Visible("GachaAnalysisScroll",false);
+        Part<StackPanel>("GachaAnalysisRoot").Children.Clear();
         Visible("ListScroll",true);
         Part<Border>("Drawer").Width=488;
     }
@@ -335,7 +343,17 @@ namespace YostarDesktop {
                     gachaType=type;
                     gachaIndex=index;
                     GachaPools.ToolTip=gachaType;
-                    RenderGacha(ArkGachaStore.BuildPage(type,localRows,index));
+                    if(arkAnalysisOpen){
+                        Visible("GachaTable",false);
+                        Visible("GachaPages",false);
+                        Visible("GachaBlank",false);
+                        Visible("GachaAnalysisScroll",true);
+                        Part<ScrollViewer>("GachaAnalysisScroll").ScrollToTop();
+                        RenderArkAnalysis();
+                    }else{
+                        RenderGacha(ArkGachaStore.BuildPage(type,localRows,index));
+                    }
+                    UpdateArkAnalysisButton();
                     return;
                 }
             }
@@ -360,6 +378,8 @@ namespace YostarDesktop {
         Visible("GachaPages",false);
         Visible("GachaTable",false);
         Visible("GachaBlank",false);
+        Visible("GachaAnalysisScroll",false);
+        Visible("GachaAnalysisBtn",false);
         Visible("Loading",true);
         Command("Refresh").IsEnabled=false;
         GachaNumbers.Children.Clear();
@@ -479,6 +499,7 @@ namespace YostarDesktop {
                 busy=false;
                 Visible("Loading",false);
                 Command("Refresh").IsEnabled=true;
+                UpdateArkAnalysisButton();
                 ShowArkArchiveNotice(pendingNotice);
             }
         }
@@ -495,6 +516,7 @@ namespace YostarDesktop {
     void UpdateArkActiveView(string pool,List<GachaDraw> merged){
         if(!accountRail || section!=AccountSection.Gacha || active==null || active.accountKey!="ark" ||
            pool!=gachaType || busy || merged==null || merged.Count==0)return;
+        if(arkAnalysisOpen){RenderArkAnalysis();return;}
         int totalPages=merged.Count<=0?1:1+(merged.Count-1)/GachaPage.Size;
         int expectedSlice=Math.Max(0,Math.Min(GachaPage.Size,merged.Count-(gachaIndex-1)*GachaPage.Size));
         if(GachaRows.Children.Count<expectedSlice){
@@ -615,6 +637,14 @@ namespace YostarDesktop {
 
     void RenderGacha(GachaPage result){
         gachaIndex=result.index;
+        if(arkAnalysisOpen){
+            Visible("GachaTable",false);
+            Visible("GachaPages",false);
+            Visible("GachaBlank",false);
+            Visible("GachaAnalysisScroll",true);
+            RenderArkAnalysis();
+            return;
+        }
         int first=(gachaIndex-1)*GachaPage.Size;
         AccountText("GachaCount").Text=FormatGachaCount(first,result.rows.Length,result.count);
         Visible("GachaCount",true);
@@ -715,6 +745,23 @@ namespace YostarDesktop {
         if(GachaRows.Children.Count!=10 || !IsOpen("GachaTable") || Command("GachaPrev").IsEnabled ||
            !Command("GachaNext").IsEnabled || AccountText("GachaCount").Text!=FormatGachaCount(0,10,94))
             throw new Exception("First gacha page");
+        if(!IsOpen("GachaAnalysisBtn"))throw new Exception("Missing gacha analysis button");
+        arkAnalysisCompact=false;
+        arkAnalysisShowFive=true;
+        AccountClick("GachaAnalysisBtn");
+        if(!arkAnalysisOpen || !IsOpen("GachaAnalysisScroll") || IsOpen("GachaTable") ||
+           Part<StackPanel>("GachaAnalysisRoot").Children.Count<3)
+            throw new Exception("Gacha analysis view failed to open");
+        Snapshot("yostar-gacha-analysis.png",1392,758);
+        arkAnalysisCompact=true;
+        arkAnalysisShowFive=false;
+        RenderArkAnalysis();
+        Snapshot("yostar-gacha-analysis-compact.png",1392,758);
+        arkAnalysisCompact=false;
+        arkAnalysisShowFive=true;
+        AccountClick("GachaAnalysisBtn");
+        if(arkAnalysisOpen || IsOpen("GachaAnalysisScroll") || !IsOpen("GachaTable"))
+            throw new Exception("Gacha analysis view failed to close");
         if(L.ShowGachaNameControls){
             if(!IsOpen("GachaLanguage") || GachaJapanese.IsChecked!=true || CheckDrawName(2).Text!="アーミヤ")
                 throw new Exception("Default operator names must be Japanese");
