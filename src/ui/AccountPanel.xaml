@@ -269,11 +269,14 @@
       </StackPanel>
      </DockPanel>
      <DockPanel Margin="0,0,0,10">
-      <TextBlock Name="GachaCount" DockPanel.Dock="Right" Foreground="#D9D9D9" FontSize="13" Visibility="Collapsed"/>
+      <Button Name="GachaAnalysisBtn" DockPanel.Dock="Right" Visibility="Collapsed" Height="28" Padding="10,0" Margin="12,0,0,0"
+              Background="#2D2A1F" BorderBrush="#6E5D20" BorderThickness="1" Foreground="#FFDE22" FontSize="12" FontWeight="SemiBold"
+              VerticalAlignment="Center"/>
+      <TextBlock Name="GachaCount" DockPanel.Dock="Right" Foreground="#D9D9D9" FontSize="13" VerticalAlignment="Center" Visibility="Collapsed"/>
       <TextBlock Name="GachaFallback" DockPanel.Dock="Right" Visibility="Collapsed" Foreground="#FFDB86" FontSize="12"
                  VerticalAlignment="Center" Margin="6,0,14,0" Text="一時リスト"
                  ToolTip="最新の一覧を取得できないため、既知のスカウトを表示しています。右上の更新ボタンで再取得できます。"/>
-      <TextBlock Name="Summary" Style="{StaticResource Note}"/>
+      <TextBlock Name="Summary" Style="{StaticResource Note}" VerticalAlignment="Center"/>
      </DockPanel>
      <ProgressBar Name="Loading" Visibility="Collapsed" Height="2" BorderThickness="0" Background="#35353C" Foreground="{StaticResource Gold}" IsIndeterminate="True" Margin="0,0,0,10"/>
     </StackPanel>
@@ -330,6 +333,10 @@
       <StackPanel Name="GachaNumbers" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       <Button Name="GachaNext" Content="次へ  ›" HorizontalAlignment="Right" Padding="14,0" Background="#303030" AutomationProperties.Name="次のページ"/>
      </Grid>
+     <ScrollViewer Name="GachaAnalysisScroll" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+      <StackPanel Name="GachaAnalysisRoot" Margin="0,0,6,8"/>
+     </ScrollViewer>
     </Grid>
     <StackPanel Grid.Row="2" Margin="0,16,0,23">
      <StackPanel Name="Manage">
