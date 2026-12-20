@@ -135,8 +135,7 @@ namespace YostarDesktop {
         root.Children.Add(BuildAnalysisControls(analysis));
 
         for(int i=0;i<analysis.banners.Count;i++){
-            bool showUnhit=analysis.banners[i].unhitPity>0 && (i==0 || analysis.independentBannerPity);
-            root.Children.Add(BuildBannerCard(analysis.banners[i],showUnhit,avatarTargets));
+            root.Children.Add(BuildBannerCard(analysis.banners[i],avatarTargets));
         }
 
         var footer=RowText(L.T("— 没有更多了 —","— 以上です —","— End of records —"),12,"#7A7C88");
@@ -229,7 +228,7 @@ namespace YostarDesktop {
             "#B6B8C4",
             new Thickness(3,0,3,0)));
 
-        string pityTitle=L.T("当前水位","★6未排出","Current Pity");
+        string pityTitle=L.T("当前水位","★6カウント","Current Pity");
         string pityTone=a.currentPity>=50?"#F06C64":(a.currentPity>=35?"#F0C65B":"#FFFFFF");
         string rateSub=L.F("下抽 6★ 概率 {0}%","次回の★6確率 {0}%","Next 6★ rate {0}%",a.nextSixStarRate);
         metrics.Children.Add(MetricBox(
@@ -355,7 +354,7 @@ namespace YostarDesktop {
         return b;
     }
 
-    Border BuildBannerCard(ArkBannerSummary b,bool showUnhit,List<KeyValuePair<string,Border>> avatarTargets){
+    Border BuildBannerCard(ArkBannerSummary b,List<KeyValuePair<string,Border>> avatarTargets){
         var card=new Border{
             CornerRadius=new CornerRadius(12),Background=BrushOf("#222227"),
             BorderBrush=BrushOf("#34343D"),BorderThickness=new Thickness(1),
@@ -398,9 +397,10 @@ namespace YostarDesktop {
         header.Children.Add(titleStack);
         stack.Children.Add(header);
 
-        // Optional unhit pity row at top of banner
-        if(showUnhit && b.unhitPity>0){
-            stack.Children.Add(BuildUnhitPityRow(b,avatarTargets));
+        if(arkAnalysisShowFive && b.unhitFiveStars.Count>0){
+            var trailing=BuildFiveStarStrip(b.unhitFiveStars,avatarTargets);
+            trailing.Margin=new Thickness(0,0,0,6);
+            stack.Children.Add(trailing);
         }
 
         if(b.sixStars.Count==0){
@@ -432,24 +432,6 @@ namespace YostarDesktop {
 
         card.Child=stack;
         return card;
-    }
-
-    UIElement BuildUnhitPityRow(ArkBannerSummary b,List<KeyValuePair<string,Border>> avatarTargets){
-        var wrap=new StackPanel{Margin=new Thickness(0,2,0,8)};
-        double barW=Math.Max(86.0,Math.Round(Math.Min(b.unhitPity/75.0,1.0)*450.0));
-        var pill=new Border{
-            CornerRadius=new CornerRadius(6),Background=BrushOf("#2D2E38"),
-            BorderBrush=BrushOf("#3E404E"),BorderThickness=new Thickness(1),
-            Height=22,MinWidth=barW,HorizontalAlignment=HorizontalAlignment.Left,Padding=new Thickness(9,0,9,0)
-        };
-        var txt=RowText(L.F("已垫 {0} 抽","★6未排出 {0} 連","Pity {0}",b.unhitPity),12,"#C6C8D4");
-        txt.VerticalAlignment=VerticalAlignment.Center;
-        pill.Child=txt;
-        wrap.Children.Add(pill);
-        if(arkAnalysisShowFive && b.unhitFiveStars.Count>0){
-            wrap.Children.Add(BuildFiveStarStrip(b.unhitFiveStars,avatarTargets));
-        }
-        return wrap;
     }
 
     Border BuildMultiGoldGroup(List<ArkSixStarHit> group,List<KeyValuePair<string,Border>> avatarTargets){
