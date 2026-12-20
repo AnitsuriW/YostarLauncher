@@ -655,7 +655,8 @@ namespace YostarDesktop {
         // Avatar key resolution & URL safety
         string url,cachePath;
         if(OcrAvatarCache.ResolveKey(false,"c121","character","カエデ")!="nova:c121" ||
-           !OcrAvatarCache.TryResolveRemote("nova:c121",out url,out cachePath) || !url.EndsWith("/head_12101_XL.webp") ||
+           !OcrAvatarCache.TryResolveRemote("nova:c121",out url,out cachePath) ||
+           !url.EndsWith("/head_12101_S.webp") || !cachePath.EndsWith("c121_s.webp") ||
            OcrAvatarCache.ResolveKey(false,"d214001","disc","在りし日の記憶")!="nova:d214001" ||
            !OcrAvatarCache.TryResolveRemote("nova:d214001",out url,out cachePath) || !url.EndsWith("/outfit_4001.webp") ||
            OcrAvatarCache.ResolveKey(true,"h101010","character","塗山小玉")!="azupro:xiaoyu.webp" ||

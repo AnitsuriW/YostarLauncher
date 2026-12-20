@@ -535,7 +535,7 @@ namespace YostarDesktop {
         };
         var cached=OcrAvatarCache.TryGetCached(avatarKey);
         if(cached!=null){
-            ApplyAvatarImage(tile,cached);
+            ApplyOcrAvatarImage(tile,cached,avatarKey);
         }else{
             string initial=String.IsNullOrEmpty(displayName)?"?":displayName.Substring(0,1);
             var mono=new TextBlock{
@@ -549,6 +549,20 @@ namespace YostarDesktop {
                 avatarTargets.Add(new KeyValuePair<string,Border>(avatarKey,tile));
         }
         return tile;
+    }
+
+    static void ApplyOcrAvatarImage(Border tile,System.Windows.Media.Imaging.BitmapImage image,string avatarKey){
+        if(tile==null || image==null)return;
+        tile.Child=null;
+        var brush=new ImageBrush(image){Stretch=Stretch.UniformToFill};
+        if(OcrAvatarCache.IsStellaCharFace(avatarKey)){
+            // _S.webp is a 256x256 circular close-up with ~10% transparent margin (non-transparent bounds 0.10..0.89);
+            // cropping 0.18..0.82 sits inside the opaque circle even at rounded tile corners so the face fills edge-to-edge.
+            brush.Viewbox=new Rect(0.18,0.18,0.64,0.64);
+            brush.ViewboxUnits=BrushMappingMode.RelativeToBoundingBox;
+        }
+        tile.Background=brush;
+        RenderOptions.SetBitmapScalingMode(tile,BitmapScalingMode.HighQuality);
     }
 
     async void LoadOcrAvatarsAsync(List<KeyValuePair<string,Border>> targets,int seq){
@@ -571,7 +585,7 @@ namespace YostarDesktop {
                 if(img==null)return;
                 await window.Dispatcher.InvokeAsync(()=>{
                     if(seq!=ocrAnalysisRenderSeq || !ocrAnalysisOpen || !stellaGachaMode)return;
-                    for(int i=0;i<borders.Count;i++)ApplyAvatarImage(borders[i],img);
+                    for(int i=0;i<borders.Count;i++)ApplyOcrAvatarImage(borders[i],img,key);
                 });
             }));
         }
