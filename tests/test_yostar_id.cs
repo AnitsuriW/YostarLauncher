@@ -652,6 +652,23 @@ namespace YostarDesktop {
            apRes.banners[1].fiveStars[0].pullsCost!=30 || apRes.banners[0].fiveStars.Count!=0)
             throw new Exception("Azur Promilia OcrGachaAnalyzer calculation mismatch");
 
+        // Data-driven Azur Promilia portrait index parsing from upstream catalog.js / names.js
+        string sampleCatalog="character('xiaoyu', 5),\ncharacter('lan-xiangzi', 5, 'png'),\n{ id: 'flower', rarity: 5, image: '/assets/portraits/flower.jpg' },\n{ id: 'bad', rarity: 5, image: '/assets/portraits/../evil.png' },";
+        string sampleNames="export const characterNames = {\n  xiaoyu: { en: 'Xiaoyu', ja: '塗山小玉', 'zh-Hans': '涂山小玉' },\n  'lan-xiangzi': { en: 'Lan', ja: '蘭香子', 'zh-Hans': '兰香子' },\n};\nexport const limitedItemNames = {\n  flower: { en: 'Flower', ja: '花ノ舞', 'zh-Hans': '花之舞' },\n  bad: { en: 'Bad', ja: '不正', 'zh-Hans': '不正' },\n};";
+        var parsedPortraits=AzuproCatalogUpdate.ParsePortraitIndex(sampleCatalog,sampleNames);
+        if(!parsedPortraits.ContainsKey("jp:塗山小玉") || parsedPortraits["jp:塗山小玉"]!="xiaoyu.webp" ||
+           !parsedPortraits.ContainsKey("cn:兰香子") || parsedPortraits["cn:兰香子"]!="lan-xiangzi.png" ||
+           !parsedPortraits.ContainsKey("jp:花ノ舞") || parsedPortraits["jp:花ノ舞"]!="flower.jpg" ||
+           parsedPortraits.ContainsKey("jp:不正"))
+            throw new Exception("AzuproCatalogUpdate.ParsePortraitIndex failed");
+
+        var azuCat=StellaCatalog.Load(Path.Combine(Store.Root,"dicts","azupro-i18n.json"),StellaCatalog.AzuproDefaultStorages);
+        if(azuCat.ResolveIcon("h101010","塗山小玉")!="xiaoyu.webp" ||
+           azuCat.ResolveIcon("","蘭香子")!="lan-xiangzi.png" ||
+           azuCat.ResolveIcon("a10122","花ノ舞")!="flower.jpg" ||
+           azuCat.ResolveIcon("a10014","疑心")!=null)
+            throw new Exception("Azupro catalog ResolveIcon mismatch");
+
         // Avatar key resolution & URL safety
         string url,cachePath;
         if(OcrAvatarCache.ResolveKey(false,"c121","character","カエデ")!="nova:c121" ||
@@ -659,11 +676,12 @@ namespace YostarDesktop {
            !url.EndsWith("/head_12101_S.webp") || !cachePath.EndsWith("c121_s.webp") ||
            OcrAvatarCache.ResolveKey(false,"d214001","disc","在りし日の記憶")!="nova:d214001" ||
            !OcrAvatarCache.TryResolveRemote("nova:d214001",out url,out cachePath) || !url.EndsWith("/outfit_4001.webp") ||
-           OcrAvatarCache.ResolveKey(true,"h101010","character","塗山小玉")!="azupro:xiaoyu.webp" ||
+           OcrAvatarCache.ResolveKey(true,"h101010","character","塗山小玉",azuCat.ResolveIcon("h101010","塗山小玉"))!="azupro:xiaoyu.webp" ||
            !OcrAvatarCache.TryResolveRemote("azupro:xiaoyu.webp",out url,out cachePath) || !url.EndsWith("/xiaoyu.webp") ||
-           OcrAvatarCache.ResolveKey(true,"","character","源千代")!="azupro:chiyo.png" ||
-           OcrAvatarCache.ResolveKey(true,"a10122","anima","花ノ舞")!="azupro:flower.jpg" ||
-           OcrAvatarCache.ResolveKey(true,"a10014","anima","疑心")!=null ||
+           OcrAvatarCache.ResolveKey(true,"","character","蘭香子",azuCat.ResolveIcon("","蘭香子"))!="azupro:lan-xiangzi.png" ||
+           OcrAvatarCache.ResolveKey(true,"a10122","anima","花ノ舞",azuCat.ResolveIcon("a10122","花ノ舞"))!="azupro:flower.jpg" ||
+           OcrAvatarCache.ResolveKey(true,"a10014","anima","疑心",azuCat.ResolveIcon("a10014","疑心"))!=null ||
+           OcrAvatarCache.ResolveKey(true,"h101010","character","塗山小玉","../evil.png")!=null ||
            OcrAvatarCache.TryResolveRemote("azupro:../evil.png",out url,out cachePath))
             throw new Exception("OcrAvatarCache resolution or validation failed");
     }

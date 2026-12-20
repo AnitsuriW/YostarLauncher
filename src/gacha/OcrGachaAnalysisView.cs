@@ -75,7 +75,7 @@ namespace YostarDesktop {
         if(!stellaArchive.pools.TryGetValue(stellaStorageId,out all) || all==null)all=new List<StellaDraw>();
         var storage=stellaCatalog.FindStorage(stellaStorageId);
         int pityLimit=storage!=null?storage.pity:OcrGachaAnalyzer.DefaultPityLimit(IsAzupro,stellaStorageId);
-        var analysis=OcrGachaAnalyzer.Analyze(IsAzupro,stellaStorageId,pityLimit,all);
+        var analysis=OcrGachaAnalyzer.Analyze(IsAzupro,stellaStorageId,pityLimit,all,(id,jp)=>stellaCatalog!=null?stellaCatalog.ResolveIcon(id,jp):null);
 
         AccountText("GachaCount").Text=analysis.totalPulls==0
             ? L.T("0 条","0 件","0 records")
@@ -285,7 +285,7 @@ namespace YostarDesktop {
         bar.Children.Add(right);
 
         var left=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-        var heading=RowText(L.T("分卡池记录","ガチャ別履歴","By Banner"),15,"#F2F2F5");
+        var heading=RowText(L.T("各卡池详情","ガチャ別履歴","By Banner"),15,"#F2F2F5");
         heading.FontWeight=FontWeights.SemiBold;
         left.Children.Add(heading);
         var sub=RowText(L.F("  ·  {0} 个卡池","  ·  {0} ガチャ","  ·  {0} banners",a.banners.Count),12,"#8F92A0");
