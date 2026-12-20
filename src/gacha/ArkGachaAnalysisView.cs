@@ -17,7 +17,9 @@ namespace YostarDesktop {
 
     void InitArkAnalysis(){
         On("GachaAnalysisBtn",()=>{
-            if(stellaGachaMode || active==null || active.accountKey!="ark")return;
+            if(active==null)return;
+            if(stellaGachaMode){SetOcrAnalysisMode(!ocrAnalysisOpen);return;}
+            if(active.accountKey!="ark")return;
             SetArkAnalysisMode(!arkAnalysisOpen);
         });
     }
@@ -160,7 +162,7 @@ namespace YostarDesktop {
         return box;
     }
 
-    static Tuple<string,string,string> LuckRankStyle(int tier){
+    static Tuple<string,string,string> LuckRankStyle(int tier,string topStar="6"){
         switch(tier){
             case 1:return Tuple.Create(L.T("天选欧皇","神引き","Legendary"),"#26C485","#0A1E15");
             case 2:return Tuple.Create(L.T("大欧皇","豪運","Very Lucky"),"#3BC489","#0B2016");
@@ -168,7 +170,7 @@ namespace YostarDesktop {
             case 4:return Tuple.Create(L.T("平平无奇","標準","Average"),"#E8BE54","#241A05");
             case 5:return Tuple.Create(L.T("有点非","引き弱","Unlucky"),"#EB8B46","#261306");
             case 6:return Tuple.Create(L.T("非酋附体","爆死気味","Rough Luck"),"#E05B52","#FFFFFF");
-            default:return Tuple.Create(L.T("待出货","★6未排出","No 6★ Yet"),"#3D3E48","#E6E6EE");
+            default:return Tuple.Create(L.T("待出货","★"+topStar+"未排出","No "+topStar+"★ Yet"),"#3D3E48","#E6E6EE");
         }
     }
 

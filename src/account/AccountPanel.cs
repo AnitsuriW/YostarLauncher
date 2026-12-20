@@ -203,6 +203,7 @@ namespace YostarDesktop {
         if(yostar!=null && yostar.IsOpen){yostar.Dismiss();return;}
         if(section==AccountSection.Gacha && GachaPools.IsDropDownOpen){GachaPools.IsDropDownOpen=false;return;}
         if(section==AccountSection.Gacha && arkAnalysisOpen){SetArkAnalysisMode(false);return;}
+        if(section==AccountSection.Gacha && ocrAnalysisOpen){SetOcrAnalysisMode(false);return;}
         if(IsOpen("Modal") && IsOpen("Confirmation"))CloseConfirmation();
         else if(stellaGachaMode && stellaFromDirect)CloseAccount();
         else if(!IsOpen("AccountMenu") && (section==AccountSection.Devices || section==AccountSection.Transfers ||

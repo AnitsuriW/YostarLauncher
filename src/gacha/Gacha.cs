@@ -165,7 +165,7 @@ namespace YostarDesktop {
     void ChangeNameLanguage(bool chinese){
         if(!L.ShowGachaNameControls || !GachaChinese.IsEnabled || Store.Config.gachaChineseNames==chinese)return;
         Store.Config.gachaChineseNames=chinese;
-        if(stellaGachaMode){PopulateStellaPools();RenderStellaView();}
+        if(stellaGachaMode){PopulateStellaPools();if(ocrAnalysisOpen)RenderOcrAnalysis();else RenderStellaView();}
         else if(arkAnalysisOpen)RenderArkAnalysis();
         else SetGachaDraws(gachaDraws);
         if(check)return;
@@ -256,6 +256,8 @@ namespace YostarDesktop {
         Visible("GachaCount",false);
         arkAnalysisOpen=false;
         arkAnalysisRenderSeq++;
+        ocrAnalysisOpen=false;
+        ocrAnalysisRenderSeq++;
         Visible("GachaAnalysisBtn",false);
         Visible("GachaAnalysisScroll",false);
         Part<StackPanel>("GachaAnalysisRoot").Children.Clear();

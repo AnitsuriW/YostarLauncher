@@ -47,12 +47,12 @@ namespace YostarDesktop {
         On("StellaSoundToggle",ToggleStellaSound);
         var panel=Part<Grid>("GachaPanel");
         panel.DragOver+=(s,e)=>{
-            if(!stellaGachaMode)return;
+            if(!stellaGachaMode || ocrAnalysisOpen)return;
             e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;
             e.Handled=true;
         };
         panel.Drop+=(s,e)=>{
-            if(!stellaGachaMode || !e.Data.GetDataPresent(DataFormats.FileDrop))return;
+            if(!stellaGachaMode || ocrAnalysisOpen || !e.Data.GetDataPresent(DataFormats.FileDrop))return;
             var files=e.Data.GetData(DataFormats.FileDrop) as string[];
             if(files!=null && files.Length>0)HandleStellaDroppedFiles(files);
         };
@@ -150,6 +150,11 @@ namespace YostarDesktop {
         Visible("GachaFallback",false);
         Visible("StellaToolbar",true);
         Visible("StellaStatsBar",L.ShowGachaAnalysis);
+        ocrAnalysisOpen=false;
+        ocrAnalysisRenderSeq++;
+        Visible("GachaAnalysisScroll",false);
+        Part<StackPanel>("GachaAnalysisRoot").Children.Clear();
+        UpdateOcrAnalysisButton();
         UpdateStellaMonitorButton();
         UpdateStellaSoundButton();
         ApplyStellaStatsBarStyle(false);
@@ -171,7 +176,8 @@ namespace YostarDesktop {
         if(!check && !String.IsNullOrEmpty(stellaArchivePath))
             stellaArchive=StellaGachaStore.Load(stellaArchivePath,stellaArchive!=null?stellaArchive.uid:null);
         PopulateStellaPools();
-        RenderStellaView();
+        if(ocrAnalysisOpen)RenderOcrAnalysis();
+        else RenderStellaView();
     }
 
     void PopulateStellaPools(){
@@ -195,7 +201,12 @@ namespace YostarDesktop {
         stellaStorageId=nextId;
         stellaPage=1;
         GachaPools.ToolTip=GachaPools.SelectedItem as string;
-        RenderStellaView();
+        if(ocrAnalysisOpen){
+            Part<ScrollViewer>("GachaAnalysisScroll").ScrollToTop();
+            RenderOcrAnalysis();
+        }else{
+            RenderStellaView();
+        }
     }
 
     void RenderStellaView(){
@@ -841,7 +852,8 @@ namespace YostarDesktop {
             if(stellaGachaMode && ocrGameKey==expectedKey){
                 EnsureStellaCatalog(true);
                 PopulateStellaPools();
-                RenderStellaView();
+                if(ocrAnalysisOpen)RenderOcrAnalysis();
+                else RenderStellaView();
             }
         }catch(HttpRequestException){status=L.T("无法从 GitHub 获取词典，请检查网络后重试。","GitHub から辞書を取得できません。ネットワークを確認して再試行してください。","Could not fetch dictionary from GitHub. Check your network and retry.");}
         catch(TaskCanceledException){status=L.T("下载超时，已保留当前词典。","タイムアウトしました。現在の辞書を保持しています。","Download timed out. Kept existing dictionary.");}
