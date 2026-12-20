@@ -875,7 +875,11 @@ namespace YostarDesktop {
             new StellaDraw{id="d212006",type="disc",name="幸運の光",banner="杯に浮かぶ笑顔は茜色",time="2026/12/11 04:54",storage="1",stars=3},
             new StellaDraw{id="c121",type="character",name="カエデ",banner="杯に浮かぶ笑顔は茜色",time="2026/12/11 04:54",storage="1",stars=5,up=true},
             new StellaDraw{id="d212007",type="disc",name="風に乗って",banner="杯に浮かぶ笑顔は茜色",time="2026/12/11 04:54",storage="1",stars=3},
-            new StellaDraw{id="c127",type="character",name="テレサ",banner="杯に浮かぶ笑顔は茜色",time="2026/12/11 04:54",storage="1",stars=4}
+            new StellaDraw{id="c127",type="character",name="テレサ",banner="杯に浮かぶ笑顔は茜色",time="2026/12/11 04:54",storage="1",stars=4},
+            new StellaDraw{id="c143",type="character",name="レイス",banner="白銀の武器乙女",time="2026/11/17 12:32",storage="1",stars=5,up=true},
+            new StellaDraw{id="c141",type="character",name="チーシア",banner="白銀の武器乙女",time="2026/11/17 12:32",storage="1",stars=5,up=false},
+            new StellaDraw{id="c107",type="character",name="ティリア",banner="白銀の武器乙女",time="2026/11/17 12:32",storage="1",stars=4},
+            new StellaDraw{id="d211005",type="disc",name="寒煙",banner="白銀の武器乙女",time="2026/11/17 12:32",storage="1",stars=3}
         };
         a.pools["3"]=new List<StellaDraw>{
             new StellaDraw{id="d212005",type="disc",name="情熱ステップ",banner="これが私のタカラモノ",time="2026/12/10 04:13",storage="3",stars=3},
@@ -889,7 +893,7 @@ namespace YostarDesktop {
         CheckAccountSwitch("StellaSora_JP","nova","DEMO-1000");
         if(!IsOpen("Gacha"))throw new Exception("Stella Sora gacha button missing");
         AccountClick("Gacha");
-        if(!stellaGachaMode || !IsOpen("StellaToolbar") || GachaRows.Children.Count!=6)
+        if(!stellaGachaMode || !IsOpen("StellaToolbar") || !IsOpen("GachaAnalysisBtn") || GachaRows.Children.Count!=10)
             throw new Exception("Stella Sora gacha view did not render");
         if(L.ShowGachaAnalysis){
             if(!IsOpen("StellaStatsBar") || !AccountText("StellaStatsText").Text.Contains("UP 保底 3/160") ||
@@ -899,6 +903,18 @@ namespace YostarDesktop {
             throw new Exception("Stella Sora gacha analysis must be hidden in Ja/En");
         }
         Snapshot("yostar-stella-gacha.png",1392,758);
+        AccountClick("GachaAnalysisBtn");
+        if(!ocrAnalysisOpen || !IsOpen("GachaAnalysisScroll") || IsOpen("StellaToolbar") || IsOpen("StellaStatsBar") ||
+           IsOpen("GachaTable") || Part<StackPanel>("GachaAnalysisRoot").Children.Count<4)
+            throw new Exception("Stella Sora gacha analysis view did not render");
+        Snapshot("yostar-stella-analysis.png",1392,758);
+        GachaPools.SelectedIndex=1;
+        if(!ocrAnalysisOpen || stellaStorageId!="3" || !IsOpen("GachaAnalysisScroll"))
+            throw new Exception("Stella Sora analysis pool switch failed");
+        GachaPools.SelectedIndex=0;
+        AccountBack();
+        if(ocrAnalysisOpen || !stellaGachaMode || !IsOpen("StellaToolbar") || !IsOpen("GachaTable"))
+            throw new Exception("Stella Sora back from analysis failed");
         if(L.ShowGachaNameControls){
             if(!IsOpen("GachaLanguage"))throw new Exception("Stella Sora name controls missing");
             GachaChinese.IsChecked=true;
@@ -940,12 +956,12 @@ namespace YostarDesktop {
     static StellaArchive BuildTestAzuproArchive(){
         var a=new StellaArchive{uid="DEMO-1005"};
         a.pools["1"]=new List<StellaDraw>{
-            new StellaDraw{id="a10014",type="anima",name="疑心",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
-            new StellaDraw{id="a10060",type="anima",name="宵祭り",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
-            new StellaDraw{id="a10068",type="anima",name="蒼鷹のトーテム",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
-            new StellaDraw{id="h101010",type="character",name="塗山小玉",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=5},
-            new StellaDraw{id="a10015",type="anima",name="暗星花",banner="桃花の契り",time="2026/11/26 19:19",storage="1",stars=3},
-            new StellaDraw{id="a10132",type="anima",name="木漏れ日の眼差し",banner="桃花の契り",time="2026/11/26 14:09",storage="1",stars=4}
+            new StellaDraw{id="a10062",type="anima",name="道を分かつとも",banner="焔心を秘めし刀",time="2026-12-17 12:20",storage="1",stars=3},
+            new StellaDraw{id="h199003",type="character",name="ノノ",banner="焔心を秘めし刀",time="2026-12-17 12:20",storage="1",stars=4},
+            new StellaDraw{id="a10068",type="anima",name="蒼鷹のトーテム",banner="桃花の契り",time="2026-11-26 19:19",storage="1",stars=3},
+            new StellaDraw{id="h101010",type="character",name="塗山小玉",banner="桃花の契り",time="2026-11-26 19:19",storage="1",stars=5},
+            new StellaDraw{id="a10015",type="anima",name="暗星花",banner="桃花の契り",time="2026-11-26 19:19",storage="1",stars=3},
+            new StellaDraw{id="a10132",type="anima",name="木漏れ日の眼差し",banner="桃花の契り",time="2026-11-26 14:09",storage="1",stars=4}
         };
         a.pools["2"]=new List<StellaDraw>{
             new StellaDraw{id="a10130",type="anima",name="メイドの羽休め",banner="花霞を胸に",time="2026/12/01 09:02",storage="2",stars=4},
@@ -959,7 +975,7 @@ namespace YostarDesktop {
         CheckAccountSwitch("AZUPRO_JP","azurpro","DEMO-1005");
         if(!IsOpen("Gacha"))throw new Exception("Azupro gacha button missing");
         AccountClick("Gacha");
-        if(!stellaGachaMode || !IsAzupro || !IsOpen("StellaToolbar") || GachaRows.Children.Count!=6)
+        if(!stellaGachaMode || !IsAzupro || !IsOpen("StellaToolbar") || !IsOpen("GachaAnalysisBtn") || GachaRows.Children.Count!=6)
             throw new Exception("Azupro gacha view did not render");
         if(L.ShowGachaAnalysis){
             if(!IsOpen("StellaStatsBar") || !AccountText("StellaStatsText").Text.Contains("已垫 3/90（71+ 软保底，不歪）"))
@@ -968,6 +984,18 @@ namespace YostarDesktop {
             throw new Exception("Azupro gacha analysis must be hidden in Ja/En");
         }
         Snapshot("yostar-azupro-gacha.png",1392,758);
+        AccountClick("GachaAnalysisBtn");
+        if(!ocrAnalysisOpen || !IsOpen("GachaAnalysisScroll") || IsOpen("StellaToolbar") || IsOpen("StellaStatsBar") ||
+           IsOpen("GachaTable") || Part<StackPanel>("GachaAnalysisRoot").Children.Count<4)
+            throw new Exception("Azupro gacha analysis view did not render");
+        Snapshot("yostar-azupro-analysis.png",1392,758);
+        GachaPools.SelectedIndex=1;
+        if(!ocrAnalysisOpen || stellaStorageId!="2" || !IsOpen("GachaAnalysisScroll"))
+            throw new Exception("Azupro analysis pool switch failed");
+        GachaPools.SelectedIndex=0;
+        AccountBack();
+        if(ocrAnalysisOpen || !stellaGachaMode || !IsOpen("StellaToolbar") || !IsOpen("GachaTable"))
+            throw new Exception("Azupro back from analysis failed");
         if(L.ShowGachaNameControls){
             if(!IsOpen("GachaLanguage"))throw new Exception("Azupro name controls missing");
             GachaChinese.IsChecked=true;
