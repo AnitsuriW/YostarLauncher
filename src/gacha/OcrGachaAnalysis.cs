@@ -441,6 +441,10 @@ namespace YostarDesktop {
         return null;
     }
 
+    public static bool IsStellaCharFace(string avatarKey){
+        return !String.IsNullOrEmpty(avatarKey) && avatarKey.StartsWith("nova:c",StringComparison.Ordinal);
+    }
+
     public static bool TryResolveRemote(string avatarKey,out string url,out string cachePath){
         url=null;
         cachePath=null;
@@ -449,8 +453,8 @@ namespace YostarDesktop {
             string id=avatarKey.Substring(5);
             var cm=StellaCharId.Match(id);
             if(cm.Success){
-                url=StellaHeadPrefix+cm.Groups[1].Value+"01_XL.webp";
-                cachePath=Path.Combine(Store.Profile,"images","stella-avatars",id+".webp");
+                url=StellaHeadPrefix+cm.Groups[1].Value+"01_S.webp";
+                cachePath=Path.Combine(Store.Profile,"images","stella-avatars",id+"_s.webp");
                 return true;
             }
             var dm=StellaDiscId.Match(id);
@@ -476,7 +480,7 @@ namespace YostarDesktop {
         using(var stream=File.OpenRead(path)){
             image.BeginInit();
             image.CacheOption=BitmapCacheOption.OnLoad;
-            image.DecodePixelWidth=64;
+            image.DecodePixelWidth=128;
             image.StreamSource=stream;
             image.EndInit();
             image.Freeze();
