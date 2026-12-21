@@ -9,15 +9,16 @@ An **unofficial** all-in-one Windows 11 desktop launcher for the Japanese PC edi
 > [!IMPORTANT]
 > **Unofficial Third-Party Project**: Yostar Launcher is an independent, community-made **unofficial** open-source launcher. It is not affiliated with, endorsed by, authorized by, or supported by Yostar, Inc. or any game developer, publisher, or rights holder (including Hypergryph / Studio Montagne, NEXON Games, Cat Food Studio, and Manjuu). Please do not contact official customer support regarding this launcher.
 
-![Yostar Launcher main window with the game switcher on the left and Blue Archive news and launch button on the right](images/Preview-en.png)
+![Yostar Launcher main window with the game switcher on the left and Stella Sora news and launch button on the right](images/Preview-en.png)
 
 ## Key features
 
 - **Five-in-one JP client hub**: Switch seamlessly between Japanese PC clients in a frameless dark WPF window, read official announcements rendered in each game's signature fonts, and download or update games with pause/resume support and a live hover progress card (transfer speed, size, and ETA).
 - **Native Yostar ID management**: Embedded WebView2 is used strictly for sign-in verification (with external default-browser support for Google OAuth so you don't have to re-enter credentials), while profile inspection, device removal, and transfer code copy/reissue all run in native dark WPF dialogs.
-- **Permanent local gacha archives**:
+- **Permanent local gacha archives & dark Gacha Analysis**:
   - **Arknights**: Incrementally syncs and archives pulls per UID on disk, preserving your full history well beyond the official 90-day retention window—including expired limited banners.
   - **Stella Sora & Azur Promilia**: Pure read-only Windows OCR capture (**zero simulated clicks/keystrokes, zero memory reading**), supporting live page-turn monitoring, batch screenshot drag-and-drop, and JSON import/export.
+  - **Built-in Gacha Analysis**: One-click dark analytics view for all three titles—computes luck rank, average pulls per top-rarity hit, game-accurate soft/hard pity and next-pull probabilities, multi-gold 10-pulls, per-banner colored progress bars, and on-demand local avatar caching.
 - **Automatic trilingual UI**: Follows your Windows display language out of the box (**English / 日本語 / 简体中文**), with optional Japanese/Chinese name switching and online dictionary updates.
 - **Verified self-updates**: Checks GitHub Releases, displays version diffs and Release Notes in a dark modal, verifies `SHA256SUMS.txt` before staging, and updates in place without touching your `data/`, `providers/`, or `runtime/` directories.
 
@@ -89,10 +90,17 @@ Open **Arknights → your nickname → Profile → Gacha History**. Page 1 appea
 3. Click **Start Monitor**, open 「ガチャ履歴」 in-game (or 「提供確率 → 履歴」 in *Azur Promilia*), and **turn the pages manually**. The launcher only captures read-only window frames and never sends simulated clicks or keystrokes. A soft chime plays on each captured page, and a warning appears if a page is skipped (use the speaker icon to mute).
 4. You can also click **Capture Page**, drag and drop multiple screenshots onto the panel, or use **Import JSON / Export JSON** (compatible with launcher backups and StellaDB / ssgacha files). Export a JSON backup before clicking **Clear**.
 
+### Gacha Analysis
+
+Click **Analysis** from the Gacha History screen of *Arknights*, *Stella Sora*, or *Azur Promilia* (available in all three UI languages) to inspect live analytics computed directly from your local archive with no extra files:
+
+- **Summary dashboard**: Luck rank, total pulls and top-rarity rate, average/min/max pull cost, game-accurate pity & next-pull probability (*Arknights* 51+ soft pity, *Stella Sora* featured pity + 120-pull banner recruit progress, *Azur Promilia* 71/61 soft/high pity & 100% featured guarantee), plus multi-gold, 1-pull, and rarity distribution tags.
+- **By-banner breakdown**: Reverse-chronological banner cards with color-coded pull bars, multi-gold highlight groups, *Stella Sora* UP / Off-banner badges, Show 5★ / Show 4★ toggle, Detailed / Compact density toggle, and on-demand cached avatars under `data/images/`.
+
 ### Names and dictionaries
 
-- In the **English** and **Simplified Chinese** interfaces, you can toggle between original Japanese names (`日本語`) and Chinese translations (`中文`), and refresh local dictionaries online via **Update Table** / **Update Dict** (keeping a `.bak` backup automatically).
-- The **Japanese** interface always displays original Japanese names cleanly. Pull count and pity summary bars for *Stella Sora* and *Azur Promilia* are shown only in the Simplified Chinese interface.
+- In the **English** and **Simplified Chinese** interfaces, you can toggle between original Japanese names (`日本語`) and Chinese translations (`中文`), and refresh local dictionaries online via **Update Table** / **Update Dict** (keeping a `.bak` backup automatically; *Azur Promilia* also syncs its portrait index dynamically).
+- The **Japanese** interface always displays original Japanese names cleanly. The inline single-line summary bar above the OCR history table is shown only in Simplified Chinese, while the dedicated **Analysis** view is available in all three languages.
 
 | Game | Bundled Dictionary | Upstream Data Sources |
 | --- | --- | --- |
