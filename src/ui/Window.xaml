@@ -58,18 +58,68 @@
     </Setter.Value>
    </Setter>
   </Style>
-  <Style x:Key="LauncherMenuItem" TargetType="MenuItem">
-   <Setter Property="Foreground" Value="White"/>
+  <Style x:Key="LauncherContextMenu" TargetType="ContextMenu">
+   <Setter Property="HasDropShadow" Value="False"/>
    <Setter Property="Background" Value="Transparent"/>
-   <Setter Property="Padding" Value="12,8"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Padding" Value="0"/>
+   <Setter Property="SnapsToDevicePixels" Value="True"/>
+   <Setter Property="UseLayoutRounding" Value="True"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ContextMenu">
+      <Border Name="MenuChrome" Margin="10" MinWidth="216" Background="#F51B1B1F" BorderBrush="#3C3C42"
+              BorderThickness="1" CornerRadius="12" Padding="6" Effect="{StaticResource Shadow}">
+       <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"/>
+      </Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="LauncherMenuSeparator" TargetType="Separator">
+   <Setter Property="Margin" Value="8,5"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Separator">
+      <Border Name="Line" Height="1" Background="#28FFFFFF" SnapsToDevicePixels="True"/>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="LauncherMenuItem" TargetType="MenuItem">
+   <Setter Property="Foreground" Value="#F0F0F4"/>
+   <Setter Property="Background" Value="Transparent"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Height" Value="36"/>
+   <Setter Property="Padding" Value="10,0"/>
    <Setter Property="Template">
     <Setter.Value>
      <ControlTemplate TargetType="MenuItem">
-      <Border Name="Body" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="6">
-       <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
+      <Border Name="Body" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="8" Margin="0,1">
+       <Grid>
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition Width="26"/>
+         <ColumnDefinition Width="*"/>
+         <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <ContentPresenter Name="IconHost" ContentSource="Icon" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+        <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"/>
+        <TextBlock Name="Shortcut" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="#8E929D"
+                   FontFamily="Segoe UI" FontSize="12" VerticalAlignment="Center" Margin="20,0,2,0"/>
+       </Grid>
       </Border>
       <ControlTemplate.Triggers>
-       <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Body" Property="Background" Value="#414141"/></Trigger>
+       <Trigger Property="IsHighlighted" Value="True">
+        <Setter TargetName="Body" Property="Background" Value="#2F2F37"/>
+        <Setter Property="Foreground" Value="White"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True">
+        <Setter TargetName="Body" Property="Background" Value="#3C3C46"/>
+       </Trigger>
+       <Trigger Property="IsEnabled" Value="False">
+        <Setter TargetName="Body" Property="Opacity" Value=".45"/>
+       </Trigger>
       </ControlTemplate.Triggers>
      </ControlTemplate>
     </Setter.Value>
@@ -244,7 +294,7 @@
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <TextBlock Name="DownloadTitle" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-       <TextBlock Name="DownloadHint" Grid.Column="1" Foreground="#8C9099" FontSize="11.5" VerticalAlignment="Center" Margin="8,0,0,0"/>
+       <TextBlock Name="DownloadHint" Grid.Column="1" Foreground="#8C9099" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
       </Grid>
      </Border>
      <StackPanel Margin="18,13,18,15">
@@ -277,11 +327,11 @@
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
         <Path Width="11" Height="14" Stretch="Uniform" Fill="#9A9FA8" VerticalAlignment="Center" Margin="0,0,6,0" Data="M7,0 L0,8.5 H5 L3.8,15 L11.5,6.2 H6.3 Z"/>
-        <TextBlock Name="DownloadSpeed" Foreground="#B4B8C0" FontSize="12.5" VerticalAlignment="Center"/>
+        <TextBlock Name="DownloadSpeed" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Center"/>
        </StackPanel>
        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
         <Path Width="13" Height="13" Stretch="Uniform" Stroke="#9A9FA8" StrokeThickness="1.4" Fill="Transparent" VerticalAlignment="Center" Margin="0,0,6,0" Data="M7,1 A6,6 0 1 1 6.99,1 Z M7,3.6 V7.2 L9.5,8.7"/>
-        <TextBlock Name="DownloadEta" Foreground="#B4B8C0" FontSize="12.5" VerticalAlignment="Center"/>
+        <TextBlock Name="DownloadEta" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Center"/>
        </StackPanel>
       </Grid>
      </StackPanel>
@@ -528,7 +578,7 @@
      <DockPanel Margin="0,14,0,8">
       <Button DockPanel.Dock="Right" Name="UpdateOpenRelease" Foreground="#6CCFFF" FontSize="12" Padding="6,2"
               Content="GitHub Release" VerticalAlignment="Center"/>
-      <TextBlock Name="UpdateNotesLabel" Foreground="#B4B8C0" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" Text="更新内容"/>
+      <TextBlock Name="UpdateNotesLabel" Foreground="#B4B8C0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Text="更新内容"/>
      </DockPanel>
      <Border Background="#131317" BorderBrush="#2D2D33" BorderThickness="1" CornerRadius="10" Padding="14,12">
       <ScrollViewer Name="UpdateNotesScroll" MaxHeight="210" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -538,7 +588,7 @@
      <StackPanel Name="UpdateProgressBox" Margin="0,14,0,0" Visibility="Collapsed">
       <DockPanel Margin="0,0,0,7">
        <TextBlock DockPanel.Dock="Right" Name="UpdateProgressMeta" Foreground="#B4B8C0" FontSize="12" VerticalAlignment="Center"/>
-       <TextBlock Name="UpdateProgressStatus" Foreground="#E6E7EB" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <TextBlock Name="UpdateProgressStatus" Foreground="#E6E7EB" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
       </DockPanel>
       <Border Name="UpdateProgressTrack" Height="8" CornerRadius="4" Background="#2E3136" ClipToBounds="True">
        <Border Name="UpdateProgressFill" HorizontalAlignment="Left" Width="0" CornerRadius="4">
@@ -551,7 +601,7 @@
        </Border>
       </Border>
      </StackPanel>
-     <TextBlock Name="UpdateErrorText" Foreground="#FF7B73" FontSize="12.5" LineHeight="19" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
+     <TextBlock Name="UpdateErrorText" Foreground="#FF7B73" FontSize="13" LineHeight="19" TextWrapping="Wrap" Margin="0,12,0,0" Visibility="Collapsed"/>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
       <Button Name="UpdateLater" Content="稍后提醒" MinWidth="92" Height="36" Padding="16,0" Margin="0,0,10,0"
               Background="#2E2E34" Foreground="White" FontSize="13" HorizontalContentAlignment="Center"/>
@@ -599,7 +649,7 @@
       <TextBlock Name="AppDialogTitle" FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"
                  TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
      </DockPanel>
-     <TextBlock Name="AppDialogMessage" Foreground="#D2D3D8" FontSize="13.5" LineHeight="22" TextWrapping="Wrap" Margin="48,10,4,0"/>
+     <TextBlock Name="AppDialogMessage" Foreground="#D2D3D8" FontSize="14" LineHeight="22" TextWrapping="Wrap" Margin="48,10,4,0"/>
      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,24,0,0">
       <Button Name="AppDialogCancel" Content="取消" MinWidth="84" Height="36" Padding="16,0" Margin="0,0,10,0"
               Background="#2E2E34" Foreground="White" FontSize="13" HorizontalContentAlignment="Center"/>
