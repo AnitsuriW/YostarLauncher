@@ -122,7 +122,7 @@ namespace YostarDesktop {
             header.Children.Add(new TextBlock{Text=title??L.AppName,FontSize=16,FontWeight=FontWeights.SemiBold,
                 Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center});
             stack.Children.Add(header);
-            stack.Children.Add(new TextBlock{Text=message??"",Foreground=BrushOf("#D2D3D8"),FontSize=13.5,
+            stack.Children.Add(new TextBlock{Text=message??"",Foreground=BrushOf("#D2D3D8"),FontSize=14,
                 LineHeight=22,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(46,10,4,0)});
             var ok=new Button{Content=L.Ok,MinWidth=88,Height=36,Padding=new Thickness(18,0,18,0),
                 HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,22,0,0),

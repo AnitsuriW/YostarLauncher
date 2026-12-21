@@ -7,12 +7,13 @@ using System.Net.Http;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace YostarDesktop {
  internal sealed class StellaItem {
-    public string id,type,jp,cn;
+    public string id,type,jp,cn,icon;
     public int stars;
  }
  internal sealed class StellaStorage {
@@ -64,6 +65,7 @@ namespace YostarDesktop {
                         if(item==null || String.IsNullOrWhiteSpace(item.jp))continue;
                         item.jp=item.jp.Trim();
                         if(item.cn!=null)item.cn=item.cn.Trim();
+                        if(item.icon!=null)item.icon=item.icon.Trim();
                         catalog.Items.Add(item);
                         if(!catalog.itemByJp.ContainsKey(item.jp))catalog.itemByJp[item.jp]=item;
                         if(!String.IsNullOrWhiteSpace(item.id) && !catalog.itemById.ContainsKey(item.id))catalog.itemById[item.id]=item;
@@ -114,6 +116,12 @@ namespace YostarDesktop {
         if(item==null && !String.IsNullOrWhiteSpace(jp))itemByJp.TryGetValue(jp.Trim(),out item);
         if(chinese && item!=null && !String.IsNullOrWhiteSpace(item.cn))return item.cn;
         return item!=null?item.jp:(jp??"");
+    }
+
+    public string ResolveIcon(string id,string jp){
+        StellaItem item=FindItemById(id);
+        if(item==null && !String.IsNullOrWhiteSpace(jp))itemByJp.TryGetValue(jp.Trim(),out item);
+        return item!=null && !String.IsNullOrWhiteSpace(item.icon)?item.icon:null;
     }
 
     public string DisplayBanner(string jp,bool chinese){
@@ -377,8 +385,9 @@ namespace YostarDesktop {
               .Append(",\"type\":").Append(j.Serialize(it.type))
               .Append(",\"stars\":").Append(it.stars)
               .Append(",\"jp\":").Append(j.Serialize(it.jp))
-              .Append(",\"cn\":").Append(j.Serialize(it.cn))
-              .Append(i+1<data.items.Length?"},\n":"}\n");
+              .Append(",\"cn\":").Append(j.Serialize(it.cn));
+            if(!String.IsNullOrWhiteSpace(it.icon))sb.Append(",\"icon\":").Append(j.Serialize(it.icon));
+            sb.Append(i+1<data.items.Length?"},\n":"}\n");
         }
         sb.Append("  ],\n  \"storages\": [\n");
         for(int i=0;i<data.storages.Length;i++){
@@ -496,6 +505,14 @@ namespace YostarDesktop {
 
  internal sealed class AzuproCatalogUpdate {
     const string Source="https://raw.githubusercontent.com/X-Zero-L/AzurPromiliaData/main/";
+    const string PortraitCatalogUrl="https://raw.githubusercontent.com/MaratangNearl/azupro_gacha_simulator/main/public/catalog.js";
+    const string PortraitNamesUrl="https://raw.githubusercontent.com/MaratangNearl/azupro_gacha_simulator/main/public/locales/names.js";
+    static readonly Regex SafeIconFile=new Regex(@"^[a-z0-9-]+\.(webp|png|jpg)$",RegexOptions.Compiled);
+    static readonly Regex CharDefRx=new Regex(@"character\(\s*'([a-z0-9-]+)'\s*,\s*\d+(?:\s*,\s*'([a-z0-9]+)')?\s*\)",RegexOptions.Compiled);
+    static readonly Regex ExplicitImgRx=new Regex(@"id\s*:\s*'([a-z0-9-]+)'[^\{\}]{0,160}?image\s*:\s*'/(?:[a-z0-9_-]+/)*([a-z0-9-]+\.(?:webp|png|jpg))'",RegexOptions.Compiled);
+    static readonly Regex NameEntryRx=new Regex(@"(?:'([a-z0-9-]+)'|\b([a-z][a-z0-9-]*))\s*:\s*\{([^\{\}]+)\}",RegexOptions.Compiled);
+    static readonly Regex JaNameRx=new Regex(@"\bja\s*:\s*'([^']+)'",RegexOptions.Compiled);
+    static readonly Regex CnNameRx=new Regex(@"'zh-Hans'\s*:\s*'([^']+)'",RegexOptions.Compiled);
     static readonly HttpClient client=StellaCatalogUpdate.CreateClient();
 
     [DataContract] sealed class TableRow {
@@ -533,18 +550,78 @@ namespace YostarDesktop {
         return null;
     }
 
+    internal static Dictionary<string,string> ParsePortraitIndex(string catalogJs,string namesJs){
+        var index=new Dictionary<string,string>(StringComparer.Ordinal);
+        if(String.IsNullOrEmpty(catalogJs) || String.IsNullOrEmpty(namesJs))return index;
+        var slugToFile=new Dictionary<string,string>(StringComparer.Ordinal);
+        foreach(Match m in CharDefRx.Matches(catalogJs)){
+            string slug=m.Groups[1].Value;
+            string ext=m.Groups[2].Success && !String.IsNullOrEmpty(m.Groups[2].Value)?m.Groups[2].Value:"webp";
+            string file=slug+"."+ext;
+            if(SafeIconFile.IsMatch(file) && !slugToFile.ContainsKey(slug))slugToFile[slug]=file;
+        }
+        foreach(Match m in ExplicitImgRx.Matches(catalogJs)){
+            string slug=m.Groups[1].Value;
+            string file=m.Groups[2].Value;
+            if(SafeIconFile.IsMatch(file) && !slugToFile.ContainsKey(slug))slugToFile[slug]=file;
+        }
+        foreach(Match m in NameEntryRx.Matches(namesJs)){
+            string slug=m.Groups[1].Success?m.Groups[1].Value:m.Groups[2].Value;
+            string file;
+            if(!slugToFile.TryGetValue(slug,out file))continue;
+            string body=m.Groups[3].Value;
+            var jaM=JaNameRx.Match(body);
+            if(jaM.Success && !String.IsNullOrWhiteSpace(jaM.Groups[1].Value)){
+                string k="jp:"+jaM.Groups[1].Value.Trim().Normalize(NormalizationForm.FormKC);
+                if(!index.ContainsKey(k))index[k]=file;
+            }
+            var cnM=CnNameRx.Match(body);
+            if(cnM.Success && !String.IsNullOrWhiteSpace(cnM.Groups[1].Value)){
+                string k="cn:"+cnM.Groups[1].Value.Trim();
+                if(!index.ContainsKey(k))index[k]=file;
+            }
+        }
+        return index;
+    }
+
+    async Task<Dictionary<string,string>> TryLoadPortraitIndex(){
+        try{
+            var catT=fetch(PortraitCatalogUrl);
+            var namesT=fetch(PortraitNamesUrl);
+            await Task.WhenAll(catT,namesT).ConfigureAwait(false);
+            string catJs=Encoding.UTF8.GetString(catT.Result);
+            string namesJs=Encoding.UTF8.GetString(namesT.Result);
+            return ParsePortraitIndex(catJs,namesJs);
+        }catch(Exception){
+            return new Dictionary<string,string>(StringComparer.Ordinal);
+        }
+    }
+
+    static string LookupIcon(Dictionary<string,string> portraitIndex,StellaCatalog existing,string itemId,string jp,string cn){
+        string file=null;
+        if(portraitIndex!=null && portraitIndex.Count>0){
+            if(!String.IsNullOrWhiteSpace(jp))portraitIndex.TryGetValue("jp:"+jp.Trim().Normalize(NormalizationForm.FormKC),out file);
+            if(String.IsNullOrEmpty(file) && !String.IsNullOrWhiteSpace(cn))portraitIndex.TryGetValue("cn:"+cn.Trim(),out file);
+        }
+        if(String.IsNullOrEmpty(file) && existing!=null)file=existing.ResolveIcon(itemId,jp);
+        return !String.IsNullOrEmpty(file) && SafeIconFile.IsMatch(file)?file:null;
+    }
+
     public async Task<string> Run(){
+        var existing=StellaCatalog.Load(path,StellaCatalog.AzuproDefaultStorages);
         var jpHeroT=LoadTable("JP/tables/hero.json");
         var cnHeroT=LoadTable("CN/tables/hero.json");
         var jpSoulT=LoadTable("JP/tables/soulessence.json");
         var cnSoulT=LoadTable("CN/tables/soulessence.json");
         var jpGachaT=LoadTable("JP/tables/gacha.json");
         var cnGachaT=LoadTable("CN/tables/gacha.json");
-        await Task.WhenAll(jpHeroT,cnHeroT,jpSoulT,cnSoulT,jpGachaT,cnGachaT).ConfigureAwait(false);
+        var portraitT=TryLoadPortraitIndex();
+        await Task.WhenAll(jpHeroT,cnHeroT,jpSoulT,cnSoulT,jpGachaT,cnGachaT,portraitT).ConfigureAwait(false);
 
         var jpHero=jpHeroT.Result;var cnHero=cnHeroT.Result;
         var jpSoul=jpSoulT.Result;var cnSoul=cnSoulT.Result;
         var jpGacha=jpGachaT.Result;var cnGacha=cnGachaT.Result;
+        var portraitIndex=portraitT.Result;
         if(jpHero==null || jpHero.rows==null || jpSoul==null || jpSoul.rows==null || jpGacha==null || jpGacha.rows==null)
             throw new InvalidDataException("Incomplete Azur Promilia tables");
 
@@ -569,7 +646,9 @@ namespace YostarDesktop {
             int stars=r.rarity+1;
             if(String.IsNullOrWhiteSpace(jp) || stars<3 || stars>5 || !seenJp.Add(jp))continue;
             string cn;cnHeroMap.TryGetValue(r.id,out cn);
-            itemList.Add(new StellaItem{id="h"+r.id,type="character",stars=stars,jp=jp,cn=cn});
+            string id="h"+r.id;
+            string icon=LookupIcon(portraitIndex,existing,id,jp,cn);
+            itemList.Add(new StellaItem{id=id,type="character",stars=stars,jp=jp,cn=cn,icon=icon});
             heroCount++;
         }
         foreach(var r in jpSoul.rows.OrderBy(x=>x.id)){
@@ -577,7 +656,9 @@ namespace YostarDesktop {
             int stars=r.rarity+1;
             if(String.IsNullOrWhiteSpace(jp) || stars<3 || stars>5 || !seenJp.Add(jp))continue;
             string cn;cnSoulMap.TryGetValue(r.id,out cn);
-            itemList.Add(new StellaItem{id="a"+r.id,type="anima",stars=stars,jp=jp,cn=cn});
+            string id="a"+r.id;
+            string icon=LookupIcon(portraitIndex,existing,id,jp,cn);
+            itemList.Add(new StellaItem{id=id,type="anima",stars=stars,jp=jp,cn=cn,icon=icon});
             soulCount++;
         }
         var bannerList=new List<StellaBanner>();
