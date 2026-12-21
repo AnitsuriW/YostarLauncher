@@ -20,7 +20,6 @@ using DrawingPath=System.Windows.Shapes.Path;
 
 [assembly:AssemblyTitle(YostarDesktop.L.AppName)]
 [assembly:AssemblyProduct(YostarDesktop.L.AppName)]
-[assembly:AssemblyVersion("1.2.5.0")]
 
 namespace YostarDesktop {
  internal sealed partial class Desktop {

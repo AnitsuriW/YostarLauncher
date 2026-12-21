@@ -1,7 +1,28 @@
-param([Parameter(Mandatory)][string]$Target,[string[]]$Resources=@(),[switch]$TestYostarId)
+param(
+    [Parameter(Mandatory)][string]$Target,
+    [string[]]$Resources=@(),
+    [switch]$TestYostarId,
+    [string]$Version
+)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot
 & (Join-Path $PSScriptRoot 'webview.ps1')
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    try {
+        $tag = (& git -C $root describe --tags --abbrev=0 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($tag)) {
+            $candidate = $tag.Trim().TrimStart('v','V')
+            if ($candidate -match '^\d+\.\d+\.\d+$') { $Version = $candidate }
+        }
+    } catch {}
+}
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = '1.2.5' }
+$Version = $Version.Trim().TrimStart('v','V')
+if ($Version -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Invalid SemVer version '$Version'. Expected x.y.z"
+}
+
 $framework = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
 $refs = @('System.Windows.Forms.dll','System.Web.Extensions.dll','System.Net.Http.dll','System.Xaml.dll','System.Runtime.Serialization.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll')
@@ -17,10 +38,21 @@ $refArgs = $refs | ForEach-Object { '/reference:' + $_ }
 $src=Join-Path $root 'src'
 $refArgs += "/resource:$src\account\account-read.js,account-read.js"
 $refArgs += "/resource:$root\config\operator-keys.json,operator-keys.json"
-$sources = 'app/Localization.cs','app/Fonts.cs','app/Sunset.cs','app/SelfUpdate.cs','app/Start.cs','app/Content.cs','app/Artwork.cs','app/Logos.cs','app/Updates.cs','account/YostarId.cs','account/AccountPanel.cs','gacha/ArkGachaStore.cs','gacha/ArkGachaAnalysis.cs','gacha/ArkGachaAnalysisView.cs','gacha/OcrGachaAnalysis.cs','gacha/OcrGachaAnalysisView.cs','gacha/Gacha.cs','gacha/OperatorUpdate.cs','gacha/StellaCatalog.cs','gacha/StellaOcr.cs','gacha/AzuproOcr.cs','gacha/StellaGachaStore.cs','gacha/StellaGacha.cs' | ForEach-Object { Join-Path $src $_ }
+$sources = @('app/Localization.cs','app/Fonts.cs','app/Sunset.cs','app/SelfUpdate.cs','app/Start.cs','app/Content.cs','app/Artwork.cs','app/Logos.cs','app/Updates.cs','account/YostarId.cs','account/AccountPanel.cs','gacha/ArkGachaStore.cs','gacha/ArkGachaAnalysis.cs','gacha/ArkGachaAnalysisView.cs','gacha/OcrGachaAnalysis.cs','gacha/OcrGachaAnalysisView.cs','gacha/Gacha.cs','gacha/OperatorUpdate.cs','gacha/StellaCatalog.cs','gacha/StellaOcr.cs','gacha/AzuproOcr.cs','gacha/StellaGachaStore.cs','gacha/StellaGacha.cs' | ForEach-Object { Join-Path $src $_ })
 if ($TestYostarId) {
     $sources += Join-Path $root 'tests\test_yostar_id.cs'
     $refArgs += '/main:YostarDesktop.YostarId'
 }
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /nowarn:0649 "/out:$target" "/win32icon:$root\assets\app.ico" $refArgs $Resources $sources
-if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }
+
+$versionFile = Join-Path ([IO.Path]::GetTempPath()) ("YostarLauncher.Version." + [guid]::NewGuid().ToString('N') + '.cs')
+try {
+    $versionCode = "using System.Reflection;`r`n[assembly:AssemblyVersion(`"$Version.0`")]`r`n[assembly:AssemblyFileVersion(`"$Version.0`")]`r`n"
+    [IO.File]::WriteAllText($versionFile, $versionCode, (New-Object System.Text.UTF8Encoding($false)))
+    $sources += $versionFile
+    & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /nowarn:0649 "/out:$target" "/win32icon:$root\assets\app.ico" $refArgs $Resources $sources
+    if ($LASTEXITCODE -ne 0) { throw 'Desktop build failed' }
+} finally {
+    if (Test-Path -LiteralPath $versionFile) {
+        Remove-Item -LiteralPath $versionFile -Force -ErrorAction SilentlyContinue
+    }
+}

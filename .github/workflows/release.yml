@@ -1,0 +1,124 @@
+name: Build & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (SemVer, e.g. 2.0.0 or v2.0.0)'
+        required: true
+        type: string
+      release_notes:
+        description: 'Release notes (optional; leave blank to auto-generate from commits/PRs)'
+        required: false
+        type: string
+        default: ''
+      draft:
+        description: 'Save as draft release instead of publishing immediately'
+        required: false
+        type: boolean
+        default: false
+      prerelease:
+        description: 'Mark as pre-release'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate version
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $ver = $env:INPUT_VERSION.Trim().TrimStart('v', 'V')
+          if ($ver -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Invalid SemVer version '$env:INPUT_VERSION'. Expected x.y.z (e.g. 2.0.0)."
+          }
+          "VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TAG=v$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Target release: v$ver (AssemblyVersion $ver.0)"
+
+      - name: Build and package release archive
+        shell: powershell
+        run: |
+          & .\scripts\package.ps1 -Version $env:VERSION -SkipFonts
+
+      - name: Verify executable version and SHA-256 checksum
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path '.\Yostar Launcher.exe'
+          $fv = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
+          Write-Host "Built PE FileVersion: $fv"
+          if ($fv -ne "$env:VERSION.0") {
+            throw "Expected FileVersion $env:VERSION.0, got $fv"
+          }
+          $zipPath = "work\release\YostarLauncher-v$env:VERSION.zip"
+          $sumsPath = "work\release\SHA256SUMS.txt"
+          if (!(Test-Path $zipPath) -or !(Test-Path $sumsPath)) {
+            throw "Missing release artifacts in work\release"
+          }
+          $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sumsText = (Get-Content $sumsPath -Raw).Trim()
+          if (-not $sumsText.StartsWith($actual)) {
+            throw "SHA256SUMS.txt mismatch: expected $actual, got $sumsText"
+          }
+          Write-Host "Verified $zipPath ($actual)"
+
+      - name: Create or update GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          IS_DRAFT: ${{ inputs.draft }}
+          IS_PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          $tag = $env:TAG
+          $ver = $env:VERSION
+          $zipPath = "work\release\YostarLauncher-v$ver.zip"
+          $sumsPath = "work\release\SHA256SUMS.txt"
+          $title = "Yostar Launcher $tag"
+
+          $notesFile = $null
+          if (-not [string]::IsNullOrWhiteSpace($env:RELEASE_NOTES)) {
+            $notesFile = Join-Path $env:RUNNER_TEMP "release-notes-$ver.md"
+            [IO.File]::WriteAllText($notesFile, $env:RELEASE_NOTES, (New-Object System.Text.UTF8Encoding($false)))
+          }
+
+          $exists = $false
+          & gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+
+          if ($exists) {
+            Write-Host "Release $tag already exists; uploading updated assets and metadata..."
+            & gh release upload $tag $zipPath $sumsPath --clobber
+            if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+
+            $editArgs = @('release', 'edit', $tag, '--title', $title)
+            if ($notesFile) { $editArgs += @('--notes-file', $notesFile) }
+            if ($env:IS_DRAFT -eq 'true') { $editArgs += '--draft' } else { $editArgs += '--draft=false' }
+            if ($env:IS_PRERELEASE -eq 'true') { $editArgs += '--prerelease' } else { $editArgs += '--prerelease=false' }
+            & gh @editArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release edit failed" }
+          } else {
+            Write-Host "Creating new release $tag..."
+            $createArgs = @('release', 'create', $tag, $zipPath, $sumsPath, '--title', $title, '--target', $env:GITHUB_SHA)
+            if ($notesFile) {
+              $createArgs += @('--notes-file', $notesFile)
+            } else {
+              $createArgs += '--generate-notes'
+            }
+            if ($env:IS_DRAFT -eq 'true') { $createArgs += '--draft' }
+            if ($env:IS_PRERELEASE -eq 'true') { $createArgs += '--prerelease' }
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }

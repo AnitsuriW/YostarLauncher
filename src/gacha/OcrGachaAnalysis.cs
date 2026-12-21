@@ -372,7 +372,7 @@ namespace YostarDesktop {
             AllowAutoRedirect=false,
             AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
         }){Timeout=TimeSpan.FromSeconds(12),MaxResponseContentBufferSize=2*1024*1024};
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("YostarLauncher/1.2.5");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(SelfUpdater.UserAgent);
         return client;
     }
 

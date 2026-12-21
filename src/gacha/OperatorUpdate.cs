@@ -26,7 +26,7 @@ namespace YostarDesktop {
             UseCookies=false,AllowAutoRedirect=false,
             AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
         }){Timeout=TimeSpan.FromSeconds(60),MaxResponseContentBufferSize=64*1024*1024};
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("YostarLauncher/1.2.5");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(SelfUpdater.UserAgent);
     }
     // csc.exe builds without TargetFramework 4.7+ default to SSL 3.0 / TLS 1.0, which GitHub rejects.
     internal static void EnsureTls(){

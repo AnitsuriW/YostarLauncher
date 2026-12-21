@@ -85,6 +85,10 @@ namespace YostarDesktop {
         get {return Assembly.GetExecutingAssembly().GetName().Version.ToString(3);}
     }
 
+    public static string UserAgent {
+        get {return "YostarLauncher/"+CurrentVersionString;}
+    }
+
     public static Version CurrentVersion {
         get {return Store.VersionNumber(CurrentVersionString);}
     }

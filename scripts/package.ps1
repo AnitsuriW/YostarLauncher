@@ -1,20 +1,26 @@
 param(
     [string]$Version,
     [string]$OutDir,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$SkipFonts
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
-    $startCs = Get-Content (Join-Path $root 'src\app\Start.cs') -Raw -Encoding UTF8
-    if ($startCs -match '\[assembly:AssemblyVersion\("(\d+\.\d+\.\d+)(?:\.\d+)?"\)\]') {
-        $Version = $Matches[1]
-    } else {
-        throw 'Could not determine version from src\app\Start.cs'
-    }
+    try {
+        $tag = (& git -C $root describe --tags --abbrev=0 2>$null)
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($tag)) {
+            $candidate = $tag.Trim().TrimStart('v','V')
+            if ($candidate -match '^\d+\.\d+\.\d+$') { $Version = $candidate }
+        }
+    } catch {}
 }
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = '1.2.5'
+}
+$Version = $Version.Trim().TrimStart('v','V')
 if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     throw "Invalid SemVer version '$Version'. Expected x.y.z"
 }
@@ -24,7 +30,9 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 }
 
 if (-not $SkipBuild) {
-    & (Join-Path $PSScriptRoot 'build.ps1')
+    $buildArgs = @{ Version = $Version }
+    if ($SkipFonts) { $buildArgs['SkipFonts'] = $true }
+    & (Join-Path $PSScriptRoot 'build.ps1') @buildArgs
     if ($LASTEXITCODE -ne 0) {
         throw 'Build failed'
     }

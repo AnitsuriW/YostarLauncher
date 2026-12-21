@@ -29,7 +29,7 @@ namespace YostarDesktop {
             UseCookies=false,AllowAutoRedirect=false,
             AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate
         }){Timeout=TimeSpan.FromSeconds(10),MaxResponseContentBufferSize=1024*1024};
-        c.DefaultRequestHeaders.UserAgent.ParseAdd("YostarLauncher/1.2.5");
+        c.DefaultRequestHeaders.UserAgent.ParseAdd(SelfUpdater.UserAgent);
         return c;
     }
 
