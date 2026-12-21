@@ -70,7 +70,7 @@ Click **Log In** in the upper-right corner to complete email verification and hu
 - **Google sign-in**: Clicking Google sign-in opens the official authorization flow in your **system default browser**, letting you authorize with an already signed-in Google account. Once the browser shows 「認証完了」, press `Ctrl+L` then `Ctrl+C` to copy the full URL, return to the launcher, and click **Paste from Clipboard & Sign In** (or choose **Use Built-in Window** at any time). Never share the callback URL with anyone.
 - **Device & transfer code management**: Remove old signed-in devices, copy your Game User ID and transfer code, or **Reissue** a transfer code directly through native confirmation dialogs. Double-check the game title and UID before confirming—**reissuing a transfer code immediately invalidates the previous code**.
 - **Sign Out**: Clears only the launcher's dedicated WebView2 session. Your local gacha archives, installed games, and external browser sessions remain untouched.
-- **Top-Up Center**: Opens the official [Yostar Top-Up Center](https://payment.yostar.co.jp/) in your default browser. Verify the displayed account before completing any purchase.
+- **Top-Up Center**: Opens the official [Japanese Yostar Top-Up Center](https://payment.yostar.co.jp/) in your default browser. Verify the displayed account before completing any purchase.
 
 ## Gacha history
 
