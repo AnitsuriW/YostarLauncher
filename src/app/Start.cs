@@ -40,10 +40,10 @@ namespace YostarDesktop {
     }
     static readonly Dictionary<string,ActionButtonStyle> ActionStyles=new Dictionary<string,ActionButtonStyle>{
         {"AZUPRO_JP",new ActionButtonStyle{Margin=new Thickness(110,27,38,25),FontSize=16,JaFontSize=14.5,NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor="#0A1A36",ShadowBlur=6,ShadowOpacity=0.85}},
-        {"Arknights_JP",new ActionButtonStyle{Margin=new Thickness(22,17,76,27),FontSize=18.5,JaFontSize=16.5,NormalColor="#070B0E",HoverColor="#00B8FF"}},
-        {"StellaSora_JP",new ActionButtonStyle{Margin=new Thickness(58,22,58,22),FontSize=18.5,JaFontSize=16.5,NormalColor="#233A68",HoverColor="#FFFFFF"}},
-        {"BlueArchive_JP",new ActionButtonStyle{Margin=new Thickness(40,22,40,22),FontSize=18.5,JaFontSize=16.5,NormalColor="#3B2314",HoverColor="#243F5E"}},
-        {"MajSoul_JP",new ActionButtonStyle{Margin=new Thickness(48,24,48,24),FontSize=18.5,JaFontSize=16.5,NormalColor="#6B2414",HoverColor="#6B2414",ShadowColor="#FFF9EC",ShadowBlur=5,ShadowOpacity=0.95}}
+        {"Arknights_JP",new ActionButtonStyle{Margin=new Thickness(20,15,76,25),FontSize=25,JaFontSize=22.5,NormalColor="#070B0E",HoverColor="#00B8FF"}},
+        {"StellaSora_JP",new ActionButtonStyle{Margin=new Thickness(52,18,52,18),FontSize=28,JaFontSize=24.5,NormalColor="#233A68",HoverColor="#FFFFFF"}},
+        {"BlueArchive_JP",new ActionButtonStyle{Margin=new Thickness(34,20,34,20),FontSize=24,JaFontSize=22,NormalColor="#3B2314",HoverColor="#243F5E"}},
+        {"MajSoul_JP",new ActionButtonStyle{Margin=new Thickness(44,22,44,22),FontSize=25,JaFontSize=22.5,NormalColor="#6B2414",HoverColor="#6B2414",ShadowColor="#FFF9EC",ShadowBlur=5,ShadowOpacity=0.95}}
     };
     BitmapSource startArt,hoverArt,actionArt,actionHoverArt;
     Game active,installDialogGame;
@@ -1289,21 +1289,22 @@ namespace YostarDesktop {
         if(Get<Border>("DownloadCard").Visibility!=Visibility.Collapsed)
             throw new Exception("Download hover card did not hide");
         var sheetVis=new DrawingVisual();
-        int sheetW=280*3+20,sheetH=games.Length*100+20;
+        int sheetW=280*4+20,sheetH=games.Length*100+20;
         using(var dc=sheetVis.RenderOpen()){
             dc.DrawRectangle(BrushOf("#1A1A22"),null,new Rect(0,0,sheetW,sheetH));
             for(int r=0;r<games.Length;r++){
                 Select(games[r]);
                 WaitForLogo();
-                isPlayReady=false;
                 var states=new[]{
-                    Tuple.Create(L.T("安装","インストール","Install"),false),
-                    Tuple.Create(L.T("安装","インストール","Install"),true),
-                    Tuple.Create(L.F("检查文件 {0}%","ファイル確認中 {0}%","Checking {0}%",67),false)
+                    Tuple.Create(true,"",false),
+                    Tuple.Create(false,L.T("安装","インストール","Install"),false),
+                    Tuple.Create(false,L.T("安装","インストール","Install"),true),
+                    Tuple.Create(false,L.F("检查文件 {0}%","ファイル確認中 {0}%","Checking {0}%",67),false)
                 };
                 for(int c=0;c<states.Length;c++){
-                    Text("PlayLabel").Text=states[c].Item1;
-                    UpdatePlayFace(states[c].Item2);
+                    isPlayReady=states[c].Item1;
+                    Text("PlayLabel").Text=states[c].Item2;
+                    UpdatePlayFace(states[c].Item3);
                     var pbtn=Btn("Play");
                     pbtn.Measure(new Size(264,84));
                     pbtn.Arrange(new Rect(0,0,264,84));
