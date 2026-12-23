@@ -541,6 +541,9 @@ namespace YostarDesktop {
     }
 
     static void CheckInstallDialogAndButtons(){
+        string arkDict=Path.Combine(Store.Root,"dicts","arknights-i18n.json");
+        if(!File.Exists(arkDict) || OperatorName.Load(arkDict).Count<400)
+            throw new Exception("Bundled arknights-i18n.json missing or incomplete");
         var gamesList=Store.Read<Game[]>(Path.Combine(Store.Root,"config","games.json"));
         foreach(var g in gamesList){
             string startPath=Path.Combine(Store.Root,"assets",g.id,"start.png");

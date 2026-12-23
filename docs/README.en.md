@@ -104,7 +104,7 @@ Click **Analysis** from the Gacha History screen of *Arknights*, *Stella Sora*, 
 
 | Game | Bundled Dictionary | Upstream Data Sources |
 | --- | --- | --- |
-| Arknights | [character-i18n-new.json](../dicts/character-i18n-new.json) | [AK-Dataknights](https://github.com/MusicOnline/AK-Dataknights) · [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) |
+| Arknights | [arknights-i18n.json](../dicts/arknights-i18n.json) | [AK-Dataknights](https://github.com/MusicOnline/AK-Dataknights) · [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) |
 | Stella Sora | [stella-i18n.json](../dicts/stella-i18n.json) | [StellaSoraData](https://github.com/Hiro420/StellaSoraData) |
 | Azur Promilia | [azupro-i18n.json](../dicts/azupro-i18n.json) | [AzurPromiliaData](https://github.com/X-Zero-L/AzurPromiliaData) |
 

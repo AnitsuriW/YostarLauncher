@@ -87,7 +87,7 @@ namespace YostarDesktop {
     RadioButton GachaChinese {get{return Part<RadioButton>("GachaChinese");}}
     RadioButton GachaJapanese {get{return Part<RadioButton>("GachaJapanese");}}
     Dictionary<string,string> operatorNames;
-    static readonly string OperatorFile=Path.Combine(Store.Root,"dicts","character-i18n-new.json");
+    static readonly string OperatorFile=Path.Combine(Store.Root,"dicts","arknights-i18n.json");
     OperatorUpdate nameUpdate;
     GachaDraw[] gachaDraws;
     bool settingPools;
@@ -156,7 +156,7 @@ namespace YostarDesktop {
         GachaChinese.IsEnabled=operatorNames.Count>0;
         GachaChinese.ToolTip=GachaChinese.IsEnabled
             ? L.T("未收录的干员保留日文原名","未登録のオペレーターは日本語名のまま表示します","Unmapped operators keep their Japanese name")
-            : L.T("未能读取 dicts/character-i18n-new.json，请检查文件后刷新。","dicts/character-i18n-new.json を読み込めませんでした。ファイルを確認して更新してください。","Could not load dicts/character-i18n-new.json. Check file and refresh.");
+            : L.T("未能读取 dicts/arknights-i18n.json，请检查文件后刷新。","dicts/arknights-i18n.json を読み込めませんでした。ファイルを確認して更新してください。","Could not load dicts/arknights-i18n.json. Check file and refresh.");
         var choice=Store.Config.gachaChineseNames && GachaChinese.IsEnabled?GachaChinese:GachaJapanese;
         choice.IsChecked=true;
         Visible("GachaLanguage",true);
