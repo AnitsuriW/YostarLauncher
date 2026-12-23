@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from seed import Package, ROOT, retired_games
 
 def link(source, target):
@@ -94,9 +95,13 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
 
 if __name__=='__main__':
     retired = retired_games()
+    requested = set(sys.argv[1:])
+    known = {game['id'] for game in json.loads((ROOT/'config/games.json').read_text('utf8'))}
+    targets = [tag for tag in sys.argv[1:] if tag in known] if requested else [
+        game['id'] for game in json.loads((ROOT/'config/games.json').read_text('utf8'))
+    ]
     built = 0
-    for game in json.loads((ROOT/'config/games.json').read_text('utf8')):
-        tag = game['id']
+    for tag in targets:
         if tag in retired:
             print('Skipping retired game:', tag)
             continue
@@ -105,6 +110,10 @@ if __name__=='__main__':
             continue
         build(tag)
         built += 1
-    if built == 0:
+    if requested:
+        for tag in sys.argv[1:]:
+            if tag not in known:
+                print('Skipping unknown game:', tag)
+    elif built == 0:
         raise RuntimeError('No installed *_JP_Gamelauncher found next to YostarLauncher')
 

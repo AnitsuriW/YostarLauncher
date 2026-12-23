@@ -4,20 +4,27 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace YostarDesktop {
  public sealed class Transfer {
-    public string state,reason,version;
+    public string state,reason,version,filePath;
     public int percent;
     public long? received,total;
+    public bool IsLauncherInstaller;
     internal string PauseFile;
+    internal CancellationTokenSource CancelSource;
     public double BytesPerSec;
-    public bool CanPause {get{return state!="installing" && state!="pausing";}}
+    public bool CanPause {get{return state!="installing" && state!="pausing" && state!="verifying";}}
     public double Ratio {
         get {
-            if(state=="installing")return 1.0;
+            if(state=="installing" || state=="verifying")return 1.0;
             if(received.HasValue && total.HasValue && total.Value>0)
                 return Math.Max(0.0,Math.Min(1.0,(double)received.Value/total.Value));
             return Math.Max(0.0,Math.Min(1.0,percent/100.0));
@@ -32,6 +39,15 @@ namespace YostarDesktop {
     }
     public string CardTitle {
         get {
+            if(IsLauncherInstaller){
+                switch(state){
+                    case "downloading":return L.T("正在下载官方启动器","公式ランチャーをダウンロード中","Downloading Official Launcher");
+                    case "verifying":case "checking":return L.T("正在校验安装程序","インストーラーを検証中","Verifying Installer");
+                    case "pausing":return L.T("正在暂停","一時停止中","Pausing");
+                    case "paused":return L.T("下载已暂停","一時停止中","Download Paused");
+                    default:return L.T("正在获取启动器链接","ランチャー情報を取得中","Fetching Launcher Info");
+                }
+            }
             switch(state){
                 case "downloading":return L.T("正在下载","ダウンロード中","Downloading");
                 case "checking":return L.T("校验文件中","ファイル確認中","Checking Files");
@@ -44,6 +60,7 @@ namespace YostarDesktop {
     }
     public string SizeText {
         get {
+            if(state=="verifying")return L.T("正在校验 SHA-512","SHA-512 を検証中","Verifying SHA-512");
             if(received.HasValue && total.HasValue && total.Value>0)
                 return String.Format("({0} / {1})",FormatBytes(received.Value),FormatBytes(total.Value));
             if(state=="checking")return L.T("正在核对本地文件","ローカルファイルを確認中","Verifying local files");
@@ -76,6 +93,7 @@ namespace YostarDesktop {
         get {
             switch(state){
                 case "checking":return L.F("检查文件  {0}%","ファイル確認中  {0}%","Checking  {0}%",percent);
+                case "verifying":return L.T("校验文件中","検証中","Verifying");
                 case "downloading":return L.F("下载中  {0}%","ダウンロード中  {0}%","Downloading  {0}%",percent);
                 case "installing":return L.T("正在安装","インストール中","Installing");
                 case "pausing":return L.T("正在暂停","一時停止中","Pausing");
@@ -85,10 +103,18 @@ namespace YostarDesktop {
     }
     public void Pause(){
         if(!CanPause)return;
-        File.WriteAllText(PauseFile,"");
         state="pausing";
         BytesPerSec=0.0;
+        if(CancelSource!=null){
+            try{CancelSource.Cancel();}catch(ObjectDisposedException){}
+            return;
+        }
+        if(!String.IsNullOrEmpty(PauseFile))File.WriteAllText(PauseFile,"");
     }
+ }
+ public sealed class OfficialLauncherPackage {
+    public string version,fileName,downloadUrl,sha512;
+    public long size;
  }
  internal sealed class TransferSpeedTracker {
     readonly Queue<KeyValuePair<double,long>> samples=new Queue<KeyValuePair<double,long>>();
@@ -139,20 +165,153 @@ namespace YostarDesktop {
         var installed=VersionNumber(local);
         return remote!=null && installed!=null && remote>installed;
     }
+    static readonly HttpClient LauncherDownloadClient=CreateLauncherDownloadClient();
+    static HttpClient CreateLauncherDownloadClient(){
+        OperatorUpdate.EnsureTls();
+        return new HttpClient(new HttpClientHandler{UseCookies=false,AllowAutoRedirect=false}){
+            Timeout=TimeSpan.FromMinutes(30)
+        };
+    }
     static string YamlField(string yaml,string key) {
         var match=Regex.Match(yaml,"(?m)^"+key+@":[ \t]*([^\r\n#]+)");
         return match.Groups[1].Value.Trim().Trim('\'','"');
     }
+    public static bool IsTrustedYostarUrl(string url){
+        Uri uri;
+        if(!Web(url) || !Uri.TryCreate(url,UriKind.Absolute,out uri))return false;
+        return uri.IsDefaultPort && uri.Host.EndsWith(".yo-star.com",StringComparison.OrdinalIgnoreCase);
+    }
+    public static string ResolveLauncherFeedBase(Game g){
+        if(g==null)return null;
+        try{
+            string yml=Path.Combine(g.LauncherFolder,"resources","app-update.yml");
+            if(File.Exists(yml)){
+                string raw=YamlField(File.ReadAllText(yml),"url");
+                if(!String.IsNullOrEmpty(raw)){
+                    string normalized=raw.TrimEnd('/')+"/";
+                    if(IsTrustedYostarUrl(normalized))return normalized;
+                }
+            }
+        }catch(Exception){}
+        if(!String.IsNullOrWhiteSpace(g.launcherFeed)){
+            string normalized=g.launcherFeed.Trim().TrimEnd('/')+"/";
+            if(IsTrustedYostarUrl(normalized))return normalized;
+        }
+        return null;
+    }
+    public static OfficialLauncherPackage ParseLauncherLatestYaml(string yaml,string feedBaseUrl){
+        if(String.IsNullOrWhiteSpace(yaml) || !IsTrustedYostarUrl(feedBaseUrl))return null;
+        string version=YamlField(yaml,"version");
+        if(VersionNumber(version)==null)return null;
+        string rawPath=YamlField(yaml,"path");
+        if(String.IsNullOrEmpty(rawPath)){
+            var urlMatch=Regex.Match(yaml,@"(?m)^[ \t]*-[ \t]*url:[ \t]*([^\r\n#]+)");
+            if(urlMatch.Success)rawPath=urlMatch.Groups[1].Value.Trim().Trim('\'','"');
+        }
+        if(String.IsNullOrWhiteSpace(rawPath) || rawPath.Contains("\\") || rawPath.Contains("..") || rawPath.Contains(":"))return null;
+        if(rawPath.Any(c=>c<0x20))return null;
+        Uri baseUri,resolved;
+        if(!Uri.TryCreate(feedBaseUrl.TrimEnd('/')+"/",UriKind.Absolute,out baseUri))return null;
+        if(!Uri.TryCreate(baseUri,rawPath,out resolved) || !IsTrustedYostarUrl(resolved.AbsoluteUri))return null;
+        string fileName=Path.GetFileName(Uri.UnescapeDataString(resolved.AbsolutePath));
+        if(String.IsNullOrWhiteSpace(fileName) || !fileName.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) ||
+           fileName.Contains("..") || fileName.IndexOfAny(Path.GetInvalidFileNameChars())>=0)
+            return null;
+        string sha512=YamlField(yaml,"sha512");
+        if(String.IsNullOrEmpty(sha512)){
+            var shaMatch=Regex.Match(yaml,@"(?m)^[ \t]+sha512:[ \t]*([^\r\n#]+)");
+            if(shaMatch.Success)sha512=shaMatch.Groups[1].Value.Trim().Trim('\'','"');
+        }
+        if(String.IsNullOrEmpty(sha512))return null;
+        try{
+            var decoded=Convert.FromBase64String(sha512);
+            if(decoded.Length!=64)return null;
+        }catch(FormatException){return null;}
+        long size=0;
+        var sizeMatch=Regex.Match(yaml,@"(?m)^[ \t]*size:[ \t]*(\d+)");
+        if(sizeMatch.Success)Int64.TryParse(sizeMatch.Groups[1].Value,out size);
+        return new OfficialLauncherPackage{
+            version=version,
+            fileName=fileName,
+            downloadUrl=resolved.AbsoluteUri,
+            sha512=sha512,
+            size=size
+        };
+    }
+    public static bool VerifySha512Base64(string filePath,string expectedBase64){
+        if(String.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath) || String.IsNullOrWhiteSpace(expectedBase64))return false;
+        string clean=expectedBase64.Trim();
+        try{
+            if(Convert.FromBase64String(clean).Length!=64)return false;
+        }catch(FormatException){return false;}
+        using(var sha=SHA512.Create())
+        using(var stream=File.OpenRead(filePath)){
+            string actual=Convert.ToBase64String(sha.ComputeHash(stream));
+            return String.Equals(actual,clean,StringComparison.Ordinal);
+        }
+    }
+    static async Task<HttpResponseMessage> SendTrustedYostarAsync(string url,long rangeFrom,HttpCompletionOption option,CancellationToken ct){
+        string current=url;
+        for(int hop=0;hop<=5;hop++){
+            if(!IsTrustedYostarUrl(current))throw new InvalidDataException("Untrusted download host");
+            using(var req=new HttpRequestMessage(HttpMethod.Get,current)){
+                req.Headers.TryAddWithoutValidation("User-Agent",SelfUpdater.UserAgent);
+                if(rangeFrom>0)req.Headers.Range=new RangeHeaderValue(rangeFrom,null);
+                var resp=await LauncherDownloadClient.SendAsync(req,option,ct).ConfigureAwait(false);
+                int code=(int)resp.StatusCode;
+                if(code==301 || code==302 || code==303 || code==307 || code==308){
+                    var loc=resp.Headers.Location;
+                    Uri baseUri=new Uri(current);
+                    resp.Dispose();
+                    if(loc==null)throw new InvalidDataException("Redirect missing location");
+                    current=(loc.IsAbsoluteUri?loc:new Uri(baseUri,loc)).AbsoluteUri;
+                    continue;
+                }
+                return resp;
+            }
+        }
+        throw new InvalidDataException("Too many redirects");
+    }
+    public static async Task<OfficialLauncherPackage> FetchOfficialLauncherPackage(Game g,CancellationToken ct,Func<string,CancellationToken,Task<string>> fetchYaml=null){
+        string feedBase=ResolveLauncherFeedBase(g);
+        if(feedBase==null)throw new InvalidOperationException("Missing official launcher feed URL");
+        string feedUrl=feedBase+"latest.yml";
+        string yaml;
+        if(fetchYaml!=null){
+            yaml=await fetchYaml(feedUrl,ct).ConfigureAwait(false);
+        }else{
+            using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct)){
+                timeout.CancelAfter(TimeSpan.FromSeconds(15));
+                using(var resp=await SendTrustedYostarAsync(feedUrl,0,HttpCompletionOption.ResponseContentRead,timeout.Token).ConfigureAwait(false)){
+                    if(!resp.IsSuccessStatusCode)throw new HttpRequestException("HTTP "+(int)resp.StatusCode);
+                    yaml=await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                }
+            }
+        }
+        var pkg=ParseLauncherLatestYaml(yaml,feedBase);
+        if(pkg==null)throw new InvalidDataException("Invalid official launcher latest.yml");
+        return pkg;
+    }
     public static async Task CheckLauncher(Game g) {
         g.LauncherLatest=null;
+        if(!g.HasOfficialLauncher){
+            g.LauncherStatus=L.T("检查中","確認中","Checking");
+            try{
+                var pkg=await FetchOfficialLauncherPackage(g,CancellationToken.None);
+                g.LauncherLatest=pkg.version;
+                g.LauncherStatus=L.F("未安装  ·  最新 v{0}","未インストール  ·  最新 v{0}","Not Installed  ·  Latest v{0}",pkg.version);
+            }catch(Exception){
+                g.LauncherStatus=L.T("未安装","未インストール","Not Installed");
+            }
+            return;
+        }
         g.LauncherStatus=L.T("检查中","確認中","Checking");
         try {
             var info=FileVersionInfo.GetVersionInfo(g.LauncherExe);
             string local=String.Format("{0}.{1}.{2}",info.FileMajorPart,info.FileMinorPart,info.FileBuildPart);
-            var config=File.ReadAllText(Path.Combine(g.LauncherFolder,"resources","app-update.yml"));
-            var feed=YamlField(config,"url").TrimEnd('/')+"/latest.yml";
-            if(!Web(feed) || !new Uri(feed).Host.EndsWith(".yo-star.com",StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException();
+            string feedBase=ResolveLauncherFeedBase(g);
+            if(feedBase==null)throw new InvalidDataException();
+            string feed=feedBase+"latest.yml";
             var latest=YamlField(await Client.GetStringAsync(feed),"version");
             if(VersionNumber(latest)==null)throw new InvalidDataException();
             g.LauncherStatus="v"+local;
@@ -208,6 +367,172 @@ namespace YostarDesktop {
             foreach(var file in new[]{request,result,pause,result+".new"})
                 try{File.Delete(file);}catch(IOException){}
         }
+    }
+    static bool IsDiskFull(IOException ex){
+        int code=ex.HResult & 0xFFFF;
+        return code==0x70 || code==0x27;
+    }
+    public static async Task<Transfer> DownloadOfficialLauncher(
+        Game g,Action changed,string downloadDir=null,
+        Func<string,CancellationToken,Task<string>> fetchYaml=null,
+        Func<string,long,CancellationToken,Task<HttpResponseMessage>> requester=null){
+        downloadDir=downloadDir??Path.Combine(Root,"work","downloads");
+        var cts=new CancellationTokenSource();
+        long received=0,total=0;
+        string partPath=null;
+        g.Transfer=new Transfer{state="connecting",IsLauncherInstaller=true,CancelSource=cts};
+        var watch=Stopwatch.StartNew();
+        var tracker=new TransferSpeedTracker();
+        try{
+            if(changed!=null)changed();
+            var pkg=await FetchOfficialLauncherPackage(g,cts.Token,fetchYaml).ConfigureAwait(false);
+            Directory.CreateDirectory(downloadDir);
+            string targetPath=Path.Combine(downloadDir,pkg.fileName);
+            partPath=targetPath+".part";
+            if(File.Exists(targetPath)){
+                g.Transfer=new Transfer{state="verifying",percent=100,received=pkg.size>0?(long?)pkg.size:null,total=pkg.size>0?(long?)pkg.size:null,IsLauncherInstaller=true,CancelSource=cts};
+                if(changed!=null)changed();
+                bool ok=await Task.Run(()=>VerifySha512Base64(targetPath,pkg.sha512)).ConfigureAwait(false);
+                if(ok){
+                    g.LastTransfer=null;
+                    return new Transfer{state="done",version=pkg.version,filePath=targetPath,IsLauncherInstaller=true};
+                }
+                try{File.Delete(targetPath);}catch(IOException){}
+            }
+            long existing=File.Exists(partPath)?new FileInfo(partPath).Length:0;
+            if(pkg.size>0 && existing>pkg.size){
+                try{File.Delete(partPath);}catch(IOException){}
+                existing=0;
+            }
+            total=pkg.size;
+            received=existing;
+            if(pkg.size==0 || existing<pkg.size){
+                using(var resp=requester!=null
+                    ? await requester(pkg.downloadUrl,existing,cts.Token).ConfigureAwait(false)
+                    : await SendTrustedYostarAsync(pkg.downloadUrl,existing,HttpCompletionOption.ResponseHeadersRead,cts.Token).ConfigureAwait(false)){
+                    FileMode mode;
+                    if(resp.StatusCode==HttpStatusCode.PartialContent && existing>0){
+                        var cr=resp.Content.Headers.ContentRange;
+                        if(cr==null || !cr.From.HasValue || cr.From.Value!=existing)
+                            return new Transfer{state="error",reason="network",IsLauncherInstaller=true};
+                        mode=FileMode.Append;
+                        if(total<=0 && cr.Length.HasValue)total=cr.Length.Value;
+                        else if(total<=0 && resp.Content.Headers.ContentLength.HasValue)total=existing+resp.Content.Headers.ContentLength.Value;
+                    }else if(resp.StatusCode==HttpStatusCode.OK){
+                        existing=0;
+                        received=0;
+                        mode=FileMode.Create;
+                        if(total<=0 && resp.Content.Headers.ContentLength.HasValue)total=resp.Content.Headers.ContentLength.Value;
+                    }else{
+                        return new Transfer{state="error",reason="network",IsLauncherInstaller=true};
+                    }
+                    var buffer=new byte[65536];
+                    double lastReport=-1.0;
+                    using(var src=await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using(var dst=new FileStream(partPath,mode,FileAccess.Write,FileShare.None,65536,true)){
+                        while(true){
+                            cts.Token.ThrowIfCancellationRequested();
+                            int read=await src.ReadAsync(buffer,0,buffer.Length,cts.Token).ConfigureAwait(false);
+                            if(read<=0)break;
+                            await dst.WriteAsync(buffer,0,read,cts.Token).ConfigureAwait(false);
+                            received+=read;
+                            if(pkg.size>0 && received>pkg.size)
+                                return new Transfer{state="error",reason="network",IsLauncherInstaller=true};
+                            double now=watch.Elapsed.TotalSeconds;
+                            if(now-lastReport>=0.18 || (total>0 && received==total)){
+                                lastReport=now;
+                                int pct=total>0?(int)Math.Max(0L,Math.Min(100L,(received*100L)/total)):0;
+                                var snap=new Transfer{
+                                    state=cts.IsCancellationRequested?"pausing":"downloading",
+                                    version=pkg.version,
+                                    percent=pct,
+                                    received=received,
+                                    total=total>0?(long?)total:null,
+                                    IsLauncherInstaller=true,
+                                    CancelSource=cts
+                                };
+                                tracker.Update(snap,now);
+                                g.Transfer=snap;
+                                if(changed!=null)changed();
+                            }
+                        }
+                    }
+                }
+                if(pkg.size>0 && received!=pkg.size){
+                    try{if(File.Exists(partPath))File.Delete(partPath);}catch(IOException){}
+                    return new Transfer{state="error",reason="network",IsLauncherInstaller=true};
+                }
+            }
+            g.Transfer=new Transfer{
+                state="verifying",
+                version=pkg.version,
+                percent=100,
+                received=total>0?(long?)total:(received>0?(long?)received:null),
+                total=total>0?(long?)total:null,
+                BytesPerSec=0.0,
+                IsLauncherInstaller=true,
+                CancelSource=cts
+            };
+            if(changed!=null)changed();
+            bool verified=await Task.Run(()=>VerifySha512Base64(partPath,pkg.sha512)).ConfigureAwait(false);
+            if(!verified){
+                try{if(File.Exists(partPath))File.Delete(partPath);}catch(IOException){}
+                return new Transfer{state="error",reason="checksum",IsLauncherInstaller=true};
+            }
+            if(File.Exists(targetPath))File.Delete(targetPath);
+            File.Move(partPath,targetPath);
+            g.LastTransfer=null;
+            return new Transfer{state="done",version=pkg.version,filePath=targetPath,IsLauncherInstaller=true};
+        }catch(OperationCanceledException){
+            if(cts.IsCancellationRequested){
+                int pct=total>0?(int)Math.Max(0L,Math.Min(100L,(received*100L)/total)):0;
+                g.LastTransfer=new Transfer{
+                    state="paused",
+                    percent=pct,
+                    received=received>0?(long?)received:null,
+                    total=total>0?(long?)total:null,
+                    IsLauncherInstaller=true
+                };
+                return new Transfer{state="paused",IsLauncherInstaller=true};
+            }
+            return new Transfer{state="error",reason="network",IsLauncherInstaller=true};
+        }catch(UnauthorizedAccessException){
+            return new Transfer{state="error",reason="access",IsLauncherInstaller=true};
+        }catch(IOException ex){
+            return new Transfer{state="error",reason=IsDiskFull(ex)?"space":"access",IsLauncherInstaller=true};
+        }catch(Exception){
+            return new Transfer{state="error",reason="network",IsLauncherInstaller=true};
+        }finally{
+            g.Transfer=null;
+            cts.Dispose();
+        }
+    }
+    public static async Task<bool> PrepareProviderAsync(Game g){
+        if(g==null)return false;
+        if(g.HasProvider)return true;
+        if(!g.HasOfficialLauncher)return false;
+        string script=Path.Combine(Root,"scripts","runtime","prepare.py");
+        string desktopExe=Path.Combine(Root,"runtime","Desktop.exe");
+        if(!File.Exists(script) || !File.Exists(desktopExe))return false;
+        return await Task.Run(()=>{
+            try{
+                var start=new ProcessStartInfo("python","-X utf8 \""+script+"\" "+g.id){
+                    UseShellExecute=false,
+                    CreateNoWindow=true,
+                    WindowStyle=ProcessWindowStyle.Hidden,
+                    WorkingDirectory=Root
+                };
+                using(var proc=Process.Start(start)){
+                    if(proc==null)return false;
+                    if(!proc.WaitForExit(20000)){
+                        try{proc.Kill();proc.WaitForExit(2000);}catch{}
+                    }
+                }
+                return g.HasProvider;
+            }catch(Exception){
+                return false;
+            }
+        }).ConfigureAwait(false);
     }
  }
 }
