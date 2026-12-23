@@ -13,6 +13,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
@@ -50,7 +51,9 @@ namespace YostarDesktop {
     List<Group> groups;
     List<Banner> banners;
     int tab, page;
-    bool immersive,closing,playHovered,downloadPreview,isPlayReady;
+    bool immersive,closing,playHovered,downloadPreview,isPlayReady,marqueeRunning;
+    string marqueeText;
+    double marqueeClipWidth;
     TaskCompletionSource<bool> appDialogResult,installDialogResult;
     LauncherRelease pendingAppUpdate;
     bool appUpdateChecking,appUpdateApplying;
@@ -328,6 +331,9 @@ namespace YostarDesktop {
         Btn("Play").MouseLeave+=(s,e)=>UpdatePlayFace(false);
         Get<Grid>("PlayHost").MouseEnter+=(s,e)=>{playHovered=true;UpdateDownloadCard();};
         Get<Grid>("PlayHost").MouseLeave+=(s,e)=>{playHovered=false;UpdateDownloadCard();};
+        Get<Border>("DownloadTitleClip").SizeChanged+=(s,e)=>{
+            if(Get<Border>("DownloadCard").Visibility==Visibility.Visible)SyncDownloadTitleMarquee(false);
+        };
         Bind("Settings",()=>SettingsOpen(true));
         Bind("Done",()=>SettingsOpen(false));
         Get<RadioButton>("GeneralTab").Checked+=(s,e)=>SettingsPage(false);
@@ -455,6 +461,7 @@ namespace YostarDesktop {
     }
     void SettingsOpen(bool open){
         if(open){
+            if(active!=null){PlayState();Status();}
             Get<RadioButton>("GeneralTab").IsChecked=true;
             Get<ScrollViewer>("SettingsScroll").ScrollToTop();
         }
@@ -510,11 +517,16 @@ namespace YostarDesktop {
         Text("Updated").Text=String.IsNullOrEmpty(active.Current.updated)
             ? L.T("暂无公告同步记录","お知らせ同期履歴なし","No news sync history")
             : L.F("公告同步于 {0}","お知らせ同期: {0}","News synced {0}",active.Current.updated);
-        Text("LauncherVersion").Text=!Store.Config.online
-            ? L.T("离线","オフライン","Offline")
-            : String.IsNullOrWhiteSpace(active.LauncherStatus)
-                ? L.T("待检查","未確認","Pending")
-                : active.LauncherStatus;
+        string launcherText;
+        if(!Store.Config.online)launcherText=L.T("离线","オフライン","Offline");
+        else if(!active.HasOfficialLauncher && !active.Busy &&
+                (String.IsNullOrWhiteSpace(active.LauncherStatus) || active.LauncherStatus.StartsWith("v",StringComparison.Ordinal)))
+            launcherText=active.LauncherLatest!=null
+                ? L.F("未安装  ·  最新 v{0}","未インストール  ·  最新 v{0}","Not Installed  ·  Latest v{0}",active.LauncherLatest)
+                : L.T("未安装","未インストール","Not Installed");
+        else if(String.IsNullOrWhiteSpace(active.LauncherStatus))launcherText=L.T("待检查","未確認","Pending");
+        else launcherText=active.LauncherStatus;
+        Text("LauncherVersion").Text=launcherText;
         bool launcherTransfer=active.Installing && active.Transfer.IsLauncherInstaller;
         Show("UpdateLauncher",Store.Config.online && (launcherTransfer || !active.HasOfficialLauncher || active.LauncherLatest!=null));
         Btn("UpdateLauncher").Content=launcherTransfer
@@ -846,6 +858,66 @@ namespace YostarDesktop {
               }
             : null;
     }
+    static Brush CreateMarqueeMask(){
+        var brush=new LinearGradientBrush{StartPoint=new Point(0,0.5),EndPoint=new Point(1,0.5)};
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#40FFFFFF"),0.0));
+        brush.GradientStops.Add(new GradientStop(Colors.White,0.04));
+        brush.GradientStops.Add(new GradientStop(Colors.White,0.90));
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"),1.0));
+        brush.Freeze();
+        return brush;
+    }
+    void StopDownloadTitleMarquee(){
+        var tx=(TranslateTransform)Get<StackPanel>("DownloadTitleTrack").RenderTransform;
+        tx.BeginAnimation(TranslateTransform.XProperty,null);
+        tx.X=0;
+        Show("DownloadTitleClone",false);
+        Get<Border>("DownloadTitleClip").OpacityMask=null;
+        marqueeRunning=false;
+    }
+    void SyncDownloadTitleMarquee(bool force){
+        if(Get<Border>("DownloadCard").Visibility!=Visibility.Visible){
+            StopDownloadTitleMarquee();
+            marqueeText=null;
+            marqueeClipWidth=0;
+            return;
+        }
+        var clip=Get<Border>("DownloadTitleClip");
+        var title=Text("DownloadTitle");
+        var clone=Text("DownloadTitleClone");
+        double viewW=clip.ActualWidth;
+        if(viewW<=1.0){
+            window.Dispatcher.InvokeAsync(()=>SyncDownloadTitleMarquee(true),DispatcherPriority.Loaded);
+            return;
+        }
+        title.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+        double textW=title.DesiredSize.Width;
+        if(!force && marqueeText==title.Text && Math.Abs(marqueeClipWidth-viewW)<1.0)return;
+        marqueeText=title.Text;
+        marqueeClipWidth=viewW;
+        if(textW<=viewW+0.5){
+            StopDownloadTitleMarquee();
+            return;
+        }
+        clone.Text=title.Text;
+        Show("DownloadTitleClone",true);
+        clip.OpacityMask=CreateMarqueeMask();
+        double cycle=textW+36.0;
+        var tx=(TranslateTransform)Get<StackPanel>("DownloadTitleTrack").RenderTransform;
+        if(check){
+            tx.BeginAnimation(TranslateTransform.XProperty,null);
+            tx.X=0;
+            marqueeRunning=true;
+            return;
+        }
+        double scrollSeconds=Math.Max(2.5,cycle/36.0);
+        var anim=new DoubleAnimationUsingKeyFrames{RepeatBehavior=RepeatBehavior.Forever};
+        anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2))));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(-cycle,KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2+scrollSeconds))));
+        tx.BeginAnimation(TranslateTransform.XProperty,anim);
+        marqueeRunning=true;
+    }
     void UpdateDownloadCard(){
         Transfer t=active==null?null:(active.Installing?active.Transfer:((active.Pending || active.PendingLauncher)?active.LastTransfer:null));
         bool visible=t!=null && (playHovered || downloadPreview) && !immersive &&
@@ -855,7 +927,12 @@ namespace YostarDesktop {
             Get<Grid>("InstallDialog").Visibility!=Visibility.Visible &&
             Get<Grid>("AppDialog").Visibility!=Visibility.Visible;
         Show("DownloadCard",visible);
-        if(!visible)return;
+        if(!visible){
+            StopDownloadTitleMarquee();
+            marqueeText=null;
+            marqueeClipWidth=0;
+            return;
+        }
         Text("DownloadTitle").Text=t.CardTitle;
         Text("DownloadHint").Text=(active.Installing && t.CanPause)
             ? L.T("点击暂停","クリックで一時停止","Click to pause")
@@ -867,6 +944,7 @@ namespace YostarDesktop {
         Get<Border>("DownloadFill").Width=Math.Round(trackW*t.Ratio,1);
         Text("DownloadSpeed").Text=Transfer.FormatSpeed(t.BytesPerSec);
         Text("DownloadEta").Text=Transfer.FormatEta(t.RemainingSeconds);
+        SyncDownloadTitleMarquee(false);
     }
     void PlayState(){
         var config=active.Inspect(active.Folder);
@@ -1283,11 +1361,21 @@ namespace YostarDesktop {
            Text("DownloadEta").Text=="--:--:--")
             throw new Exception("Download hover card verification failed");
         Snapshot("download-hover.png",1392,758);
+        SyncDownloadTitleMarquee(true);
+        if(marqueeRunning || Text("DownloadTitleClone").Visibility!=Visibility.Collapsed)
+            throw new Exception("Short download title should not marquee");
+        active.Transfer=new Transfer{state="downloading",IsLauncherInstaller=true,percent=41,received=74763468L,total=179935641L,BytesPerSec=15833497.6};
+        PlayState();
+        window.UpdateLayout();
+        SyncDownloadTitleMarquee(true);
+        if((L.IsJa || L.IsEn) && (!marqueeRunning || Text("DownloadTitleClone").Visibility!=Visibility.Visible))
+            throw new Exception("Overflowing launcher download title did not activate marquee");
+        Snapshot("download-hover-marquee.png",1392,758);
         active.Transfer=null;
         downloadPreview=false;
         PlayState();
-        if(Get<Border>("DownloadCard").Visibility!=Visibility.Collapsed)
-            throw new Exception("Download hover card did not hide");
+        if(Get<Border>("DownloadCard").Visibility!=Visibility.Collapsed || marqueeRunning)
+            throw new Exception("Download hover card did not hide cleanly");
         var sheetVis=new DrawingVisual();
         int sheetW=280*4+20,sheetH=games.Length*100+20;
         using(var dc=sheetVis.RenderOpen()){
@@ -1348,7 +1436,14 @@ namespace YostarDesktop {
         if(card.RenderSize!=size || size.Width>=1000 || size.Height>=620)
             throw new Exception("Settings dialog must stay compact when resizing");
         scroll.ScrollToBottom();
+        Btn("UpdateLauncher").Visibility=Visibility.Visible;
+        Btn("UpdateLauncher").Content=L.T("下载启动器","ランチャー取得","Get Launcher");
         Snapshot("settings-game.png",1000,620);
+        var ulRect=Btn("UpdateLauncher").TransformToAncestor(card).TransformBounds(new Rect(Btn("UpdateLauncher").RenderSize));
+        var locRect=Btn("Locate").TransformToAncestor(card).TransformBounds(new Rect(Btn("Locate").RenderSize));
+        if(ulRect.Bottom+6>locRect.Top)
+            throw new Exception("UpdateLauncher and Locate buttons are too close: gap="+(locRect.Top-ulRect.Bottom));
+        Status();
         if(scroll.VerticalOffset<=0)throw new Exception("Settings did not scroll");
         Get<RadioButton>("AboutTab").IsChecked=true;
         Snapshot("settings-about.png",1154,645);

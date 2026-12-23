@@ -295,7 +295,13 @@
      <Border BorderBrush="#1FFFFFFF" BorderThickness="0,0,0,1" Padding="18,13,18,12">
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-       <TextBlock Name="DownloadTitle" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+       <Border Name="DownloadTitleClip" ClipToBounds="True" VerticalAlignment="Center">
+        <StackPanel Name="DownloadTitleTrack" Orientation="Horizontal">
+         <StackPanel.RenderTransform><TranslateTransform X="0"/></StackPanel.RenderTransform>
+         <TextBlock Name="DownloadTitle" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+         <TextBlock Name="DownloadTitleClone" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="36,0,0,0" Visibility="Collapsed"/>
+        </StackPanel>
+       </Border>
        <TextBlock Name="DownloadHint" Grid.Column="1" Foreground="#8C9099" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
       </Grid>
      </Border>
@@ -495,18 +501,18 @@
          <TextBlock Name="Status" TextWrapping="Wrap" Margin="0,13,0,0"/>
          <TextBlock Name="Updated" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
          <Border Height="1" Background="#3C3C3F" Margin="0,13,0,7"/>
-         <DockPanel MinHeight="35">
-          <Button DockPanel.Dock="Right" Name="UpdateGame" Style="{StaticResource Action}" Visibility="Collapsed"/>
+         <DockPanel MinHeight="38" Margin="0,4,0,4">
+          <Button DockPanel.Dock="Right" Name="UpdateGame" Style="{StaticResource Action}" VerticalAlignment="Center" Visibility="Collapsed"/>
           <TextBlock Name="GameUpdateLabel" Width="126" VerticalAlignment="Center" Text="游戏更新"/>
           <TextBlock Name="GameUpdateState" VerticalAlignment="Center" TextWrapping="Wrap"/>
          </DockPanel>
-         <DockPanel MinHeight="35">
-          <Button DockPanel.Dock="Right" Name="UpdateLauncher" Style="{StaticResource Action}" Content="打开原版更新" Visibility="Collapsed"/>
+         <DockPanel MinHeight="38" Margin="0,4,0,4">
+          <Button DockPanel.Dock="Right" Name="UpdateLauncher" Style="{StaticResource Action}" VerticalAlignment="Center" Content="打开原版更新" Visibility="Collapsed"/>
           <TextBlock Name="LauncherLabel" Width="126" VerticalAlignment="Center" Text="官方启动器"/>
           <TextBlock Name="LauncherVersion" VerticalAlignment="Center" TextWrapping="Wrap"/>
          </DockPanel>
-         <DockPanel MinHeight="35">
-          <Button DockPanel.Dock="Right" Name="Locate" Style="{StaticResource Action}" Content="选择目录"/>
+         <DockPanel MinHeight="38" Margin="0,4,0,0">
+          <Button DockPanel.Dock="Right" Name="Locate" Style="{StaticResource Action}" VerticalAlignment="Center" Content="选择目录"/>
           <TextBlock Name="GameDirLabel" Width="126" VerticalAlignment="Center" Text="游戏目录"/>
           <TextBlock Name="DirectoryLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
          </DockPanel>
