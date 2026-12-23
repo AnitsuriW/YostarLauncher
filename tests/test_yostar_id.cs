@@ -688,8 +688,9 @@ namespace YostarDesktop {
 
     static async Task CheckGameSunset(){
         var bundled=GameSunset.ParseRules(File.ReadAllText(GameSunset.BundledFile));
-        if(bundled==null || !bundled.ContainsKey("BlueArchive_JP") || bundled["BlueArchive_JP"].retireAt!=null)
-            throw new Exception("Bundled config/sunset.json should keep BlueArchive_JP retireAt null by default");
+        if(bundled==null || !bundled.ContainsKey("BlueArchive_JP") ||
+           bundled["BlueArchive_JP"].retireAt!="2027-01-20T11:00:00+09:00")
+            throw new Exception("Bundled config/sunset.json should schedule BlueArchive_JP retireAt for 2027-01-20 11:00 JST");
         if(GameSunset.ParseRules("{bad")!=null || GameSunset.ParseRules(@"{""BlueArchive_JP"":{""retireAt"":""not-a-date""}}")!=null)
             throw new Exception("Invalid sunset rules must be rejected");
 
