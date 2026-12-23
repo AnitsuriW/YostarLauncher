@@ -534,5 +534,52 @@ namespace YostarDesktop {
             }
         }).ConfigureAwait(false);
     }
+    public static string NormalizeInstallFolder(string chosenPath,string gameId){
+        if(String.IsNullOrWhiteSpace(chosenPath) || String.IsNullOrWhiteSpace(gameId))return null;
+        string trimmed=chosenPath.Trim().Trim('"');
+        if(String.IsNullOrWhiteSpace(trimmed) || trimmed.IndexOfAny(Path.GetInvalidPathChars())>=0)return null;
+        try{
+            string full=Path.GetFullPath(trimmed);
+            string root=Path.GetPathRoot(full);
+            if(!String.Equals(full,root,StringComparison.OrdinalIgnoreCase))
+                full=full.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+            string leaf=Path.GetFileName(full);
+            if(!String.Equals(leaf,gameId,StringComparison.OrdinalIgnoreCase) &&
+               !File.Exists(Path.Combine(full,"game-launcher-config.json")))
+                full=Path.Combine(full,gameId);
+            return full;
+        }catch(ArgumentException){return null;}
+        catch(NotSupportedException){return null;}
+        catch(PathTooLongException){return null;}
+    }
+    public static long? TryParseStorageSizeBytes(string text){
+        if(String.IsNullOrWhiteSpace(text))return null;
+        var m=Regex.Match(text,@"(?i)^\s*(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)\s*$");
+        if(!m.Success)return null;
+        double value;
+        if(!Double.TryParse(m.Groups[1].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out value) || value<0.0)
+            return null;
+        double scale;
+        switch(m.Groups[2].Value.ToUpperInvariant()){
+            case "TB":scale=1024.0*1024.0*1024.0*1024.0;break;
+            case "GB":scale=1024.0*1024.0*1024.0;break;
+            case "MB":scale=1024.0*1024.0;break;
+            case "KB":scale=1024.0;break;
+            default:scale=1.0;break;
+        }
+        double bytes=value*scale;
+        if(bytes>=Int64.MaxValue)return null;
+        return (long)Math.Round(bytes);
+    }
+    public static long? GetDriveAvailableSpace(string path){
+        if(String.IsNullOrWhiteSpace(path))return null;
+        try{
+            string full=Path.GetFullPath(path.Trim().Trim('"'));
+            string root=Path.GetPathRoot(full);
+            if(String.IsNullOrEmpty(root))return null;
+            var drive=new DriveInfo(root);
+            return drive.IsReady?(long?)drive.AvailableFreeSpace:null;
+        }catch(Exception){return null;}
+    }
  }
 }

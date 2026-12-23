@@ -279,8 +279,10 @@
       </Button.Template>
       <Grid Width="264" Height="84">
        <Canvas><Image Name="PlayArt" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Canvas>
-       <Border Name="PlayMessage" Background="#F073DFFF" Padding="18,14" Width="244" CornerRadius="30" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
-        <TextBlock Name="PlayLabel" Foreground="#0D1C29" HorizontalAlignment="Center" FontSize="18" FontWeight="SemiBold"/>
+       <Border Name="PlayMessage" Background="Transparent" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="Collapsed" IsHitTestVisible="False">
+        <Viewbox Name="PlayLabelBox" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
+         <TextBlock Name="PlayLabel" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="20" FontWeight="Bold" TextAlignment="Center"/>
+        </Viewbox>
        </Border>
       </Grid>
      </Button>
@@ -608,6 +610,99 @@
       <Button Name="UpdateNow" Style="{StaticResource UpdateAccent}" Content="立即更新"
               Background="#FFDE22" Foreground="#17171B"/>
      </StackPanel>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <Grid Name="InstallDialog" Background="#7A000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+   <Grid.Resources>
+    <Style x:Key="InstallAccent" TargetType="Button">
+     <Setter Property="Cursor" Value="Hand"/>
+     <Setter Property="MinWidth" Value="126"/>
+     <Setter Property="Height" Value="46"/>
+     <Setter Property="Padding" Value="20,0"/>
+     <Setter Property="FontSize" Value="15"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Button">
+        <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".9"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".76"/></Trigger>
+         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".5"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+    <Style x:Key="InstallLink" TargetType="Button">
+     <Setter Property="Cursor" Value="Hand"/>
+     <Setter Property="Background" Value="Transparent"/>
+     <Setter Property="BorderThickness" Value="0"/>
+     <Setter Property="Padding" Value="4,2"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Button">
+        <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="#1FFFFFFF"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".72"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </Grid.Resources>
+   <Border Name="InstallDialogCard" Width="640" HorizontalAlignment="Center" VerticalAlignment="Center"
+           Background="#1B1B1F" CornerRadius="16" BorderThickness="1" BorderBrush="#3C3C42" Padding="24,22"
+           Effect="{StaticResource Shadow}">
+    <StackPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Name="InstallDialogClose" Style="{StaticResource Tool}" Width="30" Height="30" FontSize="12"
+              Foreground="#B5B6BC" Content="&#xE8BB;" VerticalAlignment="Center" ToolTip="关闭" AutomationProperties.Name="关闭安装对话框"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+       <Border Name="InstallGameIcon" Width="34" Height="34" CornerRadius="8" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+       <TextBlock Name="InstallDialogTitle" FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"
+                  TextTrimming="CharacterEllipsis" Margin="0,0,10,0"/>
+      </StackPanel>
+     </DockPanel>
+     <DockPanel Margin="0,18,0,10">
+      <Button DockPanel.Dock="Right" Name="InstallLocateExisting" Style="{StaticResource InstallLink}" Foreground="#B4B8C0" FontSize="12.5" VerticalAlignment="Center"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+       <TextBlock Name="InstallRequiredSpace" Foreground="#B4B8C0" FontSize="12.5" Margin="0,0,16,0"/>
+       <TextBlock Name="InstallFreeSpace" Foreground="#B4B8C0" FontSize="12.5"/>
+      </StackPanel>
+     </DockPanel>
+     <Grid>
+      <Grid.ColumnDefinitions>
+       <ColumnDefinition Width="*"/>
+       <ColumnDefinition Width="12"/>
+       <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <Border Background="#131317" BorderBrush="#34363E" BorderThickness="1" CornerRadius="10" Height="46" Padding="14,0">
+       <Grid>
+        <Grid.ColumnDefinitions>
+         <ColumnDefinition Width="Auto"/>
+         <ColumnDefinition Width="*"/>
+         <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <TextBlock Name="InstallPathPrompt" Foreground="#9A9FA8" FontSize="13" VerticalAlignment="Center" Margin="0,0,10,0"/>
+        <TextBox Grid.Column="1" Name="InstallPathInput" Background="Transparent" Foreground="White" CaretBrush="White"
+                 BorderThickness="0" FontSize="13" VerticalContentAlignment="Center" FocusVisualStyle="{x:Null}"
+                 SelectionBrush="#4020B8FF"/>
+        <Button Grid.Column="2" Name="InstallBrowse" Style="{StaticResource InstallLink}" Foreground="#E4E6EC"
+                FontSize="13" Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center"/>
+       </Grid>
+      </Border>
+      <Button Grid.Column="2" Name="InstallConfirm" Style="{StaticResource InstallAccent}"
+              Background="#FFDE22" Foreground="#17171B" Content="安装"/>
+     </Grid>
+     <TextBlock Name="InstallErrorText" Foreground="#FF7B73" FontSize="12.5" LineHeight="18" TextWrapping="Wrap"
+                Margin="2,10,0,0" Visibility="Collapsed"/>
     </StackPanel>
    </Border>
   </Grid>

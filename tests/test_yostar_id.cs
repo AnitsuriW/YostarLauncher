@@ -178,6 +178,7 @@ namespace YostarDesktop {
         await CheckGameSunset();
         await CheckSelfUpdater();
         await CheckOfficialLauncherDownload();
+        CheckInstallDialogAndButtons();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -537,6 +538,42 @@ namespace YostarDesktop {
         }finally{
             try{Directory.Delete(tmpDir,true);}catch{}
         }
+    }
+
+    static void CheckInstallDialogAndButtons(){
+        var gamesList=Store.Read<Game[]>(Path.Combine(Store.Root,"config","games.json"));
+        foreach(var g in gamesList){
+            string startPath=Path.Combine(Store.Root,"assets",g.id,"start.png");
+            string actionPath=Path.Combine(Store.Root,"assets",g.id,"action.png");
+            if(!File.Exists(actionPath))throw new Exception("Missing action.png for "+g.id);
+            using(var s=new System.Drawing.Bitmap(startPath))
+            using(var a=new System.Drawing.Bitmap(actionPath)){
+                if(s.Width!=a.Width || s.Height!=a.Height)
+                    throw new Exception("action.png dimensions mismatch for "+g.id);
+            }
+            string startHover=Path.Combine(Store.Root,"assets",g.id,"start-hover.png");
+            if(File.Exists(startHover)){
+                string actionHover=Path.Combine(Store.Root,"assets",g.id,"action-hover.png");
+                if(!File.Exists(actionHover))throw new Exception("Missing action-hover.png for "+g.id);
+                using(var s=new System.Drawing.Bitmap(startHover))
+                using(var a=new System.Drawing.Bitmap(actionHover)){
+                    if(s.Width!=a.Width || s.Height!=a.Height)
+                        throw new Exception("action-hover.png dimensions mismatch for "+g.id);
+                }
+            }
+        }
+        if(Store.NormalizeInstallFolder(@"D:\YostarGames","AZUPRO_JP")!=@"D:\YostarGames\AZUPRO_JP" ||
+           Store.NormalizeInstallFolder(@"D:\YostarGames\AZUPRO_JP","AZUPRO_JP")!=@"D:\YostarGames\AZUPRO_JP" ||
+           Store.NormalizeInstallFolder(@"D:\YostarGames\AZUPRO_JP\","AZUPRO_JP")!=@"D:\YostarGames\AZUPRO_JP" ||
+           Store.NormalizeInstallFolder("","AZUPRO_JP")!=null)
+            throw new Exception("NormalizeInstallFolder verification failed");
+        long? gb78=Store.TryParseStorageSizeBytes("78.3GB");
+        long? gb21=Store.TryParseStorageSizeBytes("21.1 GB");
+        long? mb512=Store.TryParseStorageSizeBytes("512 MB");
+        if(!gb78.HasValue || Math.Abs(gb78.Value-(long)Math.Round(78.3*1024*1024*1024))>1024L ||
+           !gb21.HasValue || mb512!=512L*1024L*1024L ||
+           Store.TryParseStorageSizeBytes("bad").HasValue)
+            throw new Exception("TryParseStorageSizeBytes verification failed");
     }
 
     static void CheckArkGachaStore(){
