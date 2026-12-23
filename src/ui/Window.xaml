@@ -281,7 +281,7 @@
        <Canvas><Image Name="PlayArt" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/></Canvas>
        <Border Name="PlayMessage" Background="Transparent" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Visibility="Collapsed" IsHitTestVisible="False">
         <Viewbox Name="PlayLabelBox" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center">
-         <TextBlock Name="PlayLabel" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="20" FontWeight="Bold" TextAlignment="Center"/>
+         <TextBlock Name="PlayLabel" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="20" FontWeight="Bold" TextAlignment="Center" Padding="0" Margin="0" TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="Grayscale"/>
         </Viewbox>
        </Border>
       </Grid>

@@ -92,9 +92,9 @@ namespace YostarDesktop {
     public string Label {
         get {
             switch(state){
-                case "checking":return L.F("检查文件  {0}%","ファイル確認中  {0}%","Checking  {0}%",percent);
+                case "checking":return L.F("检查文件 {0}%","ファイル確認中 {0}%","Checking {0}%",percent);
                 case "verifying":return L.T("校验文件中","検証中","Verifying");
-                case "downloading":return L.F("下载中  {0}%","ダウンロード中  {0}%","Downloading  {0}%",percent);
+                case "downloading":return L.F("下载中 {0}%","ダウンロード中 {0}%","Downloading {0}%",percent);
                 case "installing":return L.T("正在安装","インストール中","Installing");
                 case "pausing":return L.T("正在暂停","一時停止中","Pausing");
                 default:return L.T("正在连接","接続中","Connecting");
