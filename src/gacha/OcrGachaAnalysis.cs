@@ -206,7 +206,7 @@ namespace YostarDesktop {
     }
 
     // Compute full analytics directly in memory from existing StellaArchive rows (ordered newest -> oldest).
-    public static OcrPoolAnalysis Analyze(bool isAzupro,string storageId,int pityLimit,IList<StellaDraw> rowsNewestFirst,Func<string,string,string> resolveIcon=null){
+    public static OcrPoolAnalysis Analyze(bool isAzupro,string storageId,int pityLimit,IList<StellaDraw> rowsNewestFirst,Func<string,string,string> resolveIcon=null,Func<string,string,string> resolveId=null){
         int cap=pityLimit>0?pityLimit:DefaultPityLimit(isAzupro,storageId);
         var result=new OcrPoolAnalysis{
             isAzupro=isAzupro,
@@ -270,8 +270,9 @@ namespace YostarDesktop {
             pityAny++;
             pityUp++;
 
-            string icon=resolveIcon!=null?resolveIcon(d.id,d.name):null;
-            string avatarKey=OcrAvatarCache.ResolveKey(isAzupro,d.id,d.type,d.name,icon);
+            string effectiveId=!String.IsNullOrWhiteSpace(d.id)?d.id:(resolveId!=null?resolveId(d.id,d.name):null);
+            string icon=resolveIcon!=null?resolveIcon(effectiveId,d.name):null;
+            string avatarKey=OcrAvatarCache.ResolveKey(isAzupro,effectiveId,d.type,d.name,icon);
             if(d.stars==5){
                 result.fiveStarCount++;
                 currentBanner.fiveStarCount++;

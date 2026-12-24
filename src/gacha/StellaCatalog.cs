@@ -34,9 +34,27 @@ namespace YostarDesktop {
     public readonly List<StellaStorage> Storages=new List<StellaStorage>();
     public readonly List<StellaBanner> Banners=new List<StellaBanner>();
     readonly Dictionary<string,StellaItem> itemByJp=new Dictionary<string,StellaItem>(StringComparer.Ordinal);
+    readonly Dictionary<string,StellaItem> itemByCompact=new Dictionary<string,StellaItem>(StringComparer.Ordinal);
+    readonly Dictionary<string,StellaItem> itemByFold=new Dictionary<string,StellaItem>(StringComparer.Ordinal);
     readonly Dictionary<string,StellaItem> itemById=new Dictionary<string,StellaItem>(StringComparer.Ordinal);
     readonly Dictionary<string,StellaStorage> storageById=new Dictionary<string,StellaStorage>(StringComparer.Ordinal);
     readonly Dictionary<string,string> bannerCnByJp=new Dictionary<string,string>(StringComparer.Ordinal);
+    readonly Dictionary<string,string> bannerCnByCompact=new Dictionary<string,string>(StringComparer.Ordinal);
+    readonly Dictionary<string,string> bannerCnByFold=new Dictionary<string,string>(StringComparer.Ordinal);
+
+    static void IndexUniqueItem(Dictionary<string,StellaItem> map,string key,StellaItem item){
+        if(String.IsNullOrEmpty(key))return;
+        StellaItem existing;
+        if(!map.TryGetValue(key,out existing))map[key]=item;
+        else if(existing!=null && existing!=item)map[key]=null;
+    }
+
+    static void IndexUniqueBanner(Dictionary<string,string> map,string key,string cn){
+        if(String.IsNullOrEmpty(key) || String.IsNullOrWhiteSpace(cn))return;
+        string existing;
+        if(!map.TryGetValue(key,out existing))map[key]=cn;
+        else if(existing!=null && !String.Equals(existing,cn,StringComparison.Ordinal))map[key]=null;
+    }
 
     public static readonly StellaStorage[] DefaultStorages=new[]{
         new StellaStorage{id="1",jp="巡遊者ピックアップガチャ",cn="旅人限时招募",pity=160},
@@ -68,6 +86,8 @@ namespace YostarDesktop {
                         if(item.icon!=null)item.icon=item.icon.Trim();
                         catalog.Items.Add(item);
                         if(!catalog.itemByJp.ContainsKey(item.jp))catalog.itemByJp[item.jp]=item;
+                        IndexUniqueItem(catalog.itemByCompact,Compact(item.jp),item);
+                        IndexUniqueItem(catalog.itemByFold,Fold(item.jp),item);
                         if(!String.IsNullOrWhiteSpace(item.id) && !catalog.itemById.ContainsKey(item.id))catalog.itemById[item.id]=item;
                     }
                 }
@@ -86,8 +106,11 @@ namespace YostarDesktop {
                         b.jp=b.jp.Trim();
                         if(b.cn!=null)b.cn=b.cn.Trim();
                         catalog.Banners.Add(b);
-                        if(!String.IsNullOrWhiteSpace(b.cn) && !catalog.bannerCnByJp.ContainsKey(b.jp))
-                            catalog.bannerCnByJp[b.jp]=b.cn;
+                        if(!String.IsNullOrWhiteSpace(b.cn)){
+                            if(!catalog.bannerCnByJp.ContainsKey(b.jp))catalog.bannerCnByJp[b.jp]=b.cn;
+                            IndexUniqueBanner(catalog.bannerCnByCompact,Compact(b.jp),b.cn);
+                            IndexUniqueBanner(catalog.bannerCnByFold,Fold(b.jp),b.cn);
+                        }
                     }
                 }
             }
@@ -111,23 +134,49 @@ namespace YostarDesktop {
         return !String.IsNullOrWhiteSpace(id) && storageById.TryGetValue(id,out s)?s:null;
     }
 
-    public string DisplayItem(string jp,string id,bool chinese){
+    public StellaItem FindItem(string id,string jp){
         StellaItem item=FindItemById(id);
-        if(item==null && !String.IsNullOrWhiteSpace(jp))itemByJp.TryGetValue(jp.Trim(),out item);
+        if(item==null && !String.IsNullOrWhiteSpace(jp)){
+            string key=jp.Trim();
+            if(!itemByJp.TryGetValue(key,out item) || item==null){
+                string compact=Compact(key);
+                if(compact.Length>0)itemByCompact.TryGetValue(compact,out item);
+            }
+            if(item==null){
+                string folded=Fold(key);
+                if(folded.Length>0)itemByFold.TryGetValue(folded,out item);
+            }
+        }
+        return item;
+    }
+
+    public string ResolveId(string id,string jp){
+        var item=FindItem(id,jp);
+        if(item!=null && !String.IsNullOrWhiteSpace(item.id))return item.id;
+        return !String.IsNullOrWhiteSpace(id)?id.Trim():null;
+    }
+
+    public string DisplayItem(string jp,string id,bool chinese){
+        StellaItem item=FindItem(id,jp);
         if(chinese && item!=null && !String.IsNullOrWhiteSpace(item.cn))return item.cn;
         return item!=null?item.jp:(jp??"");
     }
 
     public string ResolveIcon(string id,string jp){
-        StellaItem item=FindItemById(id);
-        if(item==null && !String.IsNullOrWhiteSpace(jp))itemByJp.TryGetValue(jp.Trim(),out item);
+        StellaItem item=FindItem(id,jp);
         return item!=null && !String.IsNullOrWhiteSpace(item.icon)?item.icon:null;
     }
 
     public string DisplayBanner(string jp,bool chinese){
         if(String.IsNullOrWhiteSpace(jp))return "";
         string key=jp.Trim(),cn;
-        if(chinese && bannerCnByJp.TryGetValue(key,out cn) && !String.IsNullOrWhiteSpace(cn))return cn;
+        if(chinese){
+            if(bannerCnByJp.TryGetValue(key,out cn) && !String.IsNullOrWhiteSpace(cn))return cn;
+            string compact=Compact(key);
+            if(compact.Length>0 && bannerCnByCompact.TryGetValue(compact,out cn) && !String.IsNullOrWhiteSpace(cn))return cn;
+            string folded=Fold(key);
+            if(folded.Length>0 && bannerCnByFold.TryGetValue(folded,out cn) && !String.IsNullOrWhiteSpace(cn))return cn;
+        }
         return key;
     }
 

@@ -75,7 +75,10 @@ namespace YostarDesktop {
         if(!stellaArchive.pools.TryGetValue(stellaStorageId,out all) || all==null)all=new List<StellaDraw>();
         var storage=stellaCatalog.FindStorage(stellaStorageId);
         int pityLimit=storage!=null?storage.pity:OcrGachaAnalyzer.DefaultPityLimit(IsAzupro,stellaStorageId);
-        var analysis=OcrGachaAnalyzer.Analyze(IsAzupro,stellaStorageId,pityLimit,all,(id,jp)=>stellaCatalog!=null?stellaCatalog.ResolveIcon(id,jp):null);
+        var analysis=OcrGachaAnalyzer.Analyze(
+            IsAzupro,stellaStorageId,pityLimit,all,
+            (id,jp)=>stellaCatalog!=null?stellaCatalog.ResolveIcon(id,jp):null,
+            (id,jp)=>stellaCatalog!=null?stellaCatalog.ResolveId(id,jp):id);
 
         AccountText("GachaCount").Text=analysis.totalPulls==0
             ? L.T("0 条","0 件","0 records")
