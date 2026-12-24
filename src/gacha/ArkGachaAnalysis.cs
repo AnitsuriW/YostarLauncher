@@ -297,7 +297,7 @@ namespace YostarDesktop {
     public static string ResolveCharId(string jpName,string explicitCharId,string operatorDictPath=null){
         if(ValidCharId(explicitCharId))return explicitCharId;
         if(String.IsNullOrWhiteSpace(jpName))return null;
-        EnsureReverseMap(operatorDictPath??Path.Combine(Store.Root,"dicts","character-i18n-new.json"));
+        EnsureReverseMap(operatorDictPath??Path.Combine(Store.Root,"dicts","arknights-i18n.json"));
         string cid;
         return jpToCharId!=null && jpToCharId.TryGetValue(jpName.Trim().Normalize(NormalizationForm.FormKC),out cid)?cid:null;
     }

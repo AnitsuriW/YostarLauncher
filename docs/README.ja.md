@@ -100,7 +100,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -UseBundledLauncher
 ### 名前の表示と辞書
 
 - **日本語 UI** では公式の日本語名称のみをシンプルに表示します（翻訳切替ボタンや履歴一覧上部の簡易集計バーは表示しませんが、専用の **ガチャ分析** 画面はフル機能で利用できます）。
-- **簡体字中国語 UI** および **英語 UI** では、日本語名と中国語名の切り替え、ならびに公開データリポジトリからの辞書更新（[character-i18n-new.json](../dicts/character-i18n-new.json) / [stella-i18n.json](../dicts/stella-i18n.json) / [azupro-i18n.json](../dicts/azupro-i18n.json)）に対応しています。
+- **簡体字中国語 UI** および **英語 UI** では、日本語名と中国語名の切り替え、ならびに公開データリポジトリからの辞書更新（[arknights-i18n.json](../dicts/arknights-i18n.json) / [stella-i18n.json](../dicts/stella-i18n.json) / [azupro-i18n.json](../dicts/azupro-i18n.json)）に対応しています。
 
 ## 更新とバックアップ
 

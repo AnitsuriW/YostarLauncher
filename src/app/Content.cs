@@ -13,7 +13,7 @@ using System.Windows.Media.Imaging;
 
 namespace YostarDesktop {
  public sealed class Game {
-    public string id, accountKey, name, jp, en, site, news, cdn, exe, process;
+    public string id, accountKey, name, jp, en, site, news, cdn, launcherFeed, exe, process;
     public string[] args;
     public string DisplayName {
         get {
@@ -74,6 +74,11 @@ namespace YostarDesktop {
     public bool Pending {get{return File.Exists(Path.Combine(Folder,".yostar-install","owner.json"));}}
     public string LauncherFolder {get{return Path.Combine(Directory.GetParent(Store.Root).FullName,id+"_Gamelauncher");}}
     public string LauncherExe {get{return Path.Combine(LauncherFolder,id+"_Gamelauncher.exe");}}
+    public string LauncherAsar {get{return Path.Combine(LauncherFolder,"resources","app.asar");}}
+    public bool HasOfficialLauncher {get{return File.Exists(LauncherExe) && File.Exists(LauncherAsar);}}
+    public string ProviderExe {get{return Path.Combine(Store.Root,"providers",id,"Content.exe");}}
+    public bool HasProvider {get{return HasOfficialLauncher && File.Exists(ProviderExe);}}
+    public bool PendingLauncher {get{return LastTransfer!=null && LastTransfer.IsLauncherInstaller && LastTransfer.state=="paused";}}
     public bool Busy;
     public DateTime Checked;
     public string WallpaperUrl(Base config) {
@@ -268,6 +273,7 @@ namespace YostarDesktop {
         return start;
     }
     public static async Task<Content> Fetch(Game g,bool versionsOnly) {
+        if(!g.HasProvider)return null;
         var profile=Path.Combine(Profile,"content",g.id);
         var output=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json");
         var start=Provider(g,profile,output);

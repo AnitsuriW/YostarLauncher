@@ -177,6 +177,8 @@ namespace YostarDesktop {
         CheckOcrGachaAnalysis();
         await CheckGameSunset();
         await CheckSelfUpdater();
+        await CheckOfficialLauncherDownload();
+        CheckInstallDialogAndButtons();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -362,6 +364,219 @@ namespace YostarDesktop {
         tracker.Update(t3,3.0);
         if(t3.total!=1073741824L || t3.received!=1073741824L || t3.percent!=100 || t3.Ratio!=1.0 || t3.BytesPerSec!=0.0)
             throw new Exception("Installing state transition failed");
+    }
+
+    sealed class SlowCancelStream : Stream {
+        readonly byte[] data;
+        readonly int pauseAfter;
+        readonly Action onPause;
+        int pos;
+        bool triggered;
+        public SlowCancelStream(byte[] data,int pauseAfter,Action onPause){
+            this.data=data;this.pauseAfter=pauseAfter;this.onPause=onPause;
+        }
+        public override bool CanRead{get{return true;}}
+        public override bool CanSeek{get{return false;}}
+        public override bool CanWrite{get{return false;}}
+        public override long Length{get{return data.Length;}}
+        public override long Position{get{return pos;}set{throw new NotSupportedException();}}
+        public override void Flush(){}
+        public override long Seek(long o,SeekOrigin origin){throw new NotSupportedException();}
+        public override void SetLength(long value){throw new NotSupportedException();}
+        public override void Write(byte[] buffer,int offset,int count){throw new NotSupportedException();}
+        public override int Read(byte[] buffer,int offset,int count){
+            if(!triggered && pos>=pauseAfter){triggered=true;onPause();return 0;}
+            int remaining=Math.Min(count,data.Length-pos);
+            if(!triggered && pos+remaining>pauseAfter)remaining=pauseAfter-pos;
+            if(remaining<=0)return 0;
+            Buffer.BlockCopy(data,pos,buffer,offset,remaining);
+            pos+=remaining;
+            return remaining;
+        }
+        public override Task<int> ReadAsync(byte[] buffer,int offset,int count,System.Threading.CancellationToken ct){
+            if(ct.IsCancellationRequested){
+                var tcs=new TaskCompletionSource<int>();tcs.SetCanceled();return tcs.Task;
+            }
+            if(!triggered && pos>=pauseAfter){
+                triggered=true;
+                onPause();
+                var tcs=new TaskCompletionSource<int>();tcs.SetCanceled();return tcs.Task;
+            }
+            return Task.FromResult(Read(buffer,offset,count));
+        }
+    }
+
+    static async Task CheckOfficialLauncherDownload(){
+        var gamesList=Store.Read<Game[]>(Path.Combine(Store.Root,"config","games.json"));
+        if(gamesList==null || gamesList.Length<5)throw new Exception("games.json missing entries");
+        foreach(var item in gamesList){
+            if(!Store.IsTrustedYostarUrl(item.launcherFeed))
+                throw new Exception("Invalid or missing launcherFeed for "+item.id+": "+item.launcherFeed);
+        }
+
+        byte[] payload=new byte[180000];
+        for(int i=0;i<payload.Length;i++)payload[i]=(byte)((i*31+7)%251);
+        string validSha;
+        using(var sha=System.Security.Cryptography.SHA512.Create())
+            validSha=Convert.ToBase64String(sha.ComputeHash(payload));
+        string akFeed="https://launcher-pkg-ark-jp.yo-star.com/install_pkg/game_launcher/Arknights_JP/";
+        string akYaml="version: 1.8.1\nfiles:\n  - url: Arknights_JP_Gamelauncher-1.8.1-setup.exe\n    sha512: "+validSha+"\n    size: "+payload.Length+"\npath: Arknights_JP_Gamelauncher-1.8.1-setup.exe\nsha512: "+validSha+"\nreleaseDate: '2026-08-04T03:31:00.991Z'\n";
+        var akPkg=Store.ParseLauncherLatestYaml(akYaml,akFeed);
+        if(akPkg==null || akPkg.version!="1.8.1" || akPkg.fileName!="Arknights_JP_Gamelauncher-1.8.1-setup.exe" ||
+           akPkg.downloadUrl!=akFeed+"Arknights_JP_Gamelauncher-1.8.1-setup.exe" || akPkg.sha512!=validSha || akPkg.size!=payload.Length)
+            throw new Exception("ParseLauncherLatestYaml failed for Arknights_JP");
+
+        string mjFeed="https://launcher-pkg-jp.yo-star.com/pubplat/game_launcher/install_pkg/launcher/MajSoul_JP/";
+        string mjYaml="version: 1.5.3\nfiles:\n  - url: MajSoul_JP_Gamelauncher-1.5.3-setup.exe\n    sha512: "+validSha+"\n    size: 168467936\n";
+        var mjPkg=Store.ParseLauncherLatestYaml(mjYaml,mjFeed);
+        if(mjPkg==null || mjPkg.version!="1.5.3" || mjPkg.fileName!="MajSoul_JP_Gamelauncher-1.5.3-setup.exe" ||
+           mjPkg.downloadUrl!=mjFeed+"MajSoul_JP_Gamelauncher-1.5.3-setup.exe" || mjPkg.size!=168467936L)
+            throw new Exception("ParseLauncherLatestYaml fallback files[0].url failed for MajSoul_JP");
+
+        if(Store.ParseLauncherLatestYaml(akYaml,"http://launcher-pkg-ark-jp.yo-star.com/x/")!=null ||
+           Store.ParseLauncherLatestYaml(akYaml,"https://evil.example.com/x/")!=null ||
+           Store.ParseLauncherLatestYaml("version: 1.0.0\npath: ../evil.exe\nsha512: "+validSha,akFeed)!=null ||
+           Store.ParseLauncherLatestYaml("version: 1.0.0\npath: https://evil.com/a.exe\nsha512: "+validSha,akFeed)!=null ||
+           Store.ParseLauncherLatestYaml("version: 1.0.0\npath: setup.bat\nsha512: "+validSha,akFeed)!=null ||
+           Store.ParseLauncherLatestYaml("version: 1.0.0\npath: setup.exe\nsha512: badbase64",akFeed)!=null ||
+           Store.ParseLauncherLatestYaml("version: not-a-version\npath: setup.exe\nsha512: "+validSha,akFeed)!=null)
+            throw new Exception("ParseLauncherLatestYaml security validation failed");
+
+        var prevLang=L.Current;
+        try{
+            L.Set(UiLang.Zh);
+            var tr=new Transfer{state="connecting",IsLauncherInstaller=true};
+            if(tr.CardTitle!="正在获取启动器链接" || !tr.CanPause)throw new Exception("Launcher connecting state mismatch");
+            tr.state="downloading";
+            if(tr.CardTitle!="正在下载官方启动器" || !tr.CanPause)throw new Exception("Launcher downloading state mismatch");
+            tr.state="verifying";
+            if(tr.CardTitle!="正在校验安装程序" || tr.Label!="校验文件中" || !tr.SizeText.Contains("SHA-512") || tr.CanPause || tr.Ratio!=1.0)
+                throw new Exception("Launcher verifying state mismatch");
+            tr.state="paused";
+            if(tr.CardTitle!="下载已暂停" || !tr.CanPause)throw new Exception("Launcher paused state mismatch");
+        }finally{L.Set(prevLang);}
+
+        string tmpDir=Path.Combine(Store.Root,"work","yostar-id-tests","launcher-dl-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        try{
+            var g=new Game{id="Arknights_JP",launcherFeed=akFeed};
+            int httpCalls=0,progressCalls=0;
+            var res=await Store.DownloadOfficialLauncher(g,()=>progressCalls++,tmpDir,
+                (url,ct)=>Task.FromResult(akYaml),
+                (url,from,ct)=>{
+                    httpCalls++;
+                    var resp=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){
+                        Content=new System.Net.Http.ByteArrayContent(payload)
+                    };
+                    resp.Content.Headers.ContentLength=payload.Length;
+                    return Task.FromResult(resp);
+                });
+            if(res.state!="done" || res.version!="1.8.1" || httpCalls!=1 || progressCalls==0 ||
+               !File.Exists(res.filePath) || File.Exists(res.filePath+".part") || !Store.VerifySha512Base64(res.filePath,validSha))
+                throw new Exception("Full launcher download failed: "+res.state+"/"+res.reason);
+
+            if(Store.VerifySha512Base64(res.filePath,Convert.ToBase64String(new byte[64])))
+                throw new Exception("VerifySha512Base64 accepted mismatched digest");
+
+            httpCalls=0;
+            var cached=await Store.DownloadOfficialLauncher(g,null,tmpDir,
+                (url,ct)=>Task.FromResult(akYaml),
+                (url,from,ct)=>{httpCalls++;throw new Exception("Should not re-download verified installer");});
+            if(cached.state!="done" || httpCalls!=0)
+                throw new Exception("Already-downloaded fast path failed");
+
+            File.Delete(res.filePath);
+            var paused=await Store.DownloadOfficialLauncher(g,null,tmpDir,
+                (url,ct)=>Task.FromResult(akYaml),
+                (url,from,ct)=>{
+                    var resp=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){
+                        Content=new System.Net.Http.StreamContent(new SlowCancelStream(payload,70000,()=>g.Transfer.Pause()))
+                    };
+                    resp.Content.Headers.ContentLength=payload.Length;
+                    return Task.FromResult(resp);
+                });
+            string partFile=res.filePath+".part";
+            if(paused.state!="paused" || g.LastTransfer==null || !g.LastTransfer.IsLauncherInstaller || !File.Exists(partFile))
+                throw new Exception("Launcher pause failed: "+paused.state);
+            long partLen=new FileInfo(partFile).Length;
+            if(partLen<=0 || partLen>=payload.Length)
+                throw new Exception("Unexpected partial length: "+partLen);
+
+            long requestedFrom=-1;
+            var resumed=await Store.DownloadOfficialLauncher(g,null,tmpDir,
+                (url,ct)=>Task.FromResult(akYaml),
+                (url,from,ct)=>{
+                    requestedFrom=from;
+                    var tail=new byte[payload.Length-from];
+                    Buffer.BlockCopy(payload,(int)from,tail,0,tail.Length);
+                    var resp=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.PartialContent){
+                        Content=new System.Net.Http.ByteArrayContent(tail)
+                    };
+                    resp.Content.Headers.ContentRange=new System.Net.Http.Headers.ContentRangeHeaderValue(from,payload.Length-1,payload.Length);
+                    resp.Content.Headers.ContentLength=tail.Length;
+                    return Task.FromResult(resp);
+                });
+            if(requestedFrom!=partLen || resumed.state!="done" || g.LastTransfer!=null ||
+               File.Exists(partFile) || !Store.VerifySha512Base64(res.filePath,validSha))
+                throw new Exception("Launcher resume failed: from="+requestedFrom+" part="+partLen+" state="+resumed.state);
+
+            File.Delete(res.filePath);
+            var badBytes=new byte[payload.Length];
+            Buffer.BlockCopy(payload,0,badBytes,0,payload.Length);
+            badBytes[0]^=0xFF;
+            var corrupt=await Store.DownloadOfficialLauncher(g,null,tmpDir,
+                (url,ct)=>Task.FromResult(akYaml),
+                (url,from,ct)=>{
+                    var resp=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK){
+                        Content=new System.Net.Http.ByteArrayContent(badBytes)
+                    };
+                    resp.Content.Headers.ContentLength=badBytes.Length;
+                    return Task.FromResult(resp);
+                });
+            if(corrupt.state!="error" || corrupt.reason!="checksum" || File.Exists(partFile) || File.Exists(res.filePath))
+                throw new Exception("Corrupt launcher payload was not rejected cleanly");
+        }finally{
+            try{Directory.Delete(tmpDir,true);}catch{}
+        }
+    }
+
+    static void CheckInstallDialogAndButtons(){
+        string arkDict=Path.Combine(Store.Root,"dicts","arknights-i18n.json");
+        if(!File.Exists(arkDict) || OperatorName.Load(arkDict).Count<400)
+            throw new Exception("Bundled arknights-i18n.json missing or incomplete");
+        var gamesList=Store.Read<Game[]>(Path.Combine(Store.Root,"config","games.json"));
+        foreach(var g in gamesList){
+            string startPath=Path.Combine(Store.Root,"assets",g.id,"start.png");
+            string actionPath=Path.Combine(Store.Root,"assets",g.id,"action.png");
+            if(!File.Exists(actionPath))throw new Exception("Missing action.png for "+g.id);
+            using(var s=new System.Drawing.Bitmap(startPath))
+            using(var a=new System.Drawing.Bitmap(actionPath)){
+                if(s.Width!=a.Width || s.Height!=a.Height)
+                    throw new Exception("action.png dimensions mismatch for "+g.id);
+            }
+            string startHover=Path.Combine(Store.Root,"assets",g.id,"start-hover.png");
+            if(File.Exists(startHover)){
+                string actionHover=Path.Combine(Store.Root,"assets",g.id,"action-hover.png");
+                if(!File.Exists(actionHover))throw new Exception("Missing action-hover.png for "+g.id);
+                using(var s=new System.Drawing.Bitmap(startHover))
+                using(var a=new System.Drawing.Bitmap(actionHover)){
+                    if(s.Width!=a.Width || s.Height!=a.Height)
+                        throw new Exception("action-hover.png dimensions mismatch for "+g.id);
+                }
+            }
+        }
+        if(Store.NormalizeInstallFolder(@"D:\YostarGames","AZUPRO_JP")!=@"D:\YostarGames\AZUPRO_JP" ||
+           Store.NormalizeInstallFolder(@"D:\YostarGames\AZUPRO_JP","AZUPRO_JP")!=@"D:\YostarGames\AZUPRO_JP" ||
+           Store.NormalizeInstallFolder(@"D:\YostarGames\AZUPRO_JP\","AZUPRO_JP")!=@"D:\YostarGames\AZUPRO_JP" ||
+           Store.NormalizeInstallFolder("","AZUPRO_JP")!=null)
+            throw new Exception("NormalizeInstallFolder verification failed");
+        long? gb78=Store.TryParseStorageSizeBytes("78.3GB");
+        long? gb21=Store.TryParseStorageSizeBytes("21.1 GB");
+        long? mb512=Store.TryParseStorageSizeBytes("512 MB");
+        if(!gb78.HasValue || Math.Abs(gb78.Value-(long)Math.Round(78.3*1024*1024*1024))>1024L ||
+           !gb21.HasValue || mb512!=512L*1024L*1024L ||
+           Store.TryParseStorageSizeBytes("bad").HasValue)
+            throw new Exception("TryParseStorageSizeBytes verification failed");
     }
 
     static void CheckArkGachaStore(){
