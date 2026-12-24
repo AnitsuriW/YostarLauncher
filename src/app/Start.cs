@@ -13,6 +13,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
@@ -32,13 +33,28 @@ namespace YostarDesktop {
     readonly Brush selectedBrush=BrushOf("#F2F2F2");
     readonly FontFamily japanese=new FontFamily("Noto Sans JP, Meiryo, Yu Gothic Medium, Yu Gothic");
     readonly XmlLanguage japan=XmlLanguage.GetLanguage("ja-JP");
-    BitmapSource startArt,hoverArt;
-    Game active;
+    sealed class ActionButtonStyle {
+        public Thickness Margin;
+        public double FontSize=18.5,JaFontSize;
+        public string NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor;
+        public double ShadowBlur=6,ShadowOpacity=0.85;
+    }
+    static readonly Dictionary<string,ActionButtonStyle> ActionStyles=new Dictionary<string,ActionButtonStyle>{
+        {"AZUPRO_JP",new ActionButtonStyle{Margin=new Thickness(110,27,38,25),FontSize=16,JaFontSize=14.5,NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor="#0A1A36",ShadowBlur=6,ShadowOpacity=0.85}},
+        {"Arknights_JP",new ActionButtonStyle{Margin=new Thickness(20,15,76,25),FontSize=25,JaFontSize=22.5,NormalColor="#070B0E",HoverColor="#00B8FF"}},
+        {"StellaSora_JP",new ActionButtonStyle{Margin=new Thickness(52,18,52,18),FontSize=28,JaFontSize=24.5,NormalColor="#233A68",HoverColor="#FFFFFF"}},
+        {"BlueArchive_JP",new ActionButtonStyle{Margin=new Thickness(34,20,34,20),FontSize=24,JaFontSize=22,NormalColor="#3B2314",HoverColor="#243F5E"}},
+        {"MajSoul_JP",new ActionButtonStyle{Margin=new Thickness(44,22,44,22),FontSize=25,JaFontSize=22.5,NormalColor="#6B2414",HoverColor="#6B2414",ShadowColor="#FFF9EC",ShadowBlur=5,ShadowOpacity=0.95}}
+    };
+    BitmapSource startArt,hoverArt,actionArt,actionHoverArt;
+    Game active,installDialogGame;
     List<Group> groups;
     List<Banner> banners;
     int tab, page;
-    bool immersive,closing,playHovered,downloadPreview;
-    TaskCompletionSource<bool> appDialogResult;
+    bool immersive,closing,playHovered,downloadPreview,isPlayReady,marqueeRunning;
+    string marqueeText;
+    double marqueeClipWidth;
+    TaskCompletionSource<bool> appDialogResult,installDialogResult;
     LauncherRelease pendingAppUpdate;
     bool appUpdateChecking,appUpdateApplying;
     CancellationTokenSource appUpdateCts;
@@ -248,6 +264,16 @@ namespace YostarDesktop {
         System.Windows.Automation.AutomationProperties.SetName(dlgClose,L.T("关闭对话框","ダイアログを閉じる","Close dialog"));
         Btn("AppDialogCancel").Content=L.Cancel;
         Btn("AppDialogConfirm").Content=L.Ok;
+        var instClose=Btn("InstallDialogClose");
+        instClose.ToolTip=L.Close;
+        System.Windows.Automation.AutomationProperties.SetName(instClose,L.T("关闭安装对话框","インストールダイアログを閉じる","Close install dialog"));
+        Text("InstallPathPrompt").Text=L.T("安装位置","インストール先","Install location");
+        Btn("InstallBrowse").Content=new TextBlock{Text=L.T("更改","変更","Change"),TextDecorations=TextDecorations.Underline};
+        Btn("InstallLocateExisting").Content=new TextBlock{
+            Text=L.T("已安装？选择游戏目录","インストール済み。起動パスを選択してください。","Already installed? Locate game folder."),
+            TextDecorations=TextDecorations.Underline
+        };
+        Btn("InstallConfirm").Content=L.T("安装","インストール","Install");
     }
 
     public Desktop(bool testing) {
@@ -299,12 +325,15 @@ namespace YostarDesktop {
         Bind("More",()=>Store.Open(active.news));
         Bind("Refresh",()=>Refresh(active));
         Bind("UpdateGame",()=>Install(active));
-        Bind("UpdateLauncher",()=>OpenLauncher(active));
+        Bind("UpdateLauncher",()=>HandleLauncherAction(active));
         Bind("Play",Play);
-        Btn("Play").MouseEnter+=(s,e)=>Get<Image>("PlayArt").Source=hoverArt;
-        Btn("Play").MouseLeave+=(s,e)=>Get<Image>("PlayArt").Source=startArt;
+        Btn("Play").MouseEnter+=(s,e)=>UpdatePlayFace(true);
+        Btn("Play").MouseLeave+=(s,e)=>UpdatePlayFace(false);
         Get<Grid>("PlayHost").MouseEnter+=(s,e)=>{playHovered=true;UpdateDownloadCard();};
         Get<Grid>("PlayHost").MouseLeave+=(s,e)=>{playHovered=false;UpdateDownloadCard();};
+        Get<Border>("DownloadTitleClip").SizeChanged+=(s,e)=>{
+            if(Get<Border>("DownloadCard").Visibility==Visibility.Visible)SyncDownloadTitleMarquee(false);
+        };
         Bind("Settings",()=>SettingsOpen(true));
         Bind("Done",()=>SettingsOpen(false));
         Get<RadioButton>("GeneralTab").Checked+=(s,e)=>SettingsPage(false);
@@ -314,6 +343,18 @@ namespace YostarDesktop {
         Bind("AppDialogConfirm",()=>CloseAppDialog(true));
         Bind("AppDialogCancel",()=>CloseAppDialog(false));
         Bind("AppDialogClose",()=>CloseAppDialog(false));
+        Bind("InstallDialogClose",()=>CloseInstallDialog(false));
+        Bind("InstallConfirm",ConfirmInstallDialog);
+        Bind("InstallBrowse",BrowseInstallFolder);
+        Bind("InstallLocateExisting",()=>{
+            CloseInstallDialog(false);
+            Locate();
+        });
+        Get<TextBox>("InstallPathInput").TextChanged+=(s,e)=>{
+            if(Get<Grid>("InstallDialog").Visibility!=Visibility.Visible)return;
+            Show("InstallErrorText",false);
+            RefreshInstallDialogSpace();
+        };
         Bind("CheckAppUpdate",()=>{
             if(pendingAppUpdate!=null)OpenUpdateDialog(pendingAppUpdate);
             else CheckAppUpdateAsync(true);
@@ -330,6 +371,7 @@ namespace YostarDesktop {
         Bind("UpdateNow",()=>StartAppUpdateAsync());
         window.Closed+=(s,e)=>{
             CloseAppDialog(false);
+            CloseInstallDialog(false);
             if(appUpdateCts!=null)appUpdateCts.Cancel();
         };
         foreach(var zone in new[]{"DragZone","SettingsDrag"})
@@ -353,7 +395,14 @@ namespace YostarDesktop {
         minimize.Click+=(s,e)=>{Store.Config.minimize=minimize.IsChecked==true;Save();};
         slide.Tick+=(s,e)=>{if(!Get<Grid>("BannerBox").IsMouseOver)ShowBanner(page+1);};
         running.Interval=TimeSpan.FromSeconds(6);running.Tick+=(s,e)=>PlayState();
-        window.Activated+=(s,e)=>{ApplyIcon(DarkSystem());if(active!=null)PlayState();};
+        window.Activated+=(s,e)=>{
+            ApplyIcon(DarkSystem());
+            if(active!=null){
+                PlayState();
+                if(!check && Store.Config.online && active.HasOfficialLauncher && !active.HasProvider && !active.Busy && !active.Installing)
+                    Refresh(active);
+            }
+        };
         window.Closing+=(s,e)=>{
             var jobs=games.Where(g=>g.Installing).ToArray();
             if(jobs.Length==0)return;
@@ -367,6 +416,11 @@ namespace YostarDesktop {
             if(Get<Grid>("AppDialog").Visibility==Visibility.Visible){
                 if(e.Key==Key.Escape){CloseAppDialog(false);e.Handled=true;}
                 else if(e.Key==Key.Enter && Btn("AppDialogCancel").Visibility!=Visibility.Visible){CloseAppDialog(true);e.Handled=true;}
+                return;
+            }
+            if(Get<Grid>("InstallDialog").Visibility==Visibility.Visible){
+                if(e.Key==Key.Escape){CloseInstallDialog(false);e.Handled=true;}
+                else if(e.Key==Key.Enter && !(Keyboard.FocusedElement is Button)){ConfirmInstallDialog();e.Handled=true;}
                 return;
             }
             if(Get<Grid>("UpdateDialog").Visibility==Visibility.Visible){
@@ -407,6 +461,7 @@ namespace YostarDesktop {
     }
     void SettingsOpen(bool open){
         if(open){
+            if(active!=null){PlayState();Status();}
             Get<RadioButton>("GeneralTab").IsChecked=true;
             Get<ScrollViewer>("SettingsScroll").ScrollToTop();
         }
@@ -436,9 +491,13 @@ namespace YostarDesktop {
         startArt=Store.Image(Path.Combine(g.Assets,"start.png"));
         string hover=Path.Combine(g.Assets,"start-hover.png");
         hoverArt=File.Exists(hover)?Store.Image(hover):startArt;
+        string actPath=Path.Combine(g.Assets,"action.png");
+        actionArt=File.Exists(actPath)?Store.Image(actPath):null;
+        string actHoverPath=Path.Combine(g.Assets,"action-hover.png");
+        actionHoverArt=File.Exists(actHoverPath)?Store.Image(actHoverPath):actionArt;
         var art=Get<Image>("PlayArt");
         Artwork.PositionButton(art,startArt,Btn("Play"));
-        art.Source=Btn("Play").IsMouseOver?hoverArt:startArt;
+        UpdatePlayFace(Btn("Play").IsMouseOver);
         Paint();
         if(accountRail){
             if(IsOpen("AccountMenu") || (stellaGachaMode && stellaFromDirect))CloseAccount();
@@ -458,13 +517,24 @@ namespace YostarDesktop {
         Text("Updated").Text=String.IsNullOrEmpty(active.Current.updated)
             ? L.T("暂无公告同步记录","お知らせ同期履歴なし","No news sync history")
             : L.F("公告同步于 {0}","お知らせ同期: {0}","News synced {0}",active.Current.updated);
-        Text("LauncherVersion").Text=!Store.Config.online
-            ? L.T("离线","オフライン","Offline")
-            : String.IsNullOrWhiteSpace(active.LauncherStatus)
-                ? L.T("待检查","未確認","Pending")
-                : active.LauncherStatus;
-        Show("UpdateLauncher",Store.Config.online && active.LauncherLatest!=null);
-        Btn("UpdateLauncher").IsEnabled=!active.Installing&&!active.Busy;
+        string launcherText;
+        if(!Store.Config.online)launcherText=L.T("离线","オフライン","Offline");
+        else if(!active.HasOfficialLauncher && !active.Busy &&
+                (String.IsNullOrWhiteSpace(active.LauncherStatus) || active.LauncherStatus.StartsWith("v",StringComparison.Ordinal)))
+            launcherText=active.LauncherLatest!=null
+                ? L.F("未安装  ·  最新 v{0}","未インストール  ·  最新 v{0}","Not Installed  ·  Latest v{0}",active.LauncherLatest)
+                : L.T("未安装","未インストール","Not Installed");
+        else if(String.IsNullOrWhiteSpace(active.LauncherStatus))launcherText=L.T("待检查","未確認","Pending");
+        else launcherText=active.LauncherStatus;
+        Text("LauncherVersion").Text=launcherText;
+        bool launcherTransfer=active.Installing && active.Transfer.IsLauncherInstaller;
+        Show("UpdateLauncher",Store.Config.online && (launcherTransfer || !active.HasOfficialLauncher || active.LauncherLatest!=null));
+        Btn("UpdateLauncher").Content=launcherTransfer
+            ? L.T("暂停","一時停止","Pause")
+            : !active.HasOfficialLauncher
+                ? (active.PendingLauncher?L.T("继续下载","ダウンロード再開","Resume"):L.T("下载启动器","ランチャー取得","Get Launcher"))
+                : L.T("打开原版更新","公式ランチャーを開く","Open Official Updater");
+        Btn("UpdateLauncher").IsEnabled=!closing && (launcherTransfer?active.Transfer.CanPause:!active.Busy);
     }
     async void CheckOthers(Game selected) {
         foreach(var g in games.Where(item=>item!=selected)){
@@ -607,7 +677,10 @@ namespace YostarDesktop {
         g.Busy=true;g.GameChecked=null;
         var launcher=Store.CheckLauncher(g);
         if(active==g){Status();PlayState();}
-        try{await Store.Refresh(g,versionsOnly,()=>{if(active==g&&!closing)PlayState();});}
+        try{
+            if(!g.HasProvider && g.HasOfficialLauncher)await Store.PrepareProviderAsync(g);
+            await Store.Refresh(g,versionsOnly,()=>{if(active==g&&!closing)PlayState();});
+        }
         catch(Exception){g.GameChecked=false;g.Status=L.T("官方内容暂不可用 · 显示缓存","公式コンテンツは一時利用不可 · キャッシュを表示","Official content temporarily unavailable · Showing cache");}
         await launcher;
         g.Busy=false;
@@ -744,15 +817,122 @@ namespace YostarDesktop {
         }
     }
     void OpenBanner(object sender,RoutedEventArgs e){if(banners.Count>0)Store.Open(banners[page].jump_url);}
+    void UpdatePlayFace(bool hovered){
+        var art=Get<Image>("PlayArt");
+        var msg=Get<Border>("PlayMessage");
+        var lbl=Text("PlayLabel");
+        if(isPlayReady || actionArt==null){
+            Show("PlayArt",isPlayReady);
+            Show("PlayMessage",!isPlayReady);
+            if(isPlayReady){
+                art.Source=hovered?hoverArt:startArt;
+            }else{
+                msg.Background=BrushOf("#F073DFFF");
+                msg.CornerRadius=new CornerRadius(30);
+                msg.Width=244;
+                msg.Padding=new Thickness(18,14,18,14);
+                msg.Margin=new Thickness(0);
+                lbl.Foreground=BrushOf("#0D1C29");
+                lbl.FontSize=18;
+                lbl.Effect=null;
+            }
+            return;
+        }
+        Show("PlayArt",true);
+        Show("PlayMessage",true);
+        art.Source=hovered?actionHoverArt:actionArt;
+        ActionButtonStyle style;
+        if(!ActionStyles.TryGetValue(active.id,out style))
+            style=new ActionButtonStyle{Margin=new Thickness(36,18,36,18),FontSize=20,NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor="#000000",ShadowBlur=5,ShadowOpacity=0.65};
+        msg.Background=Brushes.Transparent;
+        msg.CornerRadius=new CornerRadius(0);
+        msg.Width=Double.NaN;
+        msg.Padding=new Thickness(0);
+        msg.Margin=style.Margin;
+        lbl.FontSize=(L.IsJa && style.JaFontSize>0)?style.JaFontSize:style.FontSize;
+        lbl.Foreground=BrushOf(hovered?style.HoverColor:style.NormalColor);
+        lbl.Effect=style.ShadowColor!=null
+            ? new System.Windows.Media.Effects.DropShadowEffect{
+                Color=(Color)ColorConverter.ConvertFromString(style.ShadowColor),
+                BlurRadius=style.ShadowBlur,ShadowDepth=0,Opacity=style.ShadowOpacity
+              }
+            : null;
+    }
+    static Brush CreateMarqueeMask(){
+        var brush=new LinearGradientBrush{StartPoint=new Point(0,0.5),EndPoint=new Point(1,0.5)};
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#40FFFFFF"),0.0));
+        brush.GradientStops.Add(new GradientStop(Colors.White,0.04));
+        brush.GradientStops.Add(new GradientStop(Colors.White,0.90));
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"),1.0));
+        brush.Freeze();
+        return brush;
+    }
+    void StopDownloadTitleMarquee(){
+        var tx=(TranslateTransform)Get<StackPanel>("DownloadTitleTrack").RenderTransform;
+        tx.BeginAnimation(TranslateTransform.XProperty,null);
+        tx.X=0;
+        Show("DownloadTitleClone",false);
+        Get<Border>("DownloadTitleClip").OpacityMask=null;
+        marqueeRunning=false;
+    }
+    void SyncDownloadTitleMarquee(bool force){
+        if(Get<Border>("DownloadCard").Visibility!=Visibility.Visible){
+            StopDownloadTitleMarquee();
+            marqueeText=null;
+            marqueeClipWidth=0;
+            return;
+        }
+        var clip=Get<Border>("DownloadTitleClip");
+        var title=Text("DownloadTitle");
+        var clone=Text("DownloadTitleClone");
+        double viewW=clip.ActualWidth;
+        if(viewW<=1.0){
+            window.Dispatcher.InvokeAsync(()=>SyncDownloadTitleMarquee(true),DispatcherPriority.Loaded);
+            return;
+        }
+        title.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+        double textW=title.DesiredSize.Width;
+        if(!force && marqueeText==title.Text && Math.Abs(marqueeClipWidth-viewW)<1.0)return;
+        marqueeText=title.Text;
+        marqueeClipWidth=viewW;
+        if(textW<=viewW+0.5){
+            StopDownloadTitleMarquee();
+            return;
+        }
+        clone.Text=title.Text;
+        Show("DownloadTitleClone",true);
+        clip.OpacityMask=CreateMarqueeMask();
+        double cycle=textW+36.0;
+        var tx=(TranslateTransform)Get<StackPanel>("DownloadTitleTrack").RenderTransform;
+        if(check){
+            tx.BeginAnimation(TranslateTransform.XProperty,null);
+            tx.X=0;
+            marqueeRunning=true;
+            return;
+        }
+        double scrollSeconds=Math.Max(2.5,cycle/36.0);
+        var anim=new DoubleAnimationUsingKeyFrames{RepeatBehavior=RepeatBehavior.Forever};
+        anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2))));
+        anim.KeyFrames.Add(new LinearDoubleKeyFrame(-cycle,KeyTime.FromTimeSpan(TimeSpan.FromSeconds(1.2+scrollSeconds))));
+        tx.BeginAnimation(TranslateTransform.XProperty,anim);
+        marqueeRunning=true;
+    }
     void UpdateDownloadCard(){
-        Transfer t=active==null?null:(active.Installing?active.Transfer:(active.Pending?active.LastTransfer:null));
+        Transfer t=active==null?null:(active.Installing?active.Transfer:((active.Pending || active.PendingLauncher)?active.LastTransfer:null));
         bool visible=t!=null && (playHovered || downloadPreview) && !immersive &&
             Get<Grid>("Panel").Visibility!=Visibility.Visible &&
             Get<Border>("AccountShade").Visibility!=Visibility.Visible &&
             Get<Grid>("UpdateDialog").Visibility!=Visibility.Visible &&
+            Get<Grid>("InstallDialog").Visibility!=Visibility.Visible &&
             Get<Grid>("AppDialog").Visibility!=Visibility.Visible;
         Show("DownloadCard",visible);
-        if(!visible)return;
+        if(!visible){
+            StopDownloadTitleMarquee();
+            marqueeText=null;
+            marqueeClipWidth=0;
+            return;
+        }
         Text("DownloadTitle").Text=t.CardTitle;
         Text("DownloadHint").Text=(active.Installing && t.CanPause)
             ? L.T("点击暂停","クリックで一時停止","Click to pause")
@@ -764,6 +944,7 @@ namespace YostarDesktop {
         Get<Border>("DownloadFill").Width=Math.Round(trackW*t.Ratio,1);
         Text("DownloadSpeed").Text=Transfer.FormatSpeed(t.BytesPerSec);
         Text("DownloadEta").Text=Transfer.FormatEta(t.RemainingSeconds);
+        SyncDownloadTitleMarquee(false);
     }
     void PlayState(){
         var config=active.Inspect(active.Folder);
@@ -772,18 +953,19 @@ namespace YostarDesktop {
         var remote=active.Current.game;
         bool newer=config!=null && Store.Newer(remote.game_latest_version,config.version);
         bool required=config!=null && Store.Newer(remote.game_lowest_version,config.version);
-        bool pending=active.Pending;
+        bool pending=active.Pending || active.PendingLauncher;
+        bool needLauncher=!active.HasOfficialLauncher && (config==null || required);
         bool play=!busy && !pending && !required && config!=null && !active.Installing;
-        string install=pending?L.T("继续下载","ダウンロード再開","Resume"):config==null?L.T("下载游戏","ダウンロード","Download"):L.T("更新游戏","アップデート","Update");
+        string install=pending?L.T("继续下载","ダウンロード再開","Resume"):needLauncher?L.T("下载启动器","ランチャー取得","Get Launcher"):config==null?L.T("安装","インストール","Install"):L.T("更新游戏","アップデート","Update");
         string action=active.Installing?active.Transfer.Label:busy?L.T("游戏运行中","起動中","Running"):play?L.T("启动游戏","ゲーム起動","Launch"):install;
-        Show("PlayArt",play);
-        Show("PlayMessage",!play);
+        isPlayReady=play;
         Text("PlayLabel").Text=action;
-        bool hasCard=active.Installing || (active.Pending && active.LastTransfer!=null);
+        UpdatePlayFace(Btn("Play").IsMouseOver);
+        bool hasCard=active.Installing || (pending && active.LastTransfer!=null);
         Btn("Play").ToolTip=hasCard?null:(action+" · "+active.DisplayName);
         System.Windows.Automation.AutomationProperties.SetName(Btn("Play"),action+" · "+active.DisplayName);
         Btn("Play").IsEnabled=!busy && !closing && (active.Installing?active.Transfer.CanPause:play||Store.Config.online);
-        Show("UpdateGame",active.Installing||pending||newer||required||config==null);
+        Show("UpdateGame",(active.Installing && !active.Transfer.IsLauncherInstaller) || (!needLauncher && (active.Pending||newer||required||config==null)));
         Btn("UpdateGame").Content=active.Installing?L.T("暂停","一時停止","Pause"):install;
         Btn("UpdateGame").IsEnabled=!busy && !closing && (active.Installing?active.Transfer.CanPause:Store.Config.online);
         if(busy)running.Start();else running.Stop();
@@ -800,7 +982,11 @@ namespace YostarDesktop {
     }
     void Play(){
         var config=active.Inspect(active.Folder);
-        if(active.Installing || active.Pending || config==null || Store.Newer(active.Current.game.game_lowest_version,config.version)){
+        if(active.Installing){active.Transfer.Pause();PlayState();Status();return;}
+        if(!active.HasOfficialLauncher && (config==null || Store.Newer(active.Current.game.game_lowest_version,config.version) || active.PendingLauncher)){
+            DownloadOfficialLauncherFlow(active);return;
+        }
+        if(active.Pending || config==null || Store.Newer(active.Current.game.game_lowest_version,config.version)){
             Install(active);return;
         }
         if(active.Running()){PlayState();return;}
@@ -816,28 +1002,146 @@ namespace YostarDesktop {
             Process.Start(new ProcessStartInfo(g.LauncherExe){WorkingDirectory=g.LauncherFolder,UseShellExecute=true});
         }catch(Exception error){Warn(error.Message);}
     }
-    bool ChooseInstallFolder(Game g){
+    void CloseInstallDialog(bool accepted){
+        var tcs=installDialogResult;
+        installDialogResult=null;
+        installDialogGame=null;
+        if(Get<Grid>("InstallDialog").Visibility==Visibility.Visible)Show("InstallDialog",false);
+        UpdateDownloadCard();
+        if(tcs!=null)tcs.TrySetResult(accepted);
+    }
+    void RefreshInstallDialogSpace(){
+        var g=installDialogGame;
+        if(g==null)return;
+        string raw=Get<TextBox>("InstallPathInput").Text;
+        string normalized=Store.NormalizeInstallFolder(raw,g.id)??raw;
+        long? need=g.Current!=null && g.Current.game!=null?Store.TryParseStorageSizeBytes(g.Current.game.decompression_size):null;
+        long? free=Store.GetDriveAvailableSpace(normalized);
+        var freeText=Text("InstallFreeSpace");
+        if(free.HasValue){
+            freeText.Text=L.F("可用空间：{0}","空き容量：{0}","Available: {0}",Transfer.FormatBytes(free.Value));
+            freeText.Foreground=BrushOf((need.HasValue && free.Value<need.Value)?"#FF7B73":"#B4B8C0");
+        }else{
+            freeText.Text=L.T("可用空间：--","空き容量：--","Available: --");
+            freeText.Foreground=BrushOf("#B4B8C0");
+        }
+    }
+    void BrowseInstallFolder(){
+        var g=installDialogGame;
+        if(g==null)return;
+        string current=Store.NormalizeInstallFolder(Get<TextBox>("InstallPathInput").Text,g.id)??g.Folder;
+        string initial=Directory.Exists(current)?current:Path.GetDirectoryName(current);
         using(var dialog=new Forms.FolderBrowserDialog{
-            Description=g.DisplayName+"  "+g.Current.game.decompression_size,
-            SelectedPath=Path.GetDirectoryName(g.Folder),ShowNewFolderButton=true
+            Description=g.DisplayName+((g.Current!=null && g.Current.game!=null && !String.IsNullOrEmpty(g.Current.game.decompression_size))?"  "+g.Current.game.decompression_size:""),
+            SelectedPath=Directory.Exists(initial)?initial:Path.GetPathRoot(g.Folder),
+            ShowNewFolderButton=true
         }){
-            if(dialog.ShowDialog()!=Forms.DialogResult.OK)return false;
-            string folder=dialog.SelectedPath;
-            if(!String.Equals(Path.GetFileName(folder),g.id,StringComparison.OrdinalIgnoreCase))
-                folder=Path.Combine(folder,g.id);
-            if(Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any() &&
-               g.Inspect(folder)==null && !File.Exists(Path.Combine(folder,".yostar-install","owner.json"))){
-                Warn(L.T("目录已被占用，请选择其他安装位置。","選択したフォルダには他のファイルが存在します。別の場所を選択してください。","Selected folder is not empty. Please choose another location."));return false;
+            if(dialog.ShowDialog()!=Forms.DialogResult.OK)return;
+            string normalized=Store.NormalizeInstallFolder(dialog.SelectedPath,g.id);
+            if(normalized!=null)Get<TextBox>("InstallPathInput").Text=normalized;
+        }
+    }
+    void ConfirmInstallDialog(){
+        var g=installDialogGame;
+        if(g==null)return;
+        string folder=Store.NormalizeInstallFolder(Get<TextBox>("InstallPathInput").Text,g.id);
+        var err=Text("InstallErrorText");
+        if(folder==null){
+            err.Text=L.T("请输入有效的安装路径。","有効なインストールパスを入力してください。","Please enter a valid installation path.");
+            Show("InstallErrorText",true);
+            return;
+        }
+        Get<TextBox>("InstallPathInput").Text=folder;
+        if(Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any() &&
+           g.Inspect(folder)==null && !File.Exists(Path.Combine(folder,".yostar-install","owner.json"))){
+            err.Text=L.T("目录已被占用，请选择其他安装位置。","選択したフォルダには他のファイルが存在します。別の場所を選択してください。","Selected folder is not empty. Please choose another location.");
+            Show("InstallErrorText",true);
+            return;
+        }
+        long? need=g.Current!=null && g.Current.game!=null?Store.TryParseStorageSizeBytes(g.Current.game.decompression_size):null;
+        long? free=Store.GetDriveAvailableSpace(folder);
+        if(need.HasValue && free.HasValue && free.Value<need.Value){
+            err.Text=L.T("磁盘空间不足，请选择其他盘符或清理空间。","ディスク容量が不足しています。別のドライブを選択するか空き容量を確保してください。","Insufficient disk space. Please choose another drive or free up space.");
+            Show("InstallErrorText",true);
+            return;
+        }
+        Store.Config.folders[g.id]=folder;
+        if(!check)Save();
+        CloseInstallDialog(g.Inspect(folder)==null || g.Pending);
+    }
+    Task<bool> ShowInstallDialogAsync(Game g){
+        if(installDialogResult!=null){installDialogResult.TrySetResult(false);installDialogResult=null;}
+        var tcs=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        installDialogResult=tcs;
+        installDialogGame=g;
+        Get<Border>("InstallGameIcon").Background=new ImageBrush(Store.Image(Path.Combine(g.Assets,"icon.png"))){Stretch=Stretch.UniformToFill};
+        Text("InstallDialogTitle").Text=L.F("安装 {0}","{0} をインストール","Install {0}",g.DisplayName);
+        string sizeText=g.Current!=null && g.Current.game!=null && !String.IsNullOrWhiteSpace(g.Current.game.decompression_size)
+            ? g.Current.game.decompression_size.Trim() : "--";
+        Text("InstallRequiredSpace").Text=L.F("所需存储空间：{0}","必要なストレージ容量：{0}","Required space: {0}",sizeText);
+        Get<TextBox>("InstallPathInput").Text=g.Folder;
+        Show("InstallErrorText",false);
+        RefreshInstallDialogSpace();
+        Show("InstallDialog",true);
+        UpdateDownloadCard();
+        Btn("InstallConfirm").Focus();
+        return tcs.Task;
+    }
+    void HandleLauncherAction(Game g){
+        if(g==null)return;
+        if(g.Installing && g.Transfer.IsLauncherInstaller){g.Transfer.Pause();PlayState();Status();return;}
+        if(!g.HasOfficialLauncher){DownloadOfficialLauncherFlow(g);return;}
+        OpenLauncher(g);
+    }
+    async void DownloadOfficialLauncherFlow(Game g){
+        if(g.Installing){g.Transfer.Pause();PlayState();Status();return;}
+        if(check||closing||!Store.Config.online)return;
+        try{
+            var result=await Store.DownloadOfficialLauncher(g,()=>{
+                window.Dispatcher.InvokeAsync(()=>{if(active==g && !closing){PlayState();Status();}});
+            });
+            if(result.state=="done" && !closing){
+                g.Status=L.F("已下载官方启动器 v{0}，正在启动安装程序…","公式ランチャー v{0} をダウンロードしました。インストーラーを起動しています…","Downloaded official launcher v{0}. Starting installer…",result.version);
+                if(active==g)Status();
+                try{
+                    Process.Start(new ProcessStartInfo(result.filePath){UseShellExecute=true});
+                    g.Status=L.F("已启动官方启动器安装程序 (v{0})，安装完成后将自动识别","公式ランチャーインストーラー (v{0}) を起動しました。完了後に自動検出します","Launched official launcher installer (v{0}). It will be detected once installed.",result.version);
+                }catch(System.ComponentModel.Win32Exception e){
+                    if(e.NativeErrorCode==1223){
+                        Warn(L.F("已取消启动安装程序。校验通过的安装包已保存在：\n{0}\n再次点击下载即可直接运行。","インストーラーの起動がキャンセルされました。検証済みのファイルは以下に保存されています：\n{0}\nもう一度クリックすると直接起動できます。","Installer launch was cancelled. The verified package is saved at:\n{0}\nClick Download again to launch it.",result.filePath));
+                    }else{
+                        Warn(e.Message);
+                    }
+                }
+            }else if(result.state!="paused" && !closing){
+                Warn(Store.InstallError(result.reason));
             }
-            Store.Config.folders[g.id]=folder;Save();
-            return g.Inspect(folder)==null || g.Pending;
+        }catch(Exception error){if(!closing)Warn(error.Message);}
+        finally{
+            if(active==g && !closing)Paint();
+            if(closing && !games.Any(item=>item.Installing))window.Close();
         }
     }
     async void Install(Game g){
-        if(g.Installing){g.Transfer.Pause();PlayState();return;}
+        if(g.Installing){g.Transfer.Pause();PlayState();Status();return;}
         if(check||closing||!Store.Config.online||g.Running())return;
+        if(!g.HasOfficialLauncher){DownloadOfficialLauncherFlow(g);return;}
         try {
-            if(!g.Pending && g.Inspect(g.Folder)==null && !ChooseInstallFolder(g))return;
+            if(!g.HasProvider){
+                bool prepared=await Store.PrepareProviderAsync(g);
+                if(!prepared){
+                    bool openOfficial=await ShowAppDialogAsync(
+                        L.AppName,
+                        L.T("已检测到官方启动器，但本地同步组件尚未就绪。是否直接打开官方启动器进行下载或更新？",
+                            "公式ランチャーは検出されましたが、ローカル同期コンポーネントが未準備です。公式ランチャーを開きますか？",
+                            "The official launcher is installed, but local sync components are not ready. Open the official launcher instead?"),
+                        L.T("打开官方启动器","公式ランチャーを開く","Open Official Launcher"),
+                        L.Cancel,false);
+                    if(openOfficial)OpenLauncher(g);
+                    return;
+                }
+            }
+            if(!g.Pending && g.Inspect(g.Folder)==null && !await ShowInstallDialogAsync(g))return;
             var result=await Store.InstallGame(g,()=>{
                 if(active==g){PlayState();Status();}
             });
@@ -960,16 +1264,24 @@ namespace YostarDesktop {
             if(overlay.Visibility!=automatic || (original==0 && Convert.ToString(selector.ToolTip).Contains(L.LogoUnavailableMarker)))
                 throw new Exception("Logo detection failed: "+g.id);
             if(faces!=null)VerifyFonts(g);
-            var entry=g.StartInfo();
-            if(!File.Exists(entry.FileName)||groups.Count<1||g.Links().Count<3)throw new Exception("Missing game data: "+g.id);
+            var installedInfo=g.Inspect(g.Folder);
+            if(installedInfo!=null){
+                var entry=g.StartInfo();
+                if(!File.Exists(entry.FileName))throw new Exception("Missing game executable: "+g.id);
+                if(!Text("Version").Text.Contains(installedInfo.version))
+                    throw new Exception("Incorrect version for "+g.id);
+            }else{
+                if(Get<Border>("PlayMessage").Visibility!=Visibility.Visible)
+                    throw new Exception("Uninstalled game missing styled action label: "+g.id);
+            }
+            if(groups.Count<1||g.Links().Count<3)throw new Exception("Missing game data: "+g.id);
             if(Get<Image>("PlayArt").Visibility!=Visibility.Visible || startArt==null || hoverArt==null)
                 throw new Exception("Missing start artwork: "+g.id);
             var normal=Path.Combine(g.Assets,"start.png");
             var hover=Path.Combine(g.Assets,"start-hover.png");
             CheckStartArtwork(startArt,normal);
             CheckStartArtwork(hoverArt,File.Exists(hover)?hover:normal);
-            if(!Text("Version").Text.Contains(g.Inspect(g.Folder).version) ||
-               (!String.IsNullOrEmpty(g.Current.updated)&&!Text("Updated").Text.Contains(g.Current.updated)))
+            if(!String.IsNullOrEmpty(g.Current.updated)&&!Text("Updated").Text.Contains(g.Current.updated))
                 throw new Exception("Incorrect settings for "+g.id);
             for(int i=0;i<groups.Count;i++){
                 ShowTab(i);
@@ -1049,11 +1361,72 @@ namespace YostarDesktop {
            Text("DownloadEta").Text=="--:--:--")
             throw new Exception("Download hover card verification failed");
         Snapshot("download-hover.png",1392,758);
+        SyncDownloadTitleMarquee(true);
+        if(marqueeRunning || Text("DownloadTitleClone").Visibility!=Visibility.Collapsed)
+            throw new Exception("Short download title should not marquee");
+        active.Transfer=new Transfer{state="downloading",IsLauncherInstaller=true,percent=41,received=74763468L,total=179935641L,BytesPerSec=15833497.6};
+        PlayState();
+        window.UpdateLayout();
+        SyncDownloadTitleMarquee(true);
+        if((L.IsJa || L.IsEn) && (!marqueeRunning || Text("DownloadTitleClone").Visibility!=Visibility.Visible))
+            throw new Exception("Overflowing launcher download title did not activate marquee");
+        Snapshot("download-hover-marquee.png",1392,758);
         active.Transfer=null;
         downloadPreview=false;
         PlayState();
-        if(Get<Border>("DownloadCard").Visibility!=Visibility.Collapsed)
-            throw new Exception("Download hover card did not hide");
+        if(Get<Border>("DownloadCard").Visibility!=Visibility.Collapsed || marqueeRunning)
+            throw new Exception("Download hover card did not hide cleanly");
+        var sheetVis=new DrawingVisual();
+        int sheetW=280*4+20,sheetH=games.Length*100+20;
+        using(var dc=sheetVis.RenderOpen()){
+            dc.DrawRectangle(BrushOf("#1A1A22"),null,new Rect(0,0,sheetW,sheetH));
+            for(int r=0;r<games.Length;r++){
+                Select(games[r]);
+                WaitForLogo();
+                var states=new[]{
+                    Tuple.Create(true,"",false),
+                    Tuple.Create(false,L.T("安装","インストール","Install"),false),
+                    Tuple.Create(false,L.T("安装","インストール","Install"),true),
+                    Tuple.Create(false,L.F("检查文件 {0}%","ファイル確認中 {0}%","Checking {0}%",67),false)
+                };
+                for(int c=0;c<states.Length;c++){
+                    isPlayReady=states[c].Item1;
+                    Text("PlayLabel").Text=states[c].Item2;
+                    UpdatePlayFace(states[c].Item3);
+                    var pbtn=Btn("Play");
+                    pbtn.Measure(new Size(264,84));
+                    pbtn.Arrange(new Rect(0,0,264,84));
+                    pbtn.UpdateLayout();
+                    var cellBmp=new RenderTargetBitmap(264,84,96,96,PixelFormats.Pbgra32);
+                    cellBmp.Render(pbtn);
+                    cellBmp.Freeze();
+                    dc.DrawImage(cellBmp,new Rect(18+c*280,18+r*100,264,84));
+                }
+            }
+        }
+        var sheetBmp=new RenderTargetBitmap(sheetW,sheetH,96,96,PixelFormats.Pbgra32);
+        sheetBmp.Render(sheetVis);
+        var sheetPng=new PngBitmapEncoder();
+        sheetPng.Frames.Add(BitmapFrame.Create(sheetBmp));
+        using(var sf=File.Create(Path.Combine(Store.Profile,"action-buttons-check.png")))sheetPng.Save(sf);
+        var azu=games.FirstOrDefault(g=>g.id=="AZUPRO_JP")??games[0];
+        Select(azu);
+        WaitForLogo();
+        isPlayReady=false;
+        Text("PlayLabel").Text=L.T("安装","インストール","Install");
+        UpdatePlayFace(false);
+        if(Get<Image>("PlayArt").Visibility!=Visibility.Visible || Get<Border>("PlayMessage").Visibility!=Visibility.Visible)
+            throw new Exception("Styled install action button did not show art and text");
+        Snapshot("install-button-azupro.png",1392,758);
+        ShowInstallDialogAsync(azu);
+        if(Get<Grid>("InstallDialog").Visibility!=Visibility.Visible ||
+           !Get<TextBox>("InstallPathInput").Text.EndsWith(azu.id,StringComparison.OrdinalIgnoreCase))
+            throw new Exception("InstallDialog self-test failed");
+        Snapshot("install-dialog.png",1392,758);
+        CloseInstallDialog(false);
+        PlayState();
+        Select(games[0]);
+        WaitForLogo();
         CheckAccount();
         SettingsOpen(true);
         var scroll=Get<ScrollViewer>("SettingsScroll");
@@ -1063,7 +1436,14 @@ namespace YostarDesktop {
         if(card.RenderSize!=size || size.Width>=1000 || size.Height>=620)
             throw new Exception("Settings dialog must stay compact when resizing");
         scroll.ScrollToBottom();
+        Btn("UpdateLauncher").Visibility=Visibility.Visible;
+        Btn("UpdateLauncher").Content=L.T("下载启动器","ランチャー取得","Get Launcher");
         Snapshot("settings-game.png",1000,620);
+        var ulRect=Btn("UpdateLauncher").TransformToAncestor(card).TransformBounds(new Rect(Btn("UpdateLauncher").RenderSize));
+        var locRect=Btn("Locate").TransformToAncestor(card).TransformBounds(new Rect(Btn("Locate").RenderSize));
+        if(ulRect.Bottom+6>locRect.Top)
+            throw new Exception("UpdateLauncher and Locate buttons are too close: gap="+(locRect.Top-ulRect.Bottom));
+        Status();
         if(scroll.VerticalOffset<=0)throw new Exception("Settings did not scroll");
         Get<RadioButton>("AboutTab").IsChecked=true;
         Snapshot("settings-about.png",1154,645);

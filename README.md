@@ -104,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -UseBundledLauncher
 
 | 游戏 | 本地词典文件 | 在线更新数据源 |
 | --- | --- | --- |
-| 明日方舟 | [dicts/character-i18n-new.json](dicts/character-i18n-new.json) | [AK-Dataknights](https://github.com/MusicOnline/AK-Dataknights) · [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) |
+| 明日方舟 | [dicts/arknights-i18n.json](dicts/arknights-i18n.json) | [AK-Dataknights](https://github.com/MusicOnline/AK-Dataknights) · [ArknightsGamedata](https://github.com/ArknightsAssets/ArknightsGamedata) |
 | 星塔旅人 | [dicts/stella-i18n.json](dicts/stella-i18n.json) | [StellaSoraData](https://github.com/Hiro420/StellaSoraData) |
 | 蓝色星原 | [dicts/azupro-i18n.json](dicts/azupro-i18n.json) | [AzurPromiliaData](https://github.com/X-Zero-L/AzurPromiliaData) |
 
