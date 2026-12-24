@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $version = '1.0.3179.45'
 $files = @{
@@ -18,10 +18,12 @@ $cache = Join-Path $root "work/webview2-$version"
 New-Item -ItemType Directory -Force -Path $cache | Out-Null
 $package = Join-Path $cache 'sdk.nupkg'
 if (!(Test-Path -LiteralPath $package)) {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg"
-    Invoke-WebRequest -Uri $url -OutFile "$package.tmp" -TimeoutSec 90
+    Invoke-WebRequest -Uri $url -OutFile "$package.tmp" -TimeoutSec 90 -UseBasicParsing
     Move-Item -LiteralPath "$package.tmp" -Destination $package -Force
 }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($package)
 try {
     foreach ($name in $missing) {
