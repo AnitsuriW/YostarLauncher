@@ -582,6 +582,14 @@ namespace YostarDesktop {
            Store.NormalizeInstallFolder(@"D:\YostarGames\AZUPRO_JP\","AZUPRO_JP")!=@"D:\YostarGames\AZUPRO_JP" ||
            Store.NormalizeInstallFolder("","AZUPRO_JP")!=null)
             throw new Exception("NormalizeInstallFolder verification failed");
+        var byId=gamesList.ToDictionary(g=>g.id,StringComparer.Ordinal);
+        if(byId["BlueArchive_JP"].PaymentUrl!="https://payment.yostar.co.jp/product?id=cq3p6brhl8o5o06udbk0" ||
+           byId["StellaSora_JP"].PaymentUrl!="https://payment.yostar.co.jp/product?id=csq6jvttmqrbegpjlhqg" ||
+           byId["AZUPRO_JP"].PaymentUrl!="https://payment.yostar.co.jp/product?id=d4vtdlelu9h9n9trcvng" ||
+           byId["Arknights_JP"].PaymentUrl!=Store.Payment ||
+           byId["MajSoul_JP"].PaymentUrl!=Store.Payment ||
+           new Game{payment="https://evil.example.com/pay"}.PaymentUrl!=Store.Payment)
+            throw new Exception("PaymentUrl mapping or host validation failed");
         long? gb78=Store.TryParseStorageSizeBytes("78.3GB");
         long? gb21=Store.TryParseStorageSizeBytes("21.1 GB");
         long? mb512=Store.TryParseStorageSizeBytes("512 MB");

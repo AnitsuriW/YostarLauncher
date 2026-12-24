@@ -13,7 +13,16 @@ using System.Windows.Media.Imaging;
 
 namespace YostarDesktop {
  public sealed class Game {
-    public string id, accountKey, name, jp, en, site, news, cdn, launcherFeed, exe, process;
+    public string id, accountKey, name, jp, en, site, news, cdn, launcherFeed, payment, exe, process;
+    public string PaymentUrl {
+        get {
+            Uri uri;
+            if(!String.IsNullOrWhiteSpace(payment) && Store.Web(payment) && Uri.TryCreate(payment,UriKind.Absolute,out uri) &&
+               uri.IsDefaultPort && String.Equals(uri.Host,"payment.yostar.co.jp",StringComparison.OrdinalIgnoreCase))
+                return uri.AbsoluteUri;
+            return Store.Payment;
+        }
+    }
     public string[] args;
     public string DisplayName {
         get {

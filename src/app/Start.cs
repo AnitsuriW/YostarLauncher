@@ -321,7 +321,7 @@ namespace YostarDesktop {
         Bind("Exit",()=>window.Close());
         Bind("Min",()=>window.WindowState=WindowState.Minimized);
         Bind("Login",OpenAccount);
-        Bind("Pay",()=>Store.Open(Store.Payment));
+        Bind("Pay",()=>Store.Open(active!=null?active.PaymentUrl:Store.Payment));
         Bind("More",()=>Store.Open(active.news));
         Bind("Refresh",()=>Refresh(active));
         Bind("UpdateGame",()=>Install(active));
