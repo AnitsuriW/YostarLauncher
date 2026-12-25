@@ -216,6 +216,11 @@ namespace YostarDesktop {
             if(bmp.PixelWidth!=264 || bmp.PixelHeight!=72)
                 throw new Exception("Unexpected dimensions for "+btnFile+": "+bmp.PixelWidth+"x"+bmp.PixelHeight);
         }
+        string msEnBtn=Path.Combine(Store.Root,"assets","MajSoul_JP","start-en.png");
+        if(!File.Exists(msEnBtn))throw new Exception("Missing localized MajSoul EN button");
+        var msEnBmp=Store.Image(msEnBtn);
+        if(msEnBmp.PixelWidth!=516 || msEnBmp.PixelHeight!=184)
+            throw new Exception("Unexpected dimensions for MajSoul start-en.png: "+msEnBmp.PixelWidth+"x"+msEnBmp.PixelHeight);
         var missingIdSample=new[]{new StellaDraw{id="",type="character",name="ナズナ(聖夜)",stars=5,up=true,banner="聖夜を照らす甘い灯火",time="2026/12/22 17:37"}};
         var missingIdAnalysis=OcrGachaAnalyzer.Analyze(false,"1",160,missingIdSample,
             (id,jp)=>catalog.ResolveIcon(id,jp),
