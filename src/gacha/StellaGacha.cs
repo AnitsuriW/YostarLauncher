@@ -916,11 +916,14 @@ namespace YostarDesktop {
         if(ocrAnalysisOpen || !stellaGachaMode || !IsOpen("StellaToolbar") || !IsOpen("GachaTable"))
             throw new Exception("Stella Sora back from analysis failed");
         if(L.ShowGachaNameControls){
-            if(!IsOpen("GachaLanguage"))throw new Exception("Stella Sora name controls missing");
+            string expectedLocalLabel=L.IsEn?"English":"中文";
+            string expectedPool=L.IsEn?"Limited Trekker Banner":"旅人限时招募";
+            if(!IsOpen("GachaLanguage") || GachaChinese.Content as string!=expectedLocalLabel)
+                throw new Exception("Stella Sora name controls missing or mislabeled");
             GachaChinese.IsChecked=true;
             Snapshot("yostar-stella-gacha-cn.png",1000,620);
-            if(GachaPools.SelectedItem as string!="旅人限时招募")
-                throw new Exception("Stella Sora Chinese storage translation failed");
+            if(GachaPools.SelectedItem as string!=expectedPool)
+                throw new Exception("Stella Sora localized storage translation failed: "+GachaPools.SelectedItem);
             GachaPools.SelectedIndex=1;
             if(stellaStorageId!="3" || GachaRows.Children.Count!=3)
                 throw new Exception("Stella Sora pool switch failed");
@@ -997,11 +1000,14 @@ namespace YostarDesktop {
         if(ocrAnalysisOpen || !stellaGachaMode || !IsOpen("StellaToolbar") || !IsOpen("GachaTable"))
             throw new Exception("Azupro back from analysis failed");
         if(L.ShowGachaNameControls){
-            if(!IsOpen("GachaLanguage"))throw new Exception("Azupro name controls missing");
+            string expectedLocalLabel=L.IsEn?"English":"中文";
+            string expectedPool=L.IsEn?"Limited Character Observation":"弦定观测";
+            if(!IsOpen("GachaLanguage") || GachaChinese.Content as string!=expectedLocalLabel)
+                throw new Exception("Azupro name controls missing or mislabeled");
             GachaChinese.IsChecked=true;
             Snapshot("yostar-azupro-gacha-cn.png",1000,620);
-            if(GachaPools.SelectedItem as string!="弦定观测")
-                throw new Exception("Azupro Chinese storage translation failed: "+GachaPools.SelectedItem);
+            if(GachaPools.SelectedItem as string!=expectedPool)
+                throw new Exception("Azupro localized storage translation failed: "+GachaPools.SelectedItem);
             GachaPools.SelectedIndex=1;
             if(stellaStorageId!="2" || GachaRows.Children.Count!=3)
                 throw new Exception("Azupro pool switch failed");

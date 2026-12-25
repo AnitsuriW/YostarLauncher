@@ -49,7 +49,9 @@ namespace YostarDesktop {
         back.ToolTip=backLabel;
         System.Windows.Automation.AutomationProperties.SetName(back,backLabel);
         System.Windows.Automation.AutomationProperties.SetName(Part<RadioButton>("GachaJapanese"),L.T("显示日文名称","日本語名を表示","Show Japanese names"));
-        System.Windows.Automation.AutomationProperties.SetName(Part<RadioButton>("GachaChinese"),L.T("显示中文名称","中国語名を表示","Show Chinese names"));
+        var gachaLocal=Part<RadioButton>("GachaChinese");
+        gachaLocal.Content=L.IsEn?"English":"中文";
+        System.Windows.Automation.AutomationProperties.SetName(gachaLocal,L.T("显示中文名称","中国語名を表示","Show English names"));
         AccountText("WelcomeTitle").Text=L.T("登录日本 Yostar ID","Yostar ID にログイン","Sign in to Yostar ID (JP)");
         AccountText("WelcomeDesc").Text=L.T("在 Yostar ID 中心完成邮箱和人机验证后，即可查看当前游戏的角色和设备。","Yostar ID センターで認証を完了すると、ゲームデータやデバイスを確認できます。","Complete verification in Yostar ID Center to view game profiles and devices.");
         AccountText("WelcomeCenterName").Text=L.T("Yostar ID 中心","Yostar ID センター","Yostar ID Center");
