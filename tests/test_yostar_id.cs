@@ -226,6 +226,13 @@ namespace YostarDesktop {
         var msEnBmp=Store.Image(msEnBtn);
         if(msEnBmp.PixelWidth!=516 || msEnBmp.PixelHeight!=184)
             throw new Exception("Unexpected dimensions for MajSoul start-en.png: "+msEnBmp.PixelWidth+"x"+msEnBmp.PixelHeight);
+        foreach(string btnFile in new[]{"start-en.png","start-hover-en.png"}){
+            string full=Path.Combine(Store.Root,"assets","Arknights_JP",btnFile);
+            if(!File.Exists(full))throw new Exception("Missing localized Arknights EN button: "+btnFile);
+            var bmp=Store.Image(full);
+            if(bmp.PixelWidth!=264 || bmp.PixelHeight!=72)
+                throw new Exception("Unexpected dimensions for Arknights "+btnFile+": "+bmp.PixelWidth+"x"+bmp.PixelHeight);
+        }
         var missingIdSample=new[]{new StellaDraw{id="",type="character",name="ナズナ(聖夜)",stars=5,up=true,banner="聖夜を照らす甘い灯火",time="2026/12/22 17:37"}};
         var missingIdAnalysis=OcrGachaAnalyzer.Analyze(false,"1",160,missingIdSample,
             (id,jp)=>catalog.ResolveIcon(id,jp),
