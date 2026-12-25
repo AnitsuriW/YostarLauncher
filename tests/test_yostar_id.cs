@@ -890,6 +890,21 @@ namespace YostarDesktop {
            stRes.banners[0].fiveStars[0].pullsCost!=6 || stRes.banners[0].unhitFourStars.Count!=1)
             throw new Exception("Stella Sora OcrGachaAnalyzer calculation mismatch");
 
+        // Concurrent rerun interleaving (A -> B -> A) accumulates current run while excluding an older rerun (>30 days ago).
+        var interChrono=new List<StellaDraw>();
+        for(int i=0;i<5;i++)interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/07/01 12:00",storage="1",stars=3});
+        for(int i=0;i<10;i++)interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/12/05 12:00",storage="1",stars=3});
+        for(int i=0;i<4;i++)interChrono.Add(new StellaDraw{id="d211007",type="disc",name="希望",banner="アイウィルロックユー",time="2026/12/08 05:08",storage="1",stars=i==3?5:3,up=i==3});
+        interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/12/09 18:00",storage="1",stars=3});
+        interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/12/10 10:00",storage="1",stars=3});
+        interChrono.Reverse(); // newest -> oldest
+        var interRes=OcrGachaAnalyzer.Analyze(false,"1",160,interChrono);
+        var interStats=StellaGachaStore.ComputeStats(interChrono,160);
+        if(interRes.banners.Count!=3 || interRes.latestBannerPulls!=12 || interStats.latestBannerPulls!=12 ||
+           interRes.sinceAnyFive!=2 || interRes.sinceUpFive!=2 ||
+           interRes.banners[1].fiveStars.Count!=1 || interRes.banners[1].fiveStars[0].pullsCost!=19)
+            throw new Exception("Interleaved banner run calculation mismatch: analysis="+interRes.latestBannerPulls+" stats="+interStats.latestBannerPulls+" banners="+interRes.banners.Count);
+
         // Azur Promilia exact soft/high/hard pity probability curves
         if(Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",69,69,0)-0.8)>0.01 || // pull 70 = 0.8%
            Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",70,70,0)-2.8)>0.01 || // pull 71 = 2.8%
