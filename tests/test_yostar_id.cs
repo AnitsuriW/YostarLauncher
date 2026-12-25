@@ -214,7 +214,7 @@ namespace YostarDesktop {
         var arkEn=OperatorName.Load(Path.Combine(Store.Root,"dicts","arknights-i18n.json"),true);
         if(arkEn["アーミヤ"]!="Amiya" || arkEn["エクシア"]!="Exusiai" || arkEn["フェン"]!="Fang")
             throw new Exception("Arknights English operator dictionary lookup failed");
-        foreach(string btnFile in new[]{"start-zh.png","start-hover-zh.png"}){
+        foreach(string btnFile in new[]{"start-zh.png","start-hover-zh.png","start-en.png","start-hover-en.png"}){
             string full=Path.Combine(Store.Root,"assets","StellaSora_JP",btnFile);
             if(!File.Exists(full))throw new Exception("Missing localized Stella button: "+btnFile);
             var bmp=Store.Image(full);
