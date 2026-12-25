@@ -103,8 +103,13 @@ namespace YostarDesktop {
             if(!L.ShowGachaNameControls || !L.ShowGachaAnalysis || L.UpdateTableBtn!="更新对照表" || L.UpdateDictBtn!="更新词典")
                 throw new Exception("Zh localization flags mismatch");
             L.Set(UiLang.En);
-            if(!L.ShowGachaNameControls || L.ShowGachaAnalysis || L.UpdateTableBtn!="Update Table" || L.UpdateDictBtn!="Update Dict")
-                throw new Exception("En localization flags mismatch");
+            string enFont=L.UiFont.Source;
+            if(!L.ShowGachaNameControls || L.ShowGachaAnalysis || L.UpdateTableBtn!="Update Table" || L.UpdateDictBtn!="Update Dict" ||
+               enFont.IndexOf("Meiryo",StringComparison.Ordinal)<0 ||
+               enFont.IndexOf("Noto Sans JP",StringComparison.Ordinal)<0 ||
+               enFont.IndexOf("Meiryo",StringComparison.Ordinal)>enFont.IndexOf("Yu Gothic UI",StringComparison.Ordinal) ||
+               enFont.IndexOf("Microsoft YaHei",StringComparison.Ordinal)>=0)
+                throw new Exception("En localization flags or font fallback mismatch: "+enFont);
             L.Set(UiLang.Ja);
             if(L.ShowGachaNameControls || L.ShowGachaAnalysis)
                 throw new Exception("Ja localization flags mismatch");
