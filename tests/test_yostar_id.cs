@@ -315,11 +315,11 @@ namespace YostarDesktop {
            catalog.MatchItem("メイドの羽休め","anima",4).id!="a10130" ||
            catalog.MatchItem("リリィ","character",4).id!="h102001")
             throw new Exception("Azupro catalog item matching failed");
-        if(catalog.DisplayStorage("1",true,true)!="Limited Character Observation" ||
-           catalog.DisplayItem("塗山小玉","h101010",true,true)!="Tushan Xiaoyu" ||
-           catalog.DisplayItem("花ノ舞","a10122",true,true)!="Dance of Flowers" ||
-           catalog.DisplayItem("道を分かつとも","a10062",true,true)!="道を分かつとも")
-            throw new Exception("Azupro English dictionary lookup or JP fallback failed");
+        if(catalog.HasLocalizedNames(true) || !catalog.HasLocalizedNames(false) ||
+           catalog.DisplayStorage("1",true,true)!="星弦の観測" ||
+           catalog.DisplayItem("塗山小玉","h101010",true,true)!="塗山小玉" ||
+           catalog.DisplayItem("花ノ舞","a10122",true,true)!="花ノ舞")
+            throw new Exception("Azupro must not ship unofficial English names and must fall back to Japanese");
         if(catalog.MatchStorage("星弦の観測").id!="1" ||
            catalog.MatchStorage("絆心の観測").id!="2" ||
            catalog.MatchStorage("始源の観測").id!="8" ||
