@@ -73,7 +73,7 @@ namespace YostarDesktop {
 
     static readonly FontFamily ZhFont=new FontFamily("Microsoft YaHei UI, Yu Gothic UI, Segoe UI");
     static readonly FontFamily JaFont=new FontFamily("Meiryo, Noto Sans JP, Yu Gothic UI, Segoe UI");
-    static readonly FontFamily EnFont=new FontFamily("Segoe UI, Yu Gothic UI, Microsoft YaHei UI");
+    static readonly FontFamily EnFont=new FontFamily("Segoe UI, Meiryo, Noto Sans JP, Yu Gothic UI");
     public static FontFamily UiFont {
         get {
             if(Current==UiLang.Ja)return JaFont;

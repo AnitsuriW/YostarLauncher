@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -394,6 +395,38 @@ namespace YostarDesktop {
         return result;
     }
 
+    static readonly string[] DrawTimeFormats=new[]{
+        "yyyy/MM/dd HH:mm","yyyy/MM/dd HH:mm:ss","yyyy-MM-dd HH:mm","yyyy-MM-dd HH:mm:ss"
+    };
+
+    static bool TryParseDrawTime(string raw,out DateTime time){
+        time=default(DateTime);
+        if(String.IsNullOrWhiteSpace(raw))return false;
+        return DateTime.TryParseExact(raw.Trim(),DrawTimeFormats,CultureInfo.InvariantCulture,DateTimeStyles.None,out time);
+    }
+
+    // Count pulls belonging to the latest banner's current run (including pulls interleaved with concurrent rerun banners,
+    // while stopping if the same banner name last appeared >30 days earlier in a previous run).
+    public static int CountLatestBannerRunPulls(IList<StellaDraw> rowsNewestFirst){
+        if(rowsNewestFirst==null || rowsNewestFirst.Count==0)return 0;
+        string target=rowsNewestFirst[0]!=null && !String.IsNullOrWhiteSpace(rowsNewestFirst[0].banner)
+            ? rowsNewestFirst[0].banner.Trim() : "";
+        if(target.Length==0)return 0;
+        int count=0;
+        DateTime? prevMatched=null;
+        for(int i=0;i<rowsNewestFirst.Count;i++){
+            var d=rowsNewestFirst[i];
+            if(d==null || !String.Equals((d.banner??"").Trim(),target,StringComparison.Ordinal))continue;
+            DateTime cur;
+            if(TryParseDrawTime(d.time,out cur)){
+                if(prevMatched.HasValue && (prevMatched.Value-cur).TotalDays>30.0)break;
+                prevMatched=cur;
+            }
+            count++;
+        }
+        return count;
+    }
+
     public static StellaPoolStats ComputeStats(List<StellaDraw> rows,int pityLimit){
         var st=new StellaPoolStats{pityLimit=pityLimit};
         if(rows==null || rows.Count==0)return st;
@@ -408,8 +441,8 @@ namespace YostarDesktop {
                 if(d.up && !foundUp){st.sinceUpFive=i;foundUp=true;}
             }else if(d.stars==4)st.fourStars++;
             else st.threeStars++;
-            if(!String.IsNullOrEmpty(st.latestBanner) && d.banner==st.latestBanner)st.latestBannerPulls++;
         }
+        st.latestBannerPulls=CountLatestBannerRunPulls(rows);
         if(!foundAny)st.sinceAnyFive=rows.Count;
         if(!foundUp)st.sinceUpFive=rows.Count;
         return st;

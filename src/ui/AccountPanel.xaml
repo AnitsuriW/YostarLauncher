@@ -93,7 +93,7 @@
     <Setter.Value>
      <ControlTemplate TargetType="RadioButton">
       <Border Name="Choice" CornerRadius="6" Background="Transparent" BorderThickness="1" BorderBrush="Transparent"
-              Width="62" Height="28">
+              MinWidth="62" Padding="10,0" Height="28">
        <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
       </Border>
       <ControlTemplate.Triggers>

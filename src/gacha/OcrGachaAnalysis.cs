@@ -340,7 +340,7 @@ namespace YostarDesktop {
 
         bannersChrono.Reverse();
         result.banners=bannersChrono;
-        result.latestBannerPulls=bannersChrono.Count>0?bannersChrono[0].totalPulls:0;
+        result.latestBannerPulls=StellaGachaStore.CountLatestBannerRunPulls(rowsNewestFirst);
         result.avgFiveStarPulls=result.fiveStarCount>0?(double)totalFiveCostSum/result.fiveStarCount:0.0;
         result.minFiveStarPulls=result.fiveStarCount>0?minCost:0;
         result.maxFiveStarPulls=result.fiveStarCount>0?maxCost:0;
