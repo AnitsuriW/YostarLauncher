@@ -259,7 +259,7 @@ namespace YostarDesktop {
         ul.ToolTip=L.T("调用官方启动器自带卸载程序（不影响游戏本体）","公式ランチャーのアンインストーラーを起動（ゲーム本体は保持）","Run the official launcher uninstaller (keeps game files)");
         System.Windows.Automation.AutomationProperties.SetName(ul,ulLabel);
         Get<GroupBox>("AboutPage").Header=L.T("关于","バージョン情報","About");
-        Text("AppVersion").Text=L.F("个人版   {0}","個人版   {0}","Personal   {0}",Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
+        Text("AppVersion").Text="v"+SelfUpdater.CurrentVersionString;
         Text("AppUpdateLabel").Text=L.T("启动器更新","ランチャー更新","Launcher Update");
         RefreshAboutUpdateState(L.T("联网时自动检查 GitHub Releases","オンライン時に GitHub Releases を自動確認","Automatically checks GitHub Releases when online"),true);
         Text("UpdateDialogTitle").Text=L.T("发现新版本","新しいバージョンがあります","Update Available");
@@ -1611,6 +1611,8 @@ namespace YostarDesktop {
         Get<RadioButton>("AboutTab").IsChecked=true;
         Snapshot("settings-about.png",1154,645);
         var aboutBox=Get<GroupBox>("AboutPage");
+        if(Text("AppVersion").Text!="v"+SelfUpdater.CurrentVersionString)
+            throw new Exception("Unexpected AppVersion text: "+Text("AppVersion").Text);
         if(!aboutBox.IsAncestorOf(Btn("CheckAppUpdate")) || !aboutBox.IsAncestorOf(Text("AppUpdateState")))
             throw new Exception("Expected update controls in AboutPage");
         if(scroll.Visibility!=Visibility.Collapsed || Get<GroupBox>("AboutPage").Visibility!=Visibility.Visible)
