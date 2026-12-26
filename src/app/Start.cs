@@ -1551,7 +1551,19 @@ namespace YostarDesktop {
         if(Get<Grid>("InstallDialog").Visibility!=Visibility.Visible ||
            !Get<TextBox>("InstallPathInput").Text.EndsWith(azu.id,StringComparison.OrdinalIgnoreCase))
             throw new Exception("InstallDialog self-test failed");
+        Text("InstallRequiredSpace").Text=L.F("所需存储空间：{0}","必要なストレージ容量：{0}","Required space: {0}","78.3 GB");
+        Text("InstallFreeSpace").Text=L.F("可用空间：{0}","空き容量：{0}","Available: {0}","178.4 GB");
         Snapshot("install-dialog.png",1392,758);
+        var instCard=Get<Border>("InstallDialogCard");
+        var freeText=Text("InstallFreeSpace");
+        var locateExisting=Btn("InstallLocateExisting");
+        var freeRect=freeText.TransformToAncestor(instCard).TransformBounds(new Rect(freeText.RenderSize));
+        var locateExistingRect=locateExisting.TransformToAncestor(instCard).TransformBounds(new Rect(locateExisting.RenderSize));
+        freeText.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+        if(freeRect.Width+0.5<freeText.DesiredSize.Width)
+            throw new Exception("InstallFreeSpace clipped: actual="+freeRect.Width+" desired="+freeText.DesiredSize.Width);
+        if(freeRect.Right+8>locateExistingRect.Left)
+            throw new Exception("InstallFreeSpace and InstallLocateExisting overlap: gap="+(locateExistingRect.Left-freeRect.Right));
         CloseInstallDialog(false);
         PlayState();
         Select(games[0]);
