@@ -300,7 +300,7 @@ namespace YostarDesktop {
             try{
                 var pkg=await FetchOfficialLauncherPackage(g,CancellationToken.None);
                 g.LauncherLatest=pkg.version;
-                g.LauncherStatus=L.F("未安装  ·  最新 v{0}","未インストール  ·  最新 v{0}","Not Installed  ·  Latest v{0}",pkg.version);
+                g.LauncherStatus=L.F("未安装  ·  最新 {0}","未インストール  ·  最新 {0}","Not Installed  ·  Latest {0}",pkg.version);
             }catch(Exception){
                 g.LauncherStatus=L.T("未安装","未インストール","Not Installed");
             }
@@ -315,10 +315,10 @@ namespace YostarDesktop {
             string feed=feedBase+"latest.yml";
             var latest=YamlField(await Client.GetStringAsync(feed),"version");
             if(VersionNumber(latest)==null)throw new InvalidDataException();
-            g.LauncherStatus="v"+local;
+            g.LauncherStatus=local;
             if(Newer(latest,local)){
                 g.LauncherLatest=latest;
-                g.LauncherStatus+="  →  v"+latest;
+                g.LauncherStatus+="  →  "+latest;
             } else g.LauncherStatus+=L.T("  ·  已是最新","  ·  最新","  ·  Up to date");
         } catch(Exception){g.LauncherStatus=L.T("检查失败","確認失敗","Check failed");}
     }

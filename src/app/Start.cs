@@ -259,7 +259,7 @@ namespace YostarDesktop {
         ul.ToolTip=L.T("调用官方启动器自带卸载程序（不影响游戏本体）","公式ランチャーのアンインストーラーを起動（ゲーム本体は保持）","Run the official launcher uninstaller (keeps game files)");
         System.Windows.Automation.AutomationProperties.SetName(ul,ulLabel);
         Get<GroupBox>("AboutPage").Header=L.T("关于","バージョン情報","About");
-        Text("AppVersion").Text="v"+SelfUpdater.CurrentVersionString;
+        Text("AppVersion").Text=SelfUpdater.CurrentVersionString;
         Text("AppUpdateLabel").Text=L.T("启动器更新","ランチャー更新","Launcher Update");
         RefreshAboutUpdateState(L.T("联网时自动检查 GitHub Releases","オンライン時に GitHub Releases を自動確認","Automatically checks GitHub Releases when online"),true);
         Text("UpdateDialogTitle").Text=L.T("发现新版本","新しいバージョンがあります","Update Available");
@@ -563,9 +563,9 @@ namespace YostarDesktop {
         string launcherText;
         if(!Store.Config.online)launcherText=L.T("离线","オフライン","Offline");
         else if(!active.HasOfficialLauncher && !active.Busy &&
-                (String.IsNullOrWhiteSpace(active.LauncherStatus) || active.LauncherStatus.StartsWith("v",StringComparison.Ordinal)))
+                (String.IsNullOrWhiteSpace(active.LauncherStatus) || Char.IsDigit(active.LauncherStatus[0])))
             launcherText=active.LauncherLatest!=null
-                ? L.F("未安装  ·  最新 v{0}","未インストール  ·  最新 v{0}","Not Installed  ·  Latest v{0}",active.LauncherLatest)
+                ? L.F("未安装  ·  最新 {0}","未インストール  ·  最新 {0}","Not Installed  ·  Latest {0}",active.LauncherLatest)
                 : L.T("未安装","未インストール","Not Installed");
         else if(String.IsNullOrWhiteSpace(active.LauncherStatus))launcherText=L.T("待检查","未確認","Pending");
         else launcherText=active.LauncherStatus;
@@ -622,7 +622,7 @@ namespace YostarDesktop {
         if(result.release!=null){
             pendingAppUpdate=result.release;
             Show("SettingsDot",true);
-            RefreshAboutUpdateState(L.F("发现新版本 v{0}","新バージョン v{0}","Update v{0} available",pendingAppUpdate.version),true);
+            RefreshAboutUpdateState(L.F("发现新版本 {0}","新バージョン {0}","Update {0} available",pendingAppUpdate.version),true);
             bool busyUi=Get<Grid>("AppDialog").Visibility==Visibility.Visible ||
                         Get<Border>("AccountShade").Visibility==Visibility.Visible ||
                         Get<Grid>("Panel").Visibility==Visibility.Visible ||
@@ -639,7 +639,7 @@ namespace YostarDesktop {
     void OpenUpdateDialog(LauncherRelease release){
         if(release==null)return;
         pendingAppUpdate=release;
-        Text("UpdateVersionBadge").Text="v"+SelfUpdater.CurrentVersionString+"  →  v"+release.version;
+        Text("UpdateVersionBadge").Text=SelfUpdater.CurrentVersionString+"  →  "+release.version;
         Text("UpdateNotesText").Text=release.notes??"";
         Get<ScrollViewer>("UpdateNotesScroll").ScrollToTop();
         Show("UpdateProgressBox",false);
@@ -716,7 +716,7 @@ namespace YostarDesktop {
             Btn("UpdateLater").Content=L.T("稍后提醒","後で通知","Later");
             Btn("UpdateNow").Content=L.T("重试更新","再試行","Retry");
             Btn("UpdateNow").IsEnabled=true;
-            RefreshAboutUpdateState(L.F("发现新版本 v{0}","新バージョン v{0}","Update v{0} available",pendingAppUpdate.version),true);
+            RefreshAboutUpdateState(L.F("发现新版本 {0}","新バージョン {0}","Update {0} available",pendingAppUpdate.version),true);
         }
     }
     async void Refresh(Game g) {await RefreshCore(g,false);}
@@ -1019,8 +1019,8 @@ namespace YostarDesktop {
         if(busy)running.Start();else running.Stop();
         string label=L.T("日服","","JP");
         if(config!=null){
-            label+=(label.Length>0?"   /   ":"")+"v"+config.version;
-            if(newer)label+="  →  v"+remote.game_latest_version;
+            label+=(label.Length>0?"   /   ":"")+config.version;
+            if(newer)label+="  →  "+remote.game_latest_version;
         }
         Text("Version").Text=label;
         Text("GameUpdateState").Text=active.Uninstalling?L.T("正在卸载…","アンインストール中…","Uninstalling…"):active.Installing?active.Transfer.Label:pending?L.T("已暂停","一時停止中","Paused"):
@@ -1149,11 +1149,11 @@ namespace YostarDesktop {
                 window.Dispatcher.InvokeAsync(()=>{if(active==g && !closing){PlayState();Status();}});
             });
             if(result.state=="done" && !closing){
-                g.Status=L.F("已下载官方启动器 v{0}，正在启动安装程序…","公式ランチャー v{0} をダウンロードしました。インストーラーを起動しています…","Downloaded official launcher v{0}. Starting installer…",result.version);
+                g.Status=L.F("已下载官方启动器 {0}，正在启动安装程序…","公式ランチャー {0} をダウンロードしました。インストーラーを起動しています…","Downloaded official launcher {0}. Starting installer…",result.version);
                 if(active==g)Status();
                 try{
                     Process.Start(new ProcessStartInfo(result.filePath){UseShellExecute=true});
-                    g.Status=L.F("已启动官方启动器安装程序 (v{0})，安装完成后将自动识别","公式ランチャーインストーラー (v{0}) を起動しました。完了後に自動検出します","Launched official launcher installer (v{0}). It will be detected once installed.",result.version);
+                    g.Status=L.F("已启动官方启动器安装程序 ({0})，安装完成后将自动识别","公式ランチャーインストーラー ({0}) を起動しました。完了後に自動検出します","Launched official launcher installer ({0}). It will be detected once installed.",result.version);
                 }catch(System.ComponentModel.Win32Exception e){
                     if(e.NativeErrorCode==1223){
                         Warn(L.F("已取消启动安装程序。校验通过的安装包已保存在：\n{0}\n再次点击下载即可直接运行。","インストーラーの起動がキャンセルされました。検証済みのファイルは以下に保存されています：\n{0}\nもう一度クリックすると直接起動できます。","Installer launch was cancelled. The verified package is saved at:\n{0}\nClick Download again to launch it.",result.filePath));
@@ -1611,7 +1611,7 @@ namespace YostarDesktop {
         Get<RadioButton>("AboutTab").IsChecked=true;
         Snapshot("settings-about.png",1154,645);
         var aboutBox=Get<GroupBox>("AboutPage");
-        if(Text("AppVersion").Text!="v"+SelfUpdater.CurrentVersionString)
+        if(Text("AppVersion").Text!=SelfUpdater.CurrentVersionString)
             throw new Exception("Unexpected AppVersion text: "+Text("AppVersion").Text);
         if(!aboutBox.IsAncestorOf(Btn("CheckAppUpdate")) || !aboutBox.IsAncestorOf(Text("AppUpdateState")))
             throw new Exception("Expected update controls in AboutPage");
@@ -1630,7 +1630,7 @@ namespace YostarDesktop {
         };
         OpenUpdateDialog(sampleRelease);
         if(Get<Grid>("UpdateDialog").Visibility!=Visibility.Visible ||
-           !Text("UpdateVersionBadge").Text.Contains("v1.3.0") ||
+           Text("UpdateVersionBadge").Text!=SelfUpdater.CurrentVersionString+"  →  1.3.0" ||
            String.IsNullOrWhiteSpace(Text("UpdateNotesText").Text))
             throw new Exception("UpdateDialog self-test failed");
         Snapshot("update-dialog.png",1392,758);
