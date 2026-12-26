@@ -1,1890 +1,2362 @@
 {
   "lancet-2": {
     "cn": "Lancet-2",
-    "jp": "Lancet-2"
+    "jp": "Lancet-2",
+    "en": "Lancet-2"
   },
   "castle-3": {
     "cn": "Castle-3",
-    "jp": "Castle-3"
+    "jp": "Castle-3",
+    "en": "Castle-3"
   },
   "yato": {
     "cn": "夜刀",
-    "jp": "ヤトウ"
+    "jp": "ヤトウ",
+    "en": "Yato"
   },
   "noir-corne": {
     "cn": "黑角",
-    "jp": "ノイルホーン"
+    "jp": "ノイルホーン",
+    "en": "Noir Corne"
   },
   "rangers": {
     "cn": "巡林者",
-    "jp": "レンジャー"
+    "jp": "レンジャー",
+    "en": "Rangers"
   },
   "durin": {
     "cn": "杜林",
-    "jp": "ドゥリン"
+    "jp": "ドゥリン",
+    "en": "Durin"
   },
   "12f": {
     "cn": "12F",
-    "jp": "12F"
+    "jp": "12F",
+    "en": "12F"
   },
   "fang": {
     "cn": "芬",
-    "jp": "フェン"
+    "jp": "フェン",
+    "en": "Fang"
   },
   "vanilla": {
     "cn": "香草",
-    "jp": "バニラ"
+    "jp": "バニラ",
+    "en": "Vanilla"
   },
   "plume": {
     "cn": "翎羽",
-    "jp": "プリュム"
+    "jp": "プリュム",
+    "en": "Plume"
   },
   "melantha": {
     "cn": "玫兰莎",
-    "jp": "メランサ"
+    "jp": "メランサ",
+    "en": "Melantha"
   },
   "cardigan": {
     "cn": "卡缇",
-    "jp": "カーディ"
+    "jp": "カーディ",
+    "en": "Cardigan"
   },
   "beagle": {
     "cn": "米格鲁",
-    "jp": "ビーグル"
+    "jp": "ビーグル",
+    "en": "Beagle"
   },
   "kroos": {
     "cn": "克洛丝",
-    "jp": "クルース"
+    "jp": "クルース",
+    "en": "Kroos"
   },
   "adnachiel": {
     "cn": "安德切尔",
-    "jp": "アドナキエル"
+    "jp": "アドナキエル",
+    "en": "Adnachiel"
   },
   "lava": {
     "cn": "炎熔",
-    "jp": "ラヴァ"
+    "jp": "ラヴァ",
+    "en": "Lava"
   },
   "hibiscus": {
     "cn": "芙蓉",
-    "jp": "ハイビスカス"
+    "jp": "ハイビスカス",
+    "en": "Hibiscus"
   },
   "ansel": {
     "cn": "安赛尔",
-    "jp": "アンセル"
+    "jp": "アンセル",
+    "en": "Ansel"
   },
   "steward": {
     "cn": "史都华德",
-    "jp": "スチュワード"
+    "jp": "スチュワード",
+    "en": "Steward"
   },
   "orchid": {
     "cn": "梓兰",
-    "jp": "オーキッド"
+    "jp": "オーキッド",
+    "en": "Orchid"
   },
   "haze": {
     "cn": "夜烟",
-    "jp": "ヘイズ"
+    "jp": "ヘイズ",
+    "en": "Haze"
   },
   "gitano": {
     "cn": "远山",
-    "jp": "ギターノ"
+    "jp": "ギターノ",
+    "en": "Gitano"
   },
   "jessica": {
     "cn": "杰西卡",
-    "jp": "ジェシカ"
+    "jp": "ジェシカ",
+    "en": "Jessica"
   },
   "meteor": {
     "cn": "流星",
-    "jp": "メテオ"
+    "jp": "メテオ",
+    "en": "Meteor"
   },
   "shirayuki": {
     "cn": "白雪",
-    "jp": "シラユキ"
+    "jp": "シラユキ",
+    "en": "Shirayuki"
   },
   "courier": {
     "cn": "讯使",
-    "jp": "クーリエ"
+    "jp": "クーリエ",
+    "en": "Courier"
   },
   "scavenger": {
     "cn": "清道夫",
-    "jp": "スカベンジャー"
+    "jp": "スカベンジャー",
+    "en": "Scavenger"
   },
   "vigna": {
     "cn": "红豆",
-    "jp": "ヴィグナ"
+    "jp": "ヴィグナ",
+    "en": "Vigna"
   },
   "dobermann": {
     "cn": "杜宾",
-    "jp": "ドーベルマン"
+    "jp": "ドーベルマン",
+    "en": "Dobermann"
   },
   "matoimaru": {
     "cn": "缠丸",
-    "jp": "マトイマル"
+    "jp": "マトイマル",
+    "en": "Matoimaru"
   },
   "frostleaf": {
     "cn": "霜叶",
-    "jp": "フロストリーフ"
+    "jp": "フロストリーフ",
+    "en": "Frostleaf"
   },
   "estelle": {
     "cn": "艾丝黛尔",
-    "jp": "エステル"
+    "jp": "エステル",
+    "en": "Estelle"
   },
   "mousse": {
     "cn": "慕斯",
-    "jp": "ムース"
+    "jp": "ムース",
+    "en": "Mousse"
   },
   "gravel": {
     "cn": "砾",
-    "jp": "グラベル"
+    "jp": "グラベル",
+    "en": "Gravel"
   },
   "rope": {
     "cn": "暗索",
-    "jp": "ロープ"
+    "jp": "ロープ",
+    "en": "Rope"
   },
   "myrrh": {
     "cn": "末药",
-    "jp": "ミルラ"
+    "jp": "ミルラ",
+    "en": "Myrrh"
   },
   "gavial": {
     "cn": "嘉维尔",
-    "jp": "ガヴィル"
+    "jp": "ガヴィル",
+    "en": "Gavial"
   },
   "perfumer": {
     "cn": "调香师",
-    "jp": "パフューマー"
+    "jp": "パフューマー",
+    "en": "Perfumer"
   },
   "matterhorn": {
     "cn": "角峰",
-    "jp": "マッターホルン"
+    "jp": "マッターホルン",
+    "en": "Matterhorn"
   },
   "cuora": {
     "cn": "蛇屠箱",
-    "jp": "クオーラ"
+    "jp": "クオーラ",
+    "en": "Cuora"
   },
   "gummy": {
     "cn": "古米",
-    "jp": "グム"
+    "jp": "グム",
+    "en": "Gummy"
   },
   "deepcolor": {
     "cn": "深海色",
-    "jp": "ディピカ"
+    "jp": "ディピカ",
+    "en": "Deepcolor"
   },
   "earthspirit": {
     "cn": "地灵",
-    "jp": "アーススピリット"
+    "jp": "アーススピリット",
+    "en": "Earthspirit"
   },
   "shaw": {
     "cn": "阿消",
-    "jp": "ショウ"
+    "jp": "ショウ",
+    "en": "Shaw"
   },
   "ptilopsis": {
     "cn": "白面鸮",
-    "jp": "フィリオプシス"
+    "jp": "フィリオプシス",
+    "en": "Ptilopsis"
   },
   "zima": {
     "cn": "凛冬",
-    "jp": "ズィマー"
+    "jp": "ズィマー",
+    "en": "Zima"
   },
   "texas": {
     "cn": "德克萨斯",
-    "jp": "テキサス"
+    "jp": "テキサス",
+    "en": "Texas"
   },
   "franka": {
     "cn": "芙兰卡",
-    "jp": "フランカ"
+    "jp": "フランカ",
+    "en": "Franka"
   },
   "indra": {
     "cn": "因陀罗",
-    "jp": "インドラ"
+    "jp": "インドラ",
+    "en": "Indra"
   },
   "lappland": {
     "cn": "拉普兰德",
-    "jp": "ラップランド"
+    "jp": "ラップランド",
+    "en": "Lappland"
   },
   "specter": {
     "cn": "幽灵鲨",
-    "jp": "スペクター"
+    "jp": "スペクター",
+    "en": "Specter"
   },
   "blue-poison": {
     "cn": "蓝毒",
-    "jp": "アズリウス"
+    "jp": "アズリウス",
+    "en": "Blue Poison"
   },
   "platinum": {
     "cn": "白金",
-    "jp": "プラチナ"
+    "jp": "プラチナ",
+    "en": "Platinum"
   },
   "meteorite": {
     "cn": "陨星",
-    "jp": "メテオリーテ"
+    "jp": "メテオリーテ",
+    "en": "Meteorite"
   },
   "amiya": {
     "cn": "阿米娅",
-    "jp": "アーミヤ"
+    "jp": "アーミヤ",
+    "en": "Amiya"
   },
   "skyfire": {
     "cn": "天火",
-    "jp": "スカイフレア"
+    "jp": "スカイフレア",
+    "en": "Skyfire"
   },
   "mayer": {
     "cn": "梅尔",
-    "jp": "メイヤー"
+    "jp": "メイヤー",
+    "en": "Mayer"
   },
   "silence": {
     "cn": "赫默",
-    "jp": "サイレンス"
+    "jp": "サイレンス",
+    "en": "Silence"
   },
   "warfarin": {
     "cn": "华法琳",
-    "jp": "ワルファリン"
+    "jp": "ワルファリン",
+    "en": "Warfarin"
   },
   "nearl": {
     "cn": "临光",
-    "jp": "ニアール"
+    "jp": "ニアール",
+    "en": "Nearl"
   },
   "projekt-red": {
     "cn": "红",
-    "jp": "レッド"
+    "jp": "レッド",
+    "en": "Projekt Red"
   },
   "liskarm": {
     "cn": "雷蛇",
-    "jp": "リスカム"
+    "jp": "リスカム",
+    "en": "Liskarm"
   },
   "croissant": {
     "cn": "可颂",
-    "jp": "クロワッサン"
+    "jp": "クロワッサン",
+    "en": "Croissant"
   },
   "vulcan": {
     "cn": "火神",
-    "jp": "ヴァルカン"
+    "jp": "ヴァルカン",
+    "en": "Vulcan"
   },
   "provence": {
     "cn": "普罗旺斯",
-    "jp": "プロヴァンス"
+    "jp": "プロヴァンス",
+    "en": "Provence"
   },
   "firewatch": {
     "cn": "守林人",
-    "jp": "ファイヤーウォッチ"
+    "jp": "ファイヤーウォッチ",
+    "en": "Firewatch"
   },
   "cliffheart": {
     "cn": "崖心",
-    "jp": "クリフハート"
+    "jp": "クリフハート",
+    "en": "Cliffheart"
   },
   "pramanix": {
     "cn": "初雪",
-    "jp": "プラマニクス"
+    "jp": "プラマニクス",
+    "en": "Pramanix"
   },
   "istina": {
     "cn": "真理",
-    "jp": "イースチナ"
+    "jp": "イースチナ",
+    "en": "Istina"
   },
   "sora": {
     "cn": "空",
-    "jp": "ソラ"
+    "jp": "ソラ",
+    "en": "Sora"
   },
   "manticore": {
     "cn": "狮蝎",
-    "jp": "マンティコア"
+    "jp": "マンティコア",
+    "en": "Manticore"
   },
   "feater": {
     "cn": "食铁兽",
-    "jp": "エフイーター"
+    "jp": "エフイーター",
+    "en": "FEater"
   },
   "exusiai": {
     "cn": "能天使",
-    "jp": "エクシア"
+    "jp": "エクシア",
+    "en": "Exusiai"
   },
   "siege": {
     "cn": "推进之王",
-    "jp": "シージ"
+    "jp": "シージ",
+    "en": "Siege"
   },
   "ifrit": {
     "cn": "伊芙利特",
-    "jp": "イフリータ"
+    "jp": "イフリータ",
+    "en": "Ifrit"
   },
   "eyjafjalla": {
     "cn": "艾雅法拉",
-    "jp": "エイヤフィヤトラ"
+    "jp": "エイヤフィヤトラ",
+    "en": "Eyjafjalla"
   },
   "angelina": {
     "cn": "安洁莉娜",
-    "jp": "アンジェリーナ"
+    "jp": "アンジェリーナ",
+    "en": "Angelina"
   },
   "shining": {
     "cn": "闪灵",
-    "jp": "シャイニング"
+    "jp": "シャイニング",
+    "en": "Shining"
   },
   "nightingale": {
     "cn": "夜莺",
-    "jp": "ナイチンゲール"
+    "jp": "ナイチンゲール",
+    "en": "Nightingale"
   },
   "hoshiguma": {
     "cn": "星熊",
-    "jp": "ホシグマ"
+    "jp": "ホシグマ",
+    "en": "Hoshiguma"
   },
   "saria": {
     "cn": "塞雷娅",
-    "jp": "サリア"
+    "jp": "サリア",
+    "en": "Saria"
   },
   "silverash": {
     "cn": "银灰",
-    "jp": "シルバーアッシュ"
+    "jp": "シルバーアッシュ",
+    "en": "SilverAsh"
   },
   "savage": {
     "cn": "暴行",
-    "jp": "サベージ"
+    "jp": "サベージ",
+    "en": "Savage"
   },
   "catapult": {
     "cn": "空爆",
-    "jp": "カタパルト"
+    "jp": "カタパルト",
+    "en": "Catapult"
   },
   "midnight": {
     "cn": "月见夜",
-    "jp": "ミッドナイト"
+    "jp": "ミッドナイト",
+    "en": "Midnight"
   },
   "beehunter": {
     "cn": "猎蜂",
-    "jp": "ビーハンター"
+    "jp": "ビーハンター",
+    "en": "Beehunter"
   },
   "nightmare": {
     "cn": "夜魔",
-    "jp": "ナイトメア"
+    "jp": "ナイトメア",
+    "en": "Nightmare"
   },
   "grani": {
     "cn": "格拉尼",
-    "jp": "グラニ"
+    "jp": "グラニ",
+    "en": "Grani"
   },
   "skadi": {
     "cn": "斯卡蒂",
-    "jp": "スカジ"
+    "jp": "スカジ",
+    "en": "Skadi"
   },
   "popukar": {
     "cn": "泡普卡",
-    "jp": "ポプカル"
+    "jp": "ポプカル",
+    "en": "Popukar"
   },
   "spot": {
     "cn": "斑点",
-    "jp": "スポット"
+    "jp": "スポット",
+    "en": "Spot"
   },
   "greyy": {
     "cn": "格雷伊",
-    "jp": "グレイ"
+    "jp": "グレイ",
+    "en": "Greyy"
   },
   "swire": {
     "cn": "诗怀雅",
-    "jp": "スワイヤー"
+    "jp": "スワイヤー",
+    "en": "Swire"
   },
   "chen": {
     "cn": "陈",
-    "jp": "チェン"
+    "jp": "チェン",
+    "en": "Ch\u0027en"
   },
   "sussurro": {
     "cn": "苏苏洛",
-    "jp": "ススーロ"
+    "jp": "ススーロ",
+    "en": "Sussurro"
   },
   "ceylon": {
     "cn": "锡兰",
-    "jp": "セイロン"
+    "jp": "セイロン",
+    "en": "Ceylon"
   },
   "glaucus": {
     "cn": "格劳克斯",
-    "jp": "グラウコス"
+    "jp": "グラウコス",
+    "en": "Glaucus"
   },
   "schwarz": {
     "cn": "黑",
-    "jp": "シュヴァルツ"
+    "jp": "シュヴァルツ",
+    "en": "Schwarz"
   },
   "myrtle": {
     "cn": "桃金娘",
-    "jp": "テンニンカ"
+    "jp": "テンニンカ",
+    "en": "Myrtle"
   },
   "astesia": {
     "cn": "星极",
-    "jp": "アステシア"
+    "jp": "アステシア",
+    "en": "Astesia"
   },
   "hellagur": {
     "cn": "赫拉格",
-    "jp": "ヘラグ"
+    "jp": "ヘラグ",
+    "en": "Hellagur"
   },
   "dur-nar": {
     "cn": "坚雷",
-    "jp": "ジュナー"
+    "jp": "ジュナー",
+    "en": "Dur-nar"
   },
   "vermeil": {
     "cn": "红云",
-    "jp": "ヴァーミル"
+    "jp": "ヴァーミル",
+    "en": "Vermeil"
   },
   "flamebringer": {
     "cn": "炎客",
-    "jp": "エンカク"
+    "jp": "エンカク",
+    "en": "Flamebringer"
   },
   "executor": {
     "cn": "送葬人",
-    "jp": "イグゼキュター"
+    "jp": "イグゼキュター",
+    "en": "Executor"
   },
   "magallan": {
     "cn": "麦哲伦",
-    "jp": "マゼラン"
+    "jp": "マゼラン",
+    "en": "Magallan"
   },
   "ethan": {
     "cn": "伊桑",
-    "jp": "イーサン"
+    "jp": "イーサン",
+    "en": "Ethan"
   },
   "breeze": {
     "cn": "微风",
-    "jp": "ブリーズ"
+    "jp": "ブリーズ",
+    "en": "Breeze"
   },
   "may": {
     "cn": "梅",
-    "jp": "メイ"
+    "jp": "メイ",
+    "en": "May"
   },
   "waai-fu": {
     "cn": "槐琥",
-    "jp": "ワイフー"
+    "jp": "ワイフー",
+    "en": "Waai Fu"
   },
   "bison": {
     "cn": "拜松",
-    "jp": "バイソン"
+    "jp": "バイソン",
+    "en": "Bison"
   },
   "mostima": {
     "cn": "莫斯提马",
-    "jp": "モスティマ"
+    "jp": "モスティマ",
+    "en": "Mostima"
   },
   "reed": {
     "cn": "苇草",
-    "jp": "リード"
+    "jp": "リード",
+    "en": "Reed"
   },
   "broca": {
     "cn": "布洛卡",
-    "jp": "ブローカ"
+    "jp": "ブローカ",
+    "en": "Broca"
   },
   "ambriel": {
     "cn": "安比尔",
-    "jp": "アンブリエル"
+    "jp": "アンブリエル",
+    "en": "Ambriel"
   },
   "greythroat": {
     "cn": "灰喉",
-    "jp": "グレースロート"
+    "jp": "グレースロート",
+    "en": "GreyThroat"
   },
   "blaze": {
     "cn": "煌",
-    "jp": "ブレイズ"
+    "jp": "ブレイズ",
+    "en": "Blaze"
   },
   "snowsant": {
     "cn": "雪雉",
-    "jp": "スノーズント"
+    "jp": "スノーズント",
+    "en": "Snowsant"
   },
   "hung": {
     "cn": "吽",
-    "jp": "ウン"
+    "jp": "ウン",
+    "en": "Hung"
   },
   "aak": {
     "cn": "阿",
-    "jp": "ア"
+    "jp": "ア",
+    "en": "Aak"
   },
   "nian": {
     "cn": "年",
-    "jp": "ニェン"
+    "jp": "ニェン",
+    "en": "Nian"
   },
   "leizi": {
     "cn": "惊蛰",
-    "jp": "レイズ"
+    "jp": "レイズ",
+    "en": "Leizi"
   },
   "ceobe": {
     "cn": "刻俄柏",
-    "jp": "ケオベ"
+    "jp": "ケオベ",
+    "en": "Ceobe"
   },
   "purestream": {
     "cn": "清流",
-    "jp": "セイリュウ"
+    "jp": "セイリュウ",
+    "en": "Purestream"
   },
   "utage": {
     "cn": "宴",
-    "jp": "ウタゲ"
+    "jp": "ウタゲ",
+    "en": "Utage"
   },
   "bibeak": {
     "cn": "柏喙",
-    "jp": "バイビーク"
+    "jp": "バイビーク",
+    "en": "Bibeak"
   },
   "sesa": {
     "cn": "慑砂",
-    "jp": "シェーシャ"
+    "jp": "シェーシャ",
+    "en": "Sesa"
   },
   "bagpipe": {
     "cn": "风笛",
-    "jp": "バグパイプ"
+    "jp": "バグパイプ",
+    "en": "Bagpipe"
   },
   "conviction": {
     "cn": "断罪者",
-    "jp": "コンビクション"
+    "jp": "コンビクション",
+    "en": "Conviction"
   },
   "cutter": {
     "cn": "刻刀",
-    "jp": "カッター"
+    "jp": "カッター",
+    "en": "Cutter"
   },
   "sideroca": {
     "cn": "铸铁",
-    "jp": "シデロカ"
+    "jp": "シデロカ",
+    "en": "Sideroca"
   },
   "shamare": {
     "cn": "巫恋",
-    "jp": "シャマレ"
+    "jp": "シャマレ",
+    "en": "Shamare"
   },
   "phantom": {
     "cn": "傀影",
-    "jp": "ファントム"
+    "jp": "ファントム",
+    "en": "Phantom"
   },
   "thrm-ex": {
     "cn": "THRM-EX",
-    "jp": "THRM-EX"
+    "jp": "THRM-EX",
+    "en": "THRM-EX"
   },
   "elysium": {
     "cn": "极境",
-    "jp": "エリジウム"
+    "jp": "エリジウム",
+    "en": "Elysium"
   },
   "w": {
     "cn": "W",
-    "jp": "W"
+    "jp": "W",
+    "en": "W"
   },
   "weedy": {
     "cn": "温蒂",
-    "jp": "ウィーディ"
+    "jp": "ウィーディ",
+    "en": "Weedy"
   },
   "asbestos": {
     "cn": "石棉",
-    "jp": "アスベストス"
+    "jp": "アスベストス",
+    "en": "Asbestos"
   },
   "tsukinogi": {
     "cn": "月禾",
-    "jp": "ツキノギ"
+    "jp": "ツキノギ",
+    "en": "Tsukinogi"
   },
   "podenco": {
     "cn": "波登可",
-    "jp": "ポデンコ"
+    "jp": "ポデンコ",
+    "en": "Podenco"
   },
   "absinthe": {
     "cn": "苦艾",
-    "jp": "アブサント"
+    "jp": "アブサント",
+    "en": "Absinthe"
   },
   "leonhardt": {
     "cn": "莱恩哈特",
-    "jp": "レオンハルト"
+    "jp": "レオンハルト",
+    "en": "Leonhardt"
   },
   "rosa": {
     "cn": "早露",
-    "jp": "ロサ"
+    "jp": "ロサ",
+    "en": "Rosa"
   },
   "click": {
     "cn": "卡达",
-    "jp": "カシャ"
+    "jp": "カシャ",
+    "en": "Click"
   },
   "ayerscarpe": {
     "cn": "断崖",
-    "jp": "エアースカーペ"
+    "jp": "エアースカーペ",
+    "en": "Ayerscarpe"
   },
   "folinic": {
     "cn": "亚叶",
-    "jp": "フォリニック"
+    "jp": "フォリニック",
+    "en": "Folinic"
   },
   "suzuran": {
     "cn": "铃兰",
-    "jp": "スズラン"
+    "jp": "スズラン",
+    "en": "Suzuran"
   },
   "chiave": {
     "cn": "贾维",
-    "jp": "キアーベ"
+    "jp": "キアーベ",
+    "en": "Chiave"
   },
   "beeswax": {
     "cn": "蜜蜡",
-    "jp": "ビーズワクス"
+    "jp": "ビーズワクス",
+    "en": "Beeswax"
   },
   "scene": {
     "cn": "稀音",
-    "jp": "シーン"
+    "jp": "シーン",
+    "en": "Scene"
   },
   "jaye": {
     "cn": "孑",
-    "jp": "ジェイ"
+    "jp": "ジェイ",
+    "en": "Jaye"
   },
   "andreana": {
     "cn": "安哲拉",
-    "jp": "アンドレアナ"
+    "jp": "アンドレアナ",
+    "en": "Andreana"
   },
   "thorns": {
     "cn": "棘刺",
-    "jp": "ソーンズ"
+    "jp": "ソーンズ",
+    "en": "Thorns"
   },
   "reserve-melee-rguard": {
     "cn": "预备干员-近战",
-    "jp": "予備隊員-近距離"
+    "jp": "予備隊員-近距離",
+    "en": "Reserve Operator - Melee"
   },
   "reserve-sniper-rsnipe": {
     "cn": "预备干员-狙击",
-    "jp": "予備隊員-狙撃"
+    "jp": "予備隊員-狙撃",
+    "en": "Reserve Operator - Sniper"
   },
   "reserve-logistic-rmedic": {
     "cn": "预备干员-后勤",
-    "jp": "予備隊員-支援"
+    "jp": "予備隊員-支援",
+    "en": "Reserve Operator - Logistics"
   },
   "reserve-caster-rcast": {
     "cn": "预备干员-术师",
-    "jp": "予備隊員-術師"
+    "jp": "予備隊員-術師",
+    "en": "Reserve Operator - Caster"
   },
   "reserve-operator--caster-ccast": {
     "cn": "预备干员-术师",
-    "jp": "予備隊員-術師"
+    "jp": "予備隊員-術師",
+    "en": "Reserve Operator - Caster"
   },
   "reserve-operator--sniper-csnipe": {
     "cn": "预备干员-狙击",
-    "jp": "予備隊員-狙撃"
+    "jp": "予備隊員-狙撃",
+    "en": "Reserve Operator - Sniper"
   },
   "aciddrop": {
     "cn": "酸糖",
-    "jp": "アシッドドロップ"
+    "jp": "アシッドドロップ",
+    "en": "Aciddrop"
   },
   "sharp-aguard": {
     "cn": "Sharp",
-    "jp": "Sharp"
+    "jp": "Sharp",
+    "en": "Sharp"
   },
   "flint": {
     "cn": "燧石",
-    "jp": "フリント"
+    "jp": "フリント",
+    "en": "Flint"
   },
   "stormeye-asnipe": {
     "cn": "Stormeye",
-    "jp": "Stormeye"
+    "jp": "Stormeye",
+    "en": "Stormeye"
   },
   "tomimi": {
     "cn": "特米米",
-    "jp": "トミミ"
+    "jp": "トミミ",
+    "en": "Tomimi"
   },
   "pith-acast": {
     "cn": "Pith",
-    "jp": "Pith"
+    "jp": "Pith",
+    "en": "Pith"
   },
   "touch-amedic": {
     "cn": "Touch",
-    "jp": "Touch"
+    "jp": "Touch",
+    "en": "Touch"
   },
   "stormeye-acnipe": {
     "cn": "Stormeye",
-    "jp": "Stormeye"
+    "jp": "Stormeye",
+    "en": "Stormeye"
   },
   "pith-accast": {
     "cn": "Pith",
-    "jp": "Pith"
+    "jp": "Pith",
+    "en": "Pith"
   },
   "touch-acmedc": {
     "cn": "Touch",
-    "jp": "Touch"
+    "jp": "Touch",
+    "en": "Touch"
   },
   "eunectes": {
     "cn": "森蚺",
-    "jp": "ユーネクテス"
+    "jp": "ユーネクテス",
+    "en": "Eunectes"
   },
   "sharp-acguad": {
     "cn": "Sharp",
-    "jp": "Sharp"
+    "jp": "Sharp",
+    "en": "Sharp"
   },
   "arene": {
     "cn": "芳汀",
-    "jp": "アレーン"
+    "jp": "アレーン",
+    "en": "Arene"
   },
   "april": {
     "cn": "四月",
-    "jp": "エイプリル"
+    "jp": "エイプリル",
+    "en": "April"
   },
   "mint": {
     "cn": "薄绿",
-    "jp": "ミント"
+    "jp": "ミント",
+    "en": "Mint"
   },
   "surtr": {
     "cn": "史尔特尔",
-    "jp": "スルト"
+    "jp": "スルト",
+    "en": "Surtr"
   },
   "bubble": {
     "cn": "泡泡",
-    "jp": "バブル"
+    "jp": "バブル",
+    "en": "Bubble"
   },
   "whislash": {
     "cn": "鞭刃",
-    "jp": "ウィスラッシュ"
+    "jp": "ウィスラッシュ",
+    "en": "Whislash"
   },
   "aosta": {
     "cn": "奥斯塔",
-    "jp": "アオスタ"
+    "jp": "アオスタ",
+    "en": "Aosta"
   },
   "blemishine": {
     "cn": "瑕光",
-    "jp": "ブレミシャイン"
+    "jp": "ブレミシャイン",
+    "en": "Blemishine"
   },
   "whisperain": {
     "cn": "絮雨",
-    "jp": "ウィスパーレイン"
+    "jp": "ウィスパーレイン",
+    "en": "Whisperain"
   },
   "rosmontis": {
     "cn": "迷迭香",
-    "jp": "ロスモンティス"
+    "jp": "ロスモンティス",
+    "en": "Rosmontis"
   },
   "mudrock": {
     "cn": "泥岩",
-    "jp": "マドロック"
+    "jp": "マドロック",
+    "en": "Mudrock"
   },
   "jackie": {
     "cn": "杰克",
-    "jp": "ジャッキー"
+    "jp": "ジャッキー",
+    "en": "Jackie"
   },
   "amiya-guard": {
     "cn": "阿米娅",
-    "jp": "アーミヤ"
+    "jp": "アーミヤ",
+    "en": "Amiya"
   },
   "pinecone": {
     "cn": "松果",
-    "jp": "パインコーン"
+    "jp": "パインコーン",
+    "en": "Pinecone"
   },
   "kafka": {
     "cn": "卡夫卡",
-    "jp": "カフカ"
+    "jp": "カフカ",
+    "en": "Kafka"
   },
   "robin": {
     "cn": "罗宾",
-    "jp": "ロビン"
+    "jp": "ロビン",
+    "en": "Robin"
   },
   "mountain": {
     "cn": "山",
-    "jp": "マウンテン"
+    "jp": "マウンテン",
+    "en": "Mountain"
   },
   "beanstalk": {
     "cn": "豆苗",
-    "jp": "ビーンストーク"
+    "jp": "ビーンストーク",
+    "en": "Beanstalk"
   },
   "iris": {
     "cn": "爱丽丝",
-    "jp": "アイリス"
+    "jp": "アイリス",
+    "en": "Iris"
   },
   "archetto": {
     "cn": "空弦",
-    "jp": "アルケット"
+    "jp": "アルケット",
+    "en": "Archetto"
   },
   "tuye": {
     "cn": "图耶",
-    "jp": "トゥイエ"
+    "jp": "トゥイエ",
+    "en": "Tuye"
   },
   "lava-the-purgatory": {
     "cn": "炎狱炎熔",
-    "jp": "炎獄ラヴァ"
+    "jp": "炎獄ラヴァ",
+    "en": "Lava the Purgatory"
   },
   "mr-nothing": {
     "cn": "乌有",
-    "jp": "ウユウ"
+    "jp": "ウユウ",
+    "en": "Mr. Nothing"
   },
   "saga": {
     "cn": "嵯峨",
-    "jp": "サガ"
+    "jp": "サガ",
+    "en": "Saga"
   },
   "dusk": {
     "cn": "夕",
-    "jp": "シー"
+    "jp": "シー",
+    "en": "Dusk"
   },
   "tachanka": {
     "cn": "战车",
-    "jp": "Tachanka"
+    "jp": "Tachanka",
+    "en": "Tachanka"
   },
   "blitz": {
     "cn": "闪击",
-    "jp": "Blitz"
+    "jp": "Blitz",
+    "en": "Blitz"
   },
   "frost": {
     "cn": "霜华",
-    "jp": "Frost"
+    "jp": "Frost",
+    "en": "Frost"
   },
   "ash": {
     "cn": "灰烬",
-    "jp": "Ash"
+    "jp": "Ash",
+    "en": "Ash"
   },
   "heavyrain": {
     "cn": "暴雨",
-    "jp": "ヘビーレイン"
+    "jp": "ヘビーレイン",
+    "en": "Heavyrain"
   },
   "toddifons": {
     "cn": "熔泉",
-    "jp": "トギフォンス"
+    "jp": "トギフォンス",
+    "en": "Toddifons"
   },
   "passenger": {
     "cn": "异客",
-    "jp": "パッセンジャー"
+    "jp": "パッセンジャー",
+    "en": "Passenger"
   },
   "akafuyu": {
     "cn": "赤冬",
-    "jp": "アカフユ"
+    "jp": "アカフユ",
+    "en": "Akafuyu"
   },
   "skadi-the-corrupting-heart": {
     "cn": "浊心斯卡蒂",
-    "jp": "濁心スカジ"
+    "jp": "濁心スカジ",
+    "en": "Skadi the Corrupting Heart"
   },
   "gladiia": {
     "cn": "歌蕾蒂娅",
-    "jp": "グレイディーア"
+    "jp": "グレイディーア",
+    "en": "Gladiia"
   },
   "kaltsit": {
     "cn": "凯尔希",
-    "jp": "ケルシー"
+    "jp": "ケルシー",
+    "en": "Kal\u0027tsit"
   },
   "indigo": {
     "cn": "深靛",
-    "jp": "インディゴ"
+    "jp": "インディゴ",
+    "en": "Indigo"
   },
   "kirara": {
     "cn": "绮良",
-    "jp": "キララ"
+    "jp": "キララ",
+    "en": "Kirara"
   },
   "bena": {
     "cn": "贝娜",
-    "jp": "ベナ"
+    "jp": "ベナ",
+    "en": "Bena"
   },
   "carnelian": {
     "cn": "卡涅利安",
-    "jp": "カーネリアン"
+    "jp": "カーネリアン",
+    "en": "Carnelian"
   },
   "pallas": {
     "cn": "帕拉斯",
-    "jp": "パラス"
+    "jp": "パラス",
+    "en": "Pallas"
   },
   "la-pluma": {
     "cn": "羽毛笔",
-    "jp": "ラ・プルマ"
+    "jp": "ラ・プルマ",
+    "en": "La Pluma"
   },
   "tequila": {
     "cn": "龙舌兰",
-    "jp": "テキーラ"
+    "jp": "テキーラ",
+    "en": "Tequila"
   },
   "chen-the-holungday": {
     "cn": "假日威龙陈",
-    "jp": "遊龍チェン"
+    "jp": "遊龍チェン",
+    "en": "Ch\u0027en the Holungday"
   },
   "mizuki": {
     "cn": "水月",
-    "jp": "ミヅキ"
+    "jp": "ミヅキ",
+    "en": "Mizuki"
   },
   "roberta": {
     "cn": "罗比菈塔",
-    "jp": "ロベルタ"
+    "jp": "ロベルタ",
+    "en": "Roberta"
   },
   "mulberry": {
     "cn": "桑葚",
-    "jp": "マルベリー"
+    "jp": "マルベリー",
+    "en": "Mulberry"
   },
   "saileach": {
     "cn": "琴柳",
-    "jp": "サイラッハ"
+    "jp": "サイラッハ",
+    "en": "Saileach"
   },
   "ashlock": {
     "cn": "灰毫",
-    "jp": "アッシュロック"
+    "jp": "アッシュロック",
+    "en": "Ashlock"
   },
   "fartooth": {
     "cn": "远牙",
-    "jp": "ファートゥース"
+    "jp": "ファートゥース",
+    "en": "Fartooth"
   },
   "justice-knight": {
     "cn": "正义骑士号",
-    "jp": "ジャスティスナイト"
+    "jp": "ジャスティスナイト",
+    "en": "\u0027Justice Knight\u0027"
   },
   "pudding": {
     "cn": "布丁",
-    "jp": "プリン"
+    "jp": "プリン",
+    "en": "Pudding"
   },
   "wild-mane": {
     "cn": "野鬃",
-    "jp": "ワイルドメイン"
+    "jp": "ワイルドメイン",
+    "en": "Wild Mane"
   },
   "corroserum": {
     "cn": "蚀清",
-    "jp": "コロセラム"
+    "jp": "コロセラム",
+    "en": "Corroserum"
   },
   "honeyberry": {
     "cn": "蜜莓",
-    "jp": "ハニーベリー"
+    "jp": "ハニーベリー",
+    "en": "Honeyberry"
   },
   "flametail": {
     "cn": "焰尾",
-    "jp": "フレイムテイル"
+    "jp": "フレイムテイル",
+    "en": "Flametail"
   },
   "nearl-the-radiant-knight": {
     "cn": "耀骑士临光",
-    "jp": "耀騎士ニアール"
+    "jp": "耀騎士ニアール",
+    "en": "Nearl the Radiant Knight"
   },
   "kjera": {
     "cn": "耶拉",
-    "jp": "イェラ"
+    "jp": "イェラ",
+    "en": "Kjera"
   },
   "aurora": {
     "cn": "极光",
-    "jp": "オーロラ"
+    "jp": "オーロラ",
+    "en": "Aurora"
   },
   "gnosis": {
     "cn": "灵知",
-    "jp": "ノーシス"
+    "jp": "ノーシス",
+    "en": "Gnosis"
   },
   "shalem-aprot2": {
     "cn": "暮落",
-    "jp": "シャレム"
+    "jp": "シャレム",
+    "en": "Shalem"
   },
   "nine-colored-deer": {
     "cn": "九色鹿",
-    "jp": "九色鹿"
+    "jp": "九色鹿",
+    "en": "Nine-Colored Deer"
   },
   "blacknight": {
     "cn": "夜半",
-    "jp": "ブラックナイト"
+    "jp": "ブラックナイト",
+    "en": "Blacknight"
   },
   "kroos-the-keen-glint": {
     "cn": "寒芒克洛丝",
-    "jp": "寒芒クルース"
+    "jp": "寒芒クルース",
+    "en": "Kroos the Keen Glint"
   },
   "ling": {
     "cn": "令",
-    "jp": "リィン"
+    "jp": "リィン",
+    "en": "Ling"
   },
   "lee": {
     "cn": "老鲤",
-    "jp": "リー"
+    "jp": "リー",
+    "en": "Lee"
   },
   "quercus": {
     "cn": "夏栎",
-    "jp": "クエルクス"
+    "jp": "クエルクス",
+    "en": "Quercus"
   },
   "goldenglow": {
     "cn": "澄闪",
-    "jp": "ゴールデングロー"
+    "jp": "ゴールデングロー",
+    "en": "Goldenglow"
   },
   "enforcer": {
     "cn": "见行者",
-    "jp": "エンフォーサー"
+    "jp": "エンフォーサー",
+    "en": "Enforcer"
   },
   "kazemaru": {
     "cn": "风丸",
-    "jp": "カゼマル"
+    "jp": "カゼマル",
+    "en": "Kazemaru"
   },
   "fiammetta": {
     "cn": "菲亚梅塔",
-    "jp": "フィアメッタ"
+    "jp": "フィアメッタ",
+    "en": "Fiammetta"
   },
   "chestnut": {
     "cn": "褐果",
-    "jp": "チェストナット"
+    "jp": "チェストナット",
+    "en": "Chestnut"
   },
   "rockrock": {
     "cn": "洛洛",
-    "jp": "ロックロック"
+    "jp": "ロックロック",
+    "en": "Rockrock"
   },
   "heidi": {
     "cn": "海蒂",
-    "jp": "ハイディ"
+    "jp": "ハイディ",
+    "en": "Heidi"
   },
   "horn": {
     "cn": "号角",
-    "jp": "ホルン"
+    "jp": "ホルン",
+    "en": "Horn"
   },
   "windflit": {
     "cn": "掠风",
-    "jp": "ウインドフリット"
+    "jp": "ウインドフリット",
+    "en": "Windflit"
   },
   "specter-the-unchained": {
     "cn": "归溟幽灵鲨",
-    "jp": "帰溟スペクター"
+    "jp": "帰溟スペクター",
+    "en": "Specter the Unchained"
   },
   "lumen": {
     "cn": "流明",
-    "jp": "ルーメン"
+    "jp": "ルーメン",
+    "en": "Lumen"
   },
   "irene": {
     "cn": "艾丽妮",
-    "jp": "アイリーニ"
+    "jp": "アイリーニ",
+    "en": "Irene"
   },
   "erato": {
     "cn": "埃拉托",
-    "jp": "エラト"
+    "jp": "エラト",
+    "en": "Erato"
   },
   "hibiscus-the-purifier": {
     "cn": "濯尘芙蓉",
-    "jp": "濯塵ハイビスカス"
+    "jp": "濯塵ハイビスカス",
+    "en": "Hibiscus the Purifier"
   },
   "czerny": {
     "cn": "车尔尼",
-    "jp": "ツェルニー"
+    "jp": "ツェルニー",
+    "en": "Czerny"
   },
   "ebenholz": {
     "cn": "黑键",
-    "jp": "エーベンホルツ"
+    "jp": "エーベンホルツ",
+    "en": "Ebenholz"
   },
   "astgenne": {
     "cn": "星源",
-    "jp": "アステジーニ"
+    "jp": "アステジーニ",
+    "en": "Astgenne"
   },
   "greyy-the-lightningbearer": {
     "cn": "承曦格雷伊",
-    "jp": "承曦グレイ"
+    "jp": "承曦グレイ",
+    "en": "Greyy the Lightningbearer"
   },
   "dorothy": {
     "cn": "多萝西",
-    "jp": "ドロシー"
+    "jp": "ドロシー",
+    "en": "Dorothy"
   },
   "cantabile": {
     "cn": "晓歌",
-    "jp": "カンタービレ"
+    "jp": "カンタービレ",
+    "en": "Cantabile"
   },
   "minimalist": {
     "cn": "至简",
-    "jp": "ミニマリスト"
+    "jp": "ミニマリスト",
+    "en": "Minimalist"
   },
   "pozemka": {
     "cn": "鸿雪",
-    "jp": "パゼオンカ"
+    "jp": "パゼオンカ",
+    "en": "Pozëmka"
   },
   "gavial-the-invincible": {
     "cn": "百炼嘉维尔",
-    "jp": "百錬ガヴィル"
+    "jp": "百錬ガヴィル",
+    "en": "Gavial the Invincible"
   },
   "proviso": {
     "cn": "但书",
-    "jp": "プロヴァイゾ"
+    "jp": "プロヴァイゾ",
+    "en": "Proviso"
   },
   "mlynar": {
     "cn": "玛恩纳",
-    "jp": "ムリナール"
+    "jp": "ムリナール",
+    "en": "Młynar"
   },
   "luo-xiaohei": {
     "cn": "罗小黑",
-    "jp": "羅小黒"
+    "jp": "羅小黒",
+    "en": "Luo Xiaohei"
   },
   "reserve-defender-rdfend": {
     "cn": "预备干员-重装",
-    "jp": "予備隊員-重装"
+    "jp": "予備隊員-重装",
+    "en": "Reserve Operator - Defender"
   },
   "reserve-operator--defender-cdfend": {
     "cn": "预备干员-重装",
-    "jp": "予備隊員-重装"
+    "jp": "予備隊員-重装",
+    "en": "Reserve Operator - Defender"
   },
   "tulip-apionr": {
     "cn": "郁金香",
-    "jp": "チューリップ"
+    "jp": "チューリップ",
+    "en": "Tulip"
   },
   "highmore": {
     "cn": "海沫",
-    "jp": "ハイモア"
+    "jp": "ハイモア",
+    "en": "Highmore"
   },
   "tulip-acpion": {
     "cn": "郁金香",
-    "jp": "チューリップ"
+    "jp": "チューリップ",
+    "en": "Tulip"
   },
   "totter": {
     "cn": "铅踝",
-    "jp": "トター"
+    "jp": "トター",
+    "en": "Totter"
   },
   "dagda": {
     "cn": "达格达",
-    "jp": "ダグザ"
+    "jp": "ダグザ",
+    "en": "Dagda"
   },
   "paprika": {
     "cn": "明椒",
-    "jp": "パプリカ"
+    "jp": "パプリカ",
+    "en": "Paprika"
   },
   "stainless": {
     "cn": "白铁",
-    "jp": "ステインレス"
+    "jp": "ステインレス",
+    "en": "Stainless"
   },
   "quartz": {
     "cn": "石英",
-    "jp": "クォーツ"
+    "jp": "クォーツ",
+    "en": "Quartz"
   },
   "qanipalaat": {
     "cn": "雪绒",
-    "jp": "カニパラート"
+    "jp": "カニパラート",
+    "en": "Qanipalaat"
   },
   "lunacub": {
     "cn": "子月",
-    "jp": "ルナカブ"
+    "jp": "ルナカブ",
+    "en": "Lunacub"
   },
   "vigil": {
     "cn": "伺夜",
-    "jp": "ヴィジェル"
+    "jp": "ヴィジェル",
+    "en": "Vigil"
   },
   "texas-the-omertosa": {
     "cn": "缄默德克萨斯",
-    "jp": "血掟テキサス"
+    "jp": "血掟テキサス",
+    "en": "Texas the Omertosa"
   },
   "penance": {
     "cn": "斥罪",
-    "jp": "ペナンス"
+    "jp": "ペナンス",
+    "en": "Penance"
   },
   "puzzle": {
     "cn": "谜图",
-    "jp": "パズル"
+    "jp": "パズル",
+    "en": "Puzzle"
   },
   "harmonie": {
     "cn": "和弦",
-    "jp": "ハーモニー"
+    "jp": "ハーモニー",
+    "en": "Harmonie"
   },
   "reed-the-flame-shadow": {
     "cn": "焰影苇草",
-    "jp": "焔影リード"
+    "jp": "焔影リード",
+    "en": "Reed the Flame Shadow"
   },
   "jieyun": {
     "cn": "截云",
-    "jp": "ジエユン"
+    "jp": "ジエユン",
+    "en": "Jieyun"
   },
   "firewhistle": {
     "cn": "火哨",
-    "jp": "ファイヤーホイッスル"
+    "jp": "ファイヤーホイッスル",
+    "en": "Firewhistle"
   },
   "lin": {
     "cn": "林",
-    "jp": "リン"
+    "jp": "リン",
+    "en": "Lin"
   },
   "chongyue": {
     "cn": "重岳",
-    "jp": "チョンユエ"
+    "jp": "チョンユエ",
+    "en": "Chongyue"
   },
   "wind-chimes": {
     "cn": "铎铃",
-    "jp": "ウィンドチャイム"
+    "jp": "ウィンドチャイム",
+    "en": "Wind Chimes"
   },
   "qiubai": {
     "cn": "仇白",
-    "jp": "チューバイ"
+    "jp": "チューバイ",
+    "en": "Qiubai"
   },
   "terra-research-commission": {
     "cn": "泰拉大陆调查团",
-    "jp": "テラ大陸調査団"
+    "jp": "テラ大陸調査団",
+    "en": "Terra Research Commission"
   },
   "rathalos-s-noir-corne": {
     "cn": "火龙S黑角",
-    "jp": "レウスSノイルホーン"
+    "jp": "レウスSノイルホーン",
+    "en": "Rathalos S Noir Corne"
   },
   "kirin-r-yato": {
     "cn": "麒麟R夜刀",
-    "jp": "キリンRヤトウ"
+    "jp": "キリンRヤトウ",
+    "en": "Kirin R Yato"
   },
   "u-official": {
     "cn": "U-Official",
-    "jp": "U-Official"
+    "jp": "U-Official",
+    "en": "U-Official"
   },
   "humus": {
     "cn": "休谟斯",
-    "jp": "ヒューマス"
+    "jp": "ヒューマス",
+    "en": "Humus"
   },
   "morgan": {
     "cn": "摩根",
-    "jp": "モーガン"
+    "jp": "モーガン",
+    "en": "Morgan"
   },
   "cement": {
     "cn": "洋灰",
-    "jp": "セメント"
+    "jp": "セメント",
+    "en": "Cement"
   },
   "ines": {
     "cn": "伊内丝",
-    "jp": "イネス"
+    "jp": "イネス",
+    "en": "Ines"
   },
   "melanite": {
     "cn": "玫拉",
-    "jp": "メラナイト"
+    "jp": "メラナイト",
+    "en": "Melanite"
   },
   "muelsyse": {
     "cn": "缪尔赛思",
-    "jp": "ミュルジス"
+    "jp": "ミュルジス",
+    "en": "Muelsyse"
   },
   "hoolheyak": {
     "cn": "霍尔海雅",
-    "jp": "ホルハイヤ"
+    "jp": "ホルハイヤ",
+    "en": "Ho\u0027olheyak"
   },
   "silence-the-paradigmatic": {
     "cn": "淬羽赫默",
-    "jp": "淬羽サイレンス"
+    "jp": "淬羽サイレンス",
+    "en": "Silence the Paradigmatic"
   },
   "friston-3": {
     "cn": "Friston-3",
-    "jp": "Friston-3"
+    "jp": "Friston-3",
+    "en": "Friston-3"
   },
   "insider": {
     "cn": "隐现",
-    "jp": "インサイダー"
+    "jp": "インサイダー",
+    "en": "Insider"
   },
   "spuria": {
     "cn": "空构",
-    "jp": "スプリア"
+    "jp": "スプリア",
+    "en": "Spuria"
   },
   "executor-the-ex-foedere": {
     "cn": "圣约送葬人",
-    "jp": "聖約イグゼキュター"
+    "jp": "聖約イグゼキュター",
+    "en": "Executor the Ex Foedere"
   },
   "santalla": {
     "cn": "寒檀",
-    "jp": "サンタラ"
+    "jp": "サンタラ",
+    "en": "Santalla"
   },
   "typhon": {
     "cn": "提丰",
-    "jp": "ティフォン"
+    "jp": "ティフォン",
+    "en": "Typhon"
   },
   "valarqvin": {
     "cn": "凛视",
-    "jp": "ヴァラルクビン"
+    "jp": "ヴァラルクビン",
+    "en": "Valarqvin"
   },
   "poncirus": {
     "cn": "青枳",
-    "jp": "ポンシラス"
+    "jp": "ポンシラス",
+    "en": "Poncirus"
   },
   "bryophyta": {
     "cn": "苍苔",
-    "jp": "ブライオファイタ"
+    "jp": "ブライオファイタ",
+    "en": "Bryophyta"
   },
   "swire-the-elegant-wit": {
     "cn": "琳琅诗怀雅",
-    "jp": "琳琅スワイヤー"
+    "jp": "琳琅スワイヤー",
+    "en": "Swire the Elegant Wit"
   },
   "eyjafjalla-the-hvit-aska": {
     "cn": "纯烬艾雅法拉",
-    "jp": "純燼エイヤフィヤトラ"
+    "jp": "純燼エイヤフィヤトラ",
+    "en": "Eyjafjalla the Hvít Aska"
   },
   "coldshot": {
     "cn": "冰酿",
-    "jp": "コールドショット"
+    "jp": "コールドショット",
+    "en": "Coldshot"
   },
   "almond": {
     "cn": "杏仁",
-    "jp": "アーモンド"
+    "jp": "アーモンド",
+    "en": "Almond"
   },
   "jessica-the-liberated": {
     "cn": "涤火杰西卡",
-    "jp": "滌火ジェシカ"
+    "jp": "滌火ジェシカ",
+    "en": "Jessica the Liberated"
   },
   "verdant": {
     "cn": "维荻",
-    "jp": "ヴァーダント"
+    "jp": "ヴァーダント",
+    "en": "Verdant"
   },
   "delphine": {
     "cn": "戴菲恩",
-    "jp": "デルフィーン"
+    "jp": "デルフィーン",
+    "en": "Delphine"
   },
   "vendela": {
     "cn": "刺玫",
-    "jp": "ヴァンデラ"
+    "jp": "ヴァンデラ",
+    "en": "Vendela"
   },
   "hoederer": {
     "cn": "赫德雷",
-    "jp": "ヘドリー"
+    "jp": "ヘドリー",
+    "en": "Hoederer"
   },
   "caper": {
     "cn": "跃跃",
-    "jp": "ケイパー"
+    "jp": "ケイパー",
+    "en": "Caper"
   },
   "diamante": {
     "cn": "折光",
-    "jp": "ディアマンテ"
+    "jp": "ディアマンテ",
+    "en": "Diamante"
   },
   "bassline": {
     "cn": "深律",
-    "jp": "ベースライン"
+    "jp": "ベースライン",
+    "en": "Bassline"
   },
   "virtuosa": {
     "cn": "塑心",
-    "jp": "ヴィルトゥオーサ"
+    "jp": "ヴィルトゥオーサ",
+    "en": "Virtuosa"
   },
   "viviana": {
     "cn": "薇薇安娜",
-    "jp": "ヴィヴィアナ"
+    "jp": "ヴィヴィアナ",
+    "en": "Viviana"
   },
   "lessing": {
     "cn": "止颂",
-    "jp": "レッシング"
+    "jp": "レッシング",
+    "en": "Lessing"
   },
   "leto": {
     "cn": "烈夏",
-    "jp": "リェータ"
+    "jp": "リェータ",
+    "en": "Leto"
   },
   "harold": {
     "cn": "哈洛德",
-    "jp": "ハロルド"
+    "jp": "ハロルド",
+    "en": "Harold"
   },
   "degenbrecher": {
     "cn": "锏",
-    "jp": "デーゲンブレヒャー"
+    "jp": "デーゲンブレヒャー",
+    "en": "Degenbrecher"
   },
   "warmy": {
     "cn": "温米",
-    "jp": "ウォーミー"
+    "jp": "ウォーミー",
+    "en": "Warmy"
   },
   "ray": {
     "cn": "莱伊",
-    "jp": "レイ"
+    "jp": "レイ",
+    "en": "Ray"
   },
   "wanqing": {
     "cn": "万顷",
-    "jp": "ワンチィン"
+    "jp": "ワンチィン",
+    "en": "Wanqing"
   },
   "grain-buds": {
     "cn": "小满",
-    "jp": "グレインバッズ"
+    "jp": "グレインバッズ",
+    "en": "Grain Buds"
   },
   "shu": {
     "cn": "黍",
-    "jp": "シュウ"
+    "jp": "シュウ",
+    "en": "Shu"
   },
   "zuo-le": {
     "cn": "左乐",
-    "jp": "ズオ・ラウ"
+    "jp": "ズオ・ラウ",
+    "en": "Zuo Le"
   },
   "kestrel": {
     "cn": "红隼",
-    "jp": "ケストレル"
+    "jp": "ケストレル",
+    "en": "Kestrel"
   },
   "doc": {
     "cn": "医生",
-    "jp": "Doc"
+    "jp": "Doc",
+    "en": "Doc"
   },
   "fuze": {
     "cn": "导火索",
-    "jp": "Fuze"
+    "jp": "Fuze",
+    "en": "Fuze"
   },
   "iana": {
     "cn": "双月",
-    "jp": "Iana"
+    "jp": "Iana",
+    "en": "Iana"
   },
   "ela": {
     "cn": "艾拉",
-    "jp": "Ela"
+    "jp": "Ela",
+    "en": "Ela"
   },
   "lutonada": {
     "cn": "露托",
-    "jp": "ルトナダ"
+    "jp": "ルトナダ",
+    "en": "Lutonada"
   },
   "odda": {
     "cn": "奥达",
-    "jp": "オッダ"
+    "jp": "オッダ",
+    "en": "Odda"
   },
   "aroma": {
     "cn": "阿罗玛",
-    "jp": "アロマ"
+    "jp": "アロマ",
+    "en": "Aroma"
   },
   "ascalon": {
     "cn": "阿斯卡纶",
-    "jp": "アスカロン"
+    "jp": "アスカロン",
+    "en": "Ascalon"
   },
   "phonor-0": {
     "cn": "PhonoR-0",
-    "jp": "PhonoR-0"
+    "jp": "PhonoR-0",
+    "en": "PhonoR-0"
   },
   "fang-the-fire-sharpened": {
     "cn": "历阵锐枪芬",
-    "jp": "歴陣鋭槍フェン"
+    "jp": "歴陣鋭槍フェン",
+    "en": "Fang the Fire-Sharpened"
   },
   "wisadel": {
     "cn": "维什戴尔",
-    "jp": "ウィシャデル"
+    "jp": "ウィシャデル",
+    "en": "Wiš\u0027adel"
   },
   "logos": {
     "cn": "逻各斯",
-    "jp": "ロゴス"
+    "jp": "ロゴス",
+    "en": "Logos"
   },
   "civilight-eterna": {
     "cn": "魔王",
-    "jp": "シヴィライト・エテルナ"
+    "jp": "シヴィライト・エテルナ",
+    "en": "Civilight Eterna"
   },
   "amiya-medic": {
     "cn": "阿米娅",
-    "jp": "アーミヤ"
+    "jp": "アーミヤ",
+    "en": "Amiya"
   },
   "underflow": {
     "cn": "深巡",
-    "jp": "アンダーフロー"
+    "jp": "アンダーフロー",
+    "en": "Underflow"
   },
   "lucilla": {
     "cn": "海霓",
-    "jp": "ルシーラ"
+    "jp": "ルシーラ",
+    "en": "Lucilla"
   },
   "ulpianus": {
     "cn": "乌尔比安",
-    "jp": "ウルピアヌス"
+    "jp": "ウルピアヌス",
+    "en": "Ulpianus"
   },
   "mitm": {
     "cn": "渡桥",
-    "jp": "ミトム"
+    "jp": "ミトム",
+    "en": "Mitm"
   },
   "nymph": {
     "cn": "妮芙",
-    "jp": "ニンフ"
+    "jp": "ニンフ",
+    "en": "Nymph"
   },
   "tin-man": {
     "cn": "锡人",
-    "jp": "ブリキ"
+    "jp": "ブリキ",
+    "en": "Tin Man"
   },
   "sand-reckoner": {
     "cn": "衡沙",
-    "jp": "サンドレコナー"
+    "jp": "サンドレコナー",
+    "en": "Sand Reckoner"
   },
   "papyrus": {
     "cn": "莎草",
-    "jp": "パピルス"
+    "jp": "パピルス",
+    "en": "Papyrus"
   },
   "narantuya": {
     "cn": "娜仁图亚",
-    "jp": "ナラントゥヤ"
+    "jp": "ナラントゥヤ",
+    "en": "Narantuya"
   },
   "pepe": {
     "cn": "佩佩",
-    "jp": "ペペ"
+    "jp": "ペペ",
+    "en": "Pepe"
   },
   "chilchuck": {
     "cn": "齐尔查克",
-    "jp": "チルチャック"
+    "jp": "チルチャック",
+    "en": "Chilchuck"
   },
   "laios": {
     "cn": "莱欧斯",
-    "jp": "ライオス"
+    "jp": "ライオス",
+    "en": "Laios"
   },
   "senshi": {
     "cn": "森西",
-    "jp": "センシ"
+    "jp": "センシ",
+    "en": "Senshi"
   },
   "marcille": {
     "cn": "玛露西尔",
-    "jp": "マルシル"
+    "jp": "マルシル",
+    "en": "Marcille"
   },
   "catherine": {
     "cn": "凯瑟琳",
-    "jp": "キャサリン"
+    "jp": "キャサリン",
+    "en": "Catherine"
   },
   "bobbing": {
     "cn": "波卜",
-    "jp": "ボビング"
+    "jp": "ボビング",
+    "en": "Bobbing"
   },
   "vina-victoria": {
     "cn": "维娜·维多利亚",
-    "jp": "ヴィーナ・ヴィクトリア"
+    "jp": "ヴィーナ・ヴィクトリア",
+    "en": "Vina Victoria"
   },
   "contrail": {
     "cn": "云迹",
-    "jp": "コントレイル"
+    "jp": "コントレイル",
+    "en": "Contrail"
   },
   "figurino": {
     "cn": "裁度",
-    "jp": "フィグリーノ"
+    "jp": "フィグリーノ",
+    "en": "Figurino"
   },
   "philae": {
     "cn": "菲莱",
-    "jp": "フィラエ"
+    "jp": "フィラエ",
+    "en": "Philae"
   },
   "vulpisfoglia": {
     "cn": "忍冬",
-    "jp": "ウルピスフォリア"
+    "jp": "ウルピスフォリア",
+    "en": "Vulpisfoglia"
   },
   "lappland-the-decadenza": {
     "cn": "荒芜拉普兰德",
-    "jp": "荒蕪ラップランド"
+    "jp": "荒蕪ラップランド",
+    "en": "Lappland the Decadenza"
   },
   "crownslayer": {
     "cn": "弑君者",
-    "jp": "クラウンスレイヤー"
+    "jp": "クラウンスレイヤー",
+    "en": "Crownslayer"
   },
   "reserve-operator--vanguard-cpione": {
     "cn": "预备干员-先锋",
-    "jp": "予備隊員-先鋒"
+    "jp": "予備隊員-先鋒",
+    "en": "Reserve Operator - Vanguard"
   },
   "reserve-operator--guard-cguard": {
     "cn": "预备干员-近卫",
-    "jp": "予備隊員-前衛"
+    "jp": "予備隊員-前衛",
+    "en": "Reserve Operator - Guard"
   },
   "reserve-operator--specialist-cspec": {
     "cn": "预备干员-特种",
-    "jp": "予備隊員-特殊"
+    "jp": "予備隊員-特殊",
+    "en": "Reserve Operator - Specialist"
   },
   "reserve-operator--medic-cmedic": {
     "cn": "预备干员-医疗",
-    "jp": "予備隊員-医療"
+    "jp": "予備隊員-医療",
+    "en": "Reserve Operator - Medic"
   },
   "reserve-operator--supporter-csuppo": {
     "cn": "预备干员-辅助",
-    "jp": "予備隊員-補助"
+    "jp": "予備隊員-補助",
+    "en": "Reserve Operator - Supporter"
   },
   "raidian-acsupo": {
     "cn": "Raidian",
-    "jp": "Raidian"
+    "jp": "Raidian",
+    "en": "Raidian"
   },
   "misery": {
     "cn": "Misery",
-    "jp": "Misery"
+    "jp": "Misery",
+    "en": "Misery"
   },
   "mechanist": {
     "cn": "Mechanist",
-    "jp": "Mechanist"
+    "jp": "Mechanist",
+    "en": "Mechanist"
   },
   "rose-salt": {
     "cn": "瑰盐",
-    "jp": "ローズソルト"
+    "jp": "ローズソルト",
+    "en": "Rose Salt"
   },
   "tecno": {
     "cn": "特克诺",
-    "jp": "テクノ"
+    "jp": "テクノ",
+    "en": "Tecno"
   },
   "thorns-the-lodestar": {
     "cn": "引星棘刺",
-    "jp": "引星ソーンズ"
+    "jp": "引星ソーンズ",
+    "en": "Thorns the Lodestar"
   },
   "surfer": {
     "cn": "寻澜",
-    "jp": "サーファー"
+    "jp": "サーファー",
+    "en": "Surfer"
   },
   "xingzhu": {
     "cn": "行箸",
-    "jp": "シィンズゥ"
+    "jp": "シィンズゥ",
+    "en": "Xingzhu"
   },
   "blaze-the-igniting-spark": {
     "cn": "烛煌",
-    "jp": "熾炎ブレイズ"
+    "jp": "熾炎ブレイズ",
+    "en": "Blaze the Igniting Spark"
   },
   "yu": {
     "cn": "余",
-    "jp": "ユー"
+    "jp": "ユー",
+    "en": "Yu"
   },
   "nowell": {
     "cn": "诺威尔",
-    "jp": "ノウエル"
+    "jp": "ノウエル",
+    "en": "Nowell"
   },
   "entelechia": {
     "cn": "隐德来希",
-    "jp": "エンテレケイア"
+    "jp": "エンテレケイア",
+    "en": "Entelechia"
   },
   "brigid": {
     "cn": "水灯心",
-    "jp": "ブリギッド"
+    "jp": "ブリギッド",
+    "en": "Brigid"
   },
   "wulfenite": {
     "cn": "钼铅",
-    "jp": "ウルフェナイト"
+    "jp": "ウルフェナイト",
+    "en": "Wulfenite"
   },
   "necrass": {
     "cn": "死芒",
-    "jp": "ネクラス"
+    "jp": "ネクラス",
+    "en": "Necrass"
   },
   "windscoot": {
     "cn": "骋风",
-    "jp": "ウィンドスクート"
+    "jp": "ウィンドスクート",
+    "en": "Windscoot"
   },
   "alanna": {
     "cn": "阿兰娜",
-    "jp": "アランナ"
+    "jp": "アランナ",
+    "en": "Alanna"
   },
   "confess-47": {
     "cn": "CONFESS-47",
-    "jp": "CONFESS-47"
+    "jp": "CONFESS-47",
+    "en": "CONFESS-47"
   },
   "gracebearer": {
     "cn": "聆音",
-    "jp": "グレースベアラー"
+    "jp": "グレースベアラー",
+    "en": "Gracebearer"
   },
   "lemuen": {
     "cn": "蕾缪安",
-    "jp": "レミュアン"
+    "jp": "レミュアン",
+    "en": "Lemuen"
   },
   "exusiai-the-new-covenant": {
     "cn": "新约能天使",
-    "jp": "新約エクシア"
+    "jp": "新約エクシア",
+    "en": "Exusiai the New Covenant"
   },
   "sankta-miksaparato": {
     "cn": "信仰搅拌机",
-    "jp": "サンクタ・ミキサー"
+    "jp": "サンクタ・ミキサー",
+    "en": "Sankta Miksaparato"
   },
   "misschristine": {
     "cn": "Miss.Christine",
-    "jp": "ミス・クリスティーン"
+    "jp": "ミス・クリスティーン",
+    "en": "Miss.Christine"
   },
   "tippi": {
     "cn": "蒂比",
-    "jp": "ティッピ"
+    "jp": "ティッピ",
+    "en": "Tippi"
   },
   "tragodia": {
     "cn": "酒神",
-    "jp": "トラゴーディア"
+    "jp": "トラゴーディア",
+    "en": "Tragodia"
   },
   "record-keeper": {
     "cn": "录武官",
-    "jp": "レコードキーパー"
+    "jp": "レコードキーパー",
+    "en": "Record Keeper"
   },
   "leizi-the-thunderbringer": {
     "cn": "司霆惊蛰",
-    "jp": "司霆レイズ"
+    "jp": "司霆レイズ",
+    "en": "Leizi the Thunderbringer"
   },
   "raidian": {
     "cn": "电弧",
-    "jp": "レイディアン"
+    "jp": "レイディアン",
+    "en": "Raidian"
   },
   "matsukiri": {
     "cn": "松桐",
-    "jp": "マツキリ"
+    "jp": "マツキリ",
+    "en": "Matsukiri"
   },
   "kichisei": {
     "cn": "吉星",
-    "jp": "キチセイ"
+    "jp": "キチセイ",
+    "en": "Kichisei"
   },
   "haruka": {
     "cn": "遥",
-    "jp": "ハルカ"
+    "jp": "ハルカ",
+    "en": "Haruka"
   },
   "hoshiguma-the-breacher": {
     "cn": "斩业星熊",
-    "jp": "斬業ホシグマ"
+    "jp": "斬業ホシグマ",
+    "en": "Hoshiguma the Breacher"
   },
   "nyamu-yutenji": {
     "cn": "祐天寺若麦",
-    "jp": "祐天寺にゃむ"
+    "jp": "祐天寺にゃむ",
+    "en": "Nyamu Yūtenji"
   },
   "uika-misumi": {
     "cn": "三角初华",
-    "jp": "三角初華"
+    "jp": "三角初華",
+    "en": "Uika Misumi"
   },
   "umiri-yahata": {
     "cn": "八幡海铃",
-    "jp": "八幡海鈴"
+    "jp": "八幡海鈴",
+    "en": "Umiri Yahata"
   },
   "mutsumi-wakaba": {
     "cn": "若叶睦",
-    "jp": "若葉睦"
+    "jp": "若葉睦",
+    "en": "Mutsumi Wakaba"
   },
   "sakiko-togawa": {
     "cn": "丰川祥子",
-    "jp": "豊川祥子"
+    "jp": "豊川祥子",
+    "en": "Sakiko Togawa"
   },
   "snegurochka": {
     "cn": "冬时",
-    "jp": "スネグーラチカ"
+    "jp": "スネグーラチカ",
+    "en": "Snegurochka"
   },
   "vetochki": {
     "cn": "折桠",
-    "jp": "ヴェトチキ"
+    "jp": "ヴェトチキ",
+    "en": "Vetochki"
   },
   "mantra": {
     "cn": "真言",
-    "jp": "マントラ"
+    "jp": "マントラ",
+    "en": "Mantra"
   },
   "akkord": {
     "cn": "协律",
-    "jp": "アコルト"
+    "jp": "アコルト",
+    "en": "Akkord"
   },
   "hadiya": {
     "cn": "哈蒂娅",
-    "jp": "ハディヤ"
+    "jp": "ハディヤ",
+    "en": "Hadiya"
   },
   "snow-hunter": {
     "cn": "雪猎",
-    "jp": "スノーハンター"
+    "jp": "スノーハンター",
+    "en": "Snow Hunter"
   },
   "silverash-the-reignfrost": {
     "cn": "凛御银灰",
-    "jp": "凛御シルバーアッシュ"
+    "jp": "凛御シルバーアッシュ",
+    "en": "SilverAsh the Reignfrost"
   },
   "pramanix-the-prerita": {
     "cn": "圣聆初雪",
-    "jp": "聖聆プラマニクス"
+    "jp": "聖聆プラマニクス",
+    "en": "Pramanix the Prerita"
   },
   "astgenne-the-lightchaser": {
     "cn": "溯光星源",
-    "jp": "溯光アステジーニ"
+    "jp": "溯光アステジーニ",
+    "en": "Astgenne the Lightchaser"
   },
   "alliance-supportive-opertator": {
     "cn": "盟约·辅助干员",
-    "jp": "盟約・補助オペレーター"
+    "jp": "盟約・補助オペレーター",
+    "en": "Alliance/Supportive Operator"
   },
   "lord-sharp": {
     "cn": "领主·Sharp",
-    "jp": "領主・Sharp"
+    "jp": "領主・Sharp",
+    "en": "Lord/Sharp"
   },
   "skybox": {
     "cn": "天空盒",
-    "jp": "スカイボックス"
+    "jp": "スカイボックス",
+    "en": "Skybox"
   },
   "nasti": {
     "cn": "娜斯提",
-    "jp": "ナスティ"
+    "jp": "ナスティ",
+    "en": "Nasti"
   },
   "cairn": {
     "cn": "响石",
-    "jp": "ケルン"
+    "jp": "ケルン",
+    "en": "Cairn"
   },
   "varkaris": {
     "cn": "摆渡人",
-    "jp": "ヴァルカリス"
+    "jp": "ヴァルカリス",
+    "en": "Varkáris"
   },
   "perfumer-the-distilled": {
     "cn": "撷英调香师",
-    "jp": "萃香パフューマー"
+    "jp": "萃香パフューマー",
+    "en": "Perfumer the Distilled"
   },
   "titi": {
     "cn": "缇缇",
-    "jp": "ティティ"
+    "jp": "ティティ",
+    "en": "Titi"
   },
   "taraxacum": {
     "cn": "风絮",
-    "jp": "タラクサカム"
+    "jp": "タラクサカム",
+    "en": "Taraxacum"
   },
   "ju": {
     "cn": "矩",
-    "jp": "ジュー"
+    "jp": "ジュー",
+    "en": "Ju"
   },
   "wang": {
     "cn": "望",
-    "jp": "ウァン"
+    "jp": "ウァン",
+    "en": "Wang"
   },
   "chen-the-dawnstreak": {
     "cn": "赤刃明霄陈",
-    "jp": "赤刃明霄チェン"
+    "jp": "赤刃明霄チェン",
+    "en": "Ch\u0027en the Dawnstreak"
   },
   "ripresa": {
     "cn": "复奏",
-    "jp": "リプレーザ"
+    "jp": "リプレーザ",
+    "en": "Ripresa"
   },
   "bellone": {
     "cn": "贝洛内",
-    "jp": "ベッローネ"
+    "jp": "ベッローネ",
+    "en": "Bellone"
   },
   "mon3tr": {
     "cn": "Mon3tr",
-    "jp": "Mon3tr"
+    "jp": "Mon3tr",
+    "en": "Mon3tr"
   },
   "botani": {
     "cn": "伯塔尼",
-    "jp": "ボタニ"
+    "jp": "ボタニ",
+    "en": "Botani"
   },
   "closure": {
     "cn": "可露希尔",
-    "jp": "クロージャ"
+    "jp": "クロージャ",
+    "en": "Closure"
   },
   "crackborne": {
     "cn": "裂响",
-    "jp": "クラックボーン"
+    "jp": "クラックボーン",
+    "en": "Crackborne"
   },
   "gallus": {
     "cn": "GALLUS²",
-    "jp": "GALLUS²"
+    "jp": "GALLUS²",
+    "en": "GALLUS²"
   },
   "kaltsit-esperanta": {
     "cn": "凯尔希·思衡托",
-    "jp": "ケルシー・エスペランタ"
+    "jp": "ケルシー・エスペランタ",
+    "en": "Kal\u0027tsit Esperanta"
   },
   "rhodes-island-recon": {
     "cn": "罗德岛隐秘队",
-    "jp": "ロドス隠密隊"
+    "jp": "ロドス隠密隊",
+    "en": "Rhodes Island Recon"
   },
   "ukusik": {
     "cn": "乌啾",
-    "jp": "ウクシク"
+    "jp": "ウクシク",
+    "en": "Ukusik"
   },
   "violet-mizutsune-orchid": {
     "cn": "焰狐龙梓兰",
-    "jp": "焔狐竜オーキッド"
+    "jp": "焔狐竜オーキッド",
+    "en": "Violet Mizutsune Orchid"
   },
   "viy": {
     "cn": "维伊",
-    "jp": "ヴィイ"
+    "jp": "ヴィイ",
+    "en": "Viy"
   },
   "zima-the-raging-tide": {
     "cn": "怒潮凛冬",
-    "jp": "怒潮ズィマー"
+    "jp": "怒潮ズィマー",
+    "en": "Zima the Raging Tide"
   },
   "zinogre-s-catapult": {
     "cn": "雷狼龙S空爆",
-    "jp": "ジンオウSカタパルト"
+    "jp": "ジンオウSカタパルト",
+    "en": "Zinogre S Catapult"
   },
   "4244-tocka": {
     "cn": "冻河",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "4245-alga": {
     "cn": "奥尔佳",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "4246-dminon": {
     "cn": "国度",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "aegis": {
     "cn": "埃癸斯",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "angelina-the-mellow-wish": {
     "cn": "予愿安洁莉娜",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "aphrissa": {
     "cn": "谬因",
-    "jp": "アフリッサ"
+    "jp": "アフリッサ",
+    "en": "Aphrissa"
   },
   "caleido": {
     "cn": "镜匠",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "clementia": {
     "cn": "克莱门莎",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "de-toledo": {
     "cn": "德·托莱多",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "herdbells": {
     "cn": "行铃",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "homebound": {
     "cn": "旅骨",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "jacinta": {
     "cn": "嘉辛塔",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "koromaru": {
     "cn": "虎狼丸",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "makoto-yuki": {
     "cn": "结城理",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "mechanist-4230-mcnist": {
     "cn": "机械师",
-    "jp": null
+    "jp": "メカニスト",
+    "en": "Mechanist"
   },
   "morpheus": {
     "cn": "莫菲丝",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "pedro": {
     "cn": "佩德洛",
-    "jp": "ペドロ"
+    "jp": "ペドロ",
+    "en": "Pedro"
   },
   "rage-ironhide": {
     "cn": "“暴躁铁皮”",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "renature": {
     "cn": "初旬",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "roland": {
     "cn": "罗兰",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "talulah": {
     "cn": "塔露拉",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "thumpy": {
     "cn": "珊比",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "timeslot": {
     "cn": "时隙",
-    "jp": null
+    "jp": null,
+    "en": null
   },
   "yukari-takeba": {
     "cn": "岳羽由加莉",
-    "jp": null
+    "jp": null,
+    "en": null
   }
 }

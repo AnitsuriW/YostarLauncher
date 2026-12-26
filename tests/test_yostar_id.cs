@@ -103,8 +103,13 @@ namespace YostarDesktop {
             if(!L.ShowGachaNameControls || !L.ShowGachaAnalysis || L.UpdateTableBtn!="更新对照表" || L.UpdateDictBtn!="更新词典")
                 throw new Exception("Zh localization flags mismatch");
             L.Set(UiLang.En);
-            if(!L.ShowGachaNameControls || L.ShowGachaAnalysis || L.UpdateTableBtn!="Update Table" || L.UpdateDictBtn!="Update Dict")
-                throw new Exception("En localization flags mismatch");
+            string enFont=L.UiFont.Source;
+            if(!L.ShowGachaNameControls || L.ShowGachaAnalysis || L.UpdateTableBtn!="Update Table" || L.UpdateDictBtn!="Update Dict" ||
+               enFont.IndexOf("Meiryo",StringComparison.Ordinal)<0 ||
+               enFont.IndexOf("Noto Sans JP",StringComparison.Ordinal)<0 ||
+               enFont.IndexOf("Meiryo",StringComparison.Ordinal)>enFont.IndexOf("Yu Gothic UI",StringComparison.Ordinal) ||
+               enFont.IndexOf("Microsoft YaHei",StringComparison.Ordinal)>=0)
+                throw new Exception("En localization flags or font fallback mismatch: "+enFont);
             L.Set(UiLang.Ja);
             if(L.ShowGachaNameControls || L.ShowGachaAnalysis)
                 throw new Exception("Ja localization flags mismatch");
@@ -123,20 +128,21 @@ namespace YostarDesktop {
             if(url.EndsWith("/data/.game-data-sha"))return Encoding.UTF8.GetBytes(sha+"\n");
             if(!url.Contains("/"+sha+"/"))throw new Exception("mixed versions");
             bool jp=url.Contains("/jp/");
+            bool en=url.Contains("/en/");
             bool patch=url.EndsWith("/char_patch_table.json");
             var table=new Dictionary<string,object>();
             foreach(var pair in keys){
                 if(patch!=(pair.Value=="amiya-guard" || pair.Value=="amiya-medic"))continue;
                 var row=original[pair.Value];
-                var name=jp?row.jp:row.cn;
+                var name=jp?row.jp:(en?row.en:row.cn);
                 if(name==null)continue;
                 if(version==3 && jp && pair.Value=="fang")continue;
-                if(!jp && pair.Value=="fang")name="测试名字";
+                if(!jp && !en && pair.Value=="fang")name="测试名字";
                 table.Add(pair.Key,new{name=name,profession="PIONEER"});
             }
             if(!patch){
                 table.Add("char_9998_unused",new{name="Trap",profession="TRAP"});
-                if(!jp || version>=2)table.Add("char_9999_test",new{name=jp?"テスト":"测试",profession="CASTER"});
+                if((!jp && !en) || version>=2)table.Add("char_9999_test",new{name=jp?"テスト":(en?"TestOp":"测试"),profession="CASTER"});
             }
             return Encoding.UTF8.GetBytes(patch?json.Serialize(new{patchChars=table}):json.Serialize(table));
         });
@@ -153,14 +159,15 @@ namespace YostarDesktop {
             release.SetResult(true);
             await YostarId.Until(()=>button.IsEnabled,"operator update completion");
             var cnOnly=Store.Read<Dictionary<string,OperatorName>>(file);
-            if(cnOnly.Count!=keys.Count+1 || cnOnly["9999-test"].jp!=null || File.ReadAllText(file+".bak")!=saved ||
+            if(cnOnly.Count!=keys.Count+1 || cnOnly["9999-test"].jp!=null || cnOnly["9999-test"].en!=null || File.ReadAllText(file+".bak")!=saved ||
                revision!=startRequest || gachaIndex!=page || gachaType!=pool || CheckDrawName(0).Text!="测试名字")
                 throw new Exception("Local table update did not preserve the record page");
             version=2;
             AccountClick("UpdateOperatorNames");
             await YostarId.Until(()=>button.IsEnabled,"operator release in JP");
-            if(Store.Read<Dictionary<string,OperatorName>>(file)["9999-test"].jp!="テスト")
-                throw new Exception("Missing newly released Japanese name");
+            var v2=Store.Read<Dictionary<string,OperatorName>>(file);
+            if(v2["9999-test"].jp!="テスト" || v2["9999-test"].en!="TestOp")
+                throw new Exception("Missing newly released Japanese or English name");
             string good=File.ReadAllText(file);
             version=3;
             AccountClick("UpdateOperatorNames");
@@ -196,11 +203,36 @@ namespace YostarDesktop {
            catalog.MatchBanner("杯に浮かぶ笑顔は西色","1")!="杯に浮かぶ笑顔は茜色" ||
            catalog.MatchBanner("アイウイルロックユー","3")!="アイウィルロックユー")
             throw new Exception("Stella storage/banner matching failed");
-        if(catalog.DisplayItem("ナズナ(聖夜)","",true)!="小禾（圣夜）" ||
+        if(catalog.DisplayItem("ナズナ(聖夜)","",true,false)!="小禾（圣夜）" ||
+           catalog.DisplayItem("ナズナ(聖夜)","",true,true)!="Snowish Nazuna" ||
            catalog.DisplayItem("ナズナ(聖夜)","",false)!="ナズナ（聖夜）" ||
            catalog.ResolveId("","ナズナ(聖夜)")!="c166" ||
-           catalog.DisplayBanner("巡遊者求ム!",true)!="星塔漫途")
+           catalog.DisplayStorage("1",true,true)!="Limited Trekker Banner" ||
+           catalog.DisplayBanner("巡遊者求ム!",true,false)!="星塔漫途" ||
+           catalog.DisplayBanner("巡遊者求ム!",true,true)!="Boss's Regulars")
             throw new Exception("Stella normalized width/punctuation lookup failed");
+        var arkEn=OperatorName.Load(Path.Combine(Store.Root,"dicts","arknights-i18n.json"),true);
+        if(arkEn["アーミヤ"]!="Amiya" || arkEn["エクシア"]!="Exusiai" || arkEn["フェン"]!="Fang")
+            throw new Exception("Arknights English operator dictionary lookup failed");
+        foreach(string btnFile in new[]{"start-zh.png","start-hover-zh.png","start-en.png","start-hover-en.png"}){
+            string full=Path.Combine(Store.Root,"assets","StellaSora_JP",btnFile);
+            if(!File.Exists(full))throw new Exception("Missing localized Stella button: "+btnFile);
+            var bmp=Store.Image(full);
+            if(bmp.PixelWidth!=264 || bmp.PixelHeight!=72)
+                throw new Exception("Unexpected dimensions for "+btnFile+": "+bmp.PixelWidth+"x"+bmp.PixelHeight);
+        }
+        string msEnBtn=Path.Combine(Store.Root,"assets","MajSoul_JP","start-en.png");
+        if(!File.Exists(msEnBtn))throw new Exception("Missing localized MajSoul EN button");
+        var msEnBmp=Store.Image(msEnBtn);
+        if(msEnBmp.PixelWidth!=516 || msEnBmp.PixelHeight!=184)
+            throw new Exception("Unexpected dimensions for MajSoul start-en.png: "+msEnBmp.PixelWidth+"x"+msEnBmp.PixelHeight);
+        foreach(string btnFile in new[]{"start-en.png","start-hover-en.png"}){
+            string full=Path.Combine(Store.Root,"assets","Arknights_JP",btnFile);
+            if(!File.Exists(full))throw new Exception("Missing localized Arknights EN button: "+btnFile);
+            var bmp=Store.Image(full);
+            if(bmp.PixelWidth!=264 || bmp.PixelHeight!=72)
+                throw new Exception("Unexpected dimensions for Arknights "+btnFile+": "+bmp.PixelWidth+"x"+bmp.PixelHeight);
+        }
         var missingIdSample=new[]{new StellaDraw{id="",type="character",name="ナズナ(聖夜)",stars=5,up=true,banner="聖夜を照らす甘い灯火",time="2026/12/22 17:37"}};
         var missingIdAnalysis=OcrGachaAnalyzer.Analyze(false,"1",160,missingIdSample,
             (id,jp)=>catalog.ResolveIcon(id,jp),
@@ -300,6 +332,11 @@ namespace YostarDesktop {
            catalog.MatchItem("メイドの羽休め","anima",4).id!="a10130" ||
            catalog.MatchItem("リリィ","character",4).id!="h102001")
             throw new Exception("Azupro catalog item matching failed");
+        if(catalog.HasLocalizedNames(true) || !catalog.HasLocalizedNames(false) ||
+           catalog.DisplayStorage("1",true,true)!="星弦の観測" ||
+           catalog.DisplayItem("塗山小玉","h101010",true,true)!="塗山小玉" ||
+           catalog.DisplayItem("花ノ舞","a10122",true,true)!="花ノ舞")
+            throw new Exception("Azupro must not ship unofficial English names and must fall back to Japanese");
         if(catalog.MatchStorage("星弦の観測").id!="1" ||
            catalog.MatchStorage("絆心の観測").id!="2" ||
            catalog.MatchStorage("始源の観測").id!="8" ||
@@ -859,6 +896,21 @@ namespace YostarDesktop {
            stRes.banners[1].fiveStars[0].pullsCost!=1 || stRes.banners[1].fiveStars[1].pullsCost!=14 ||
            stRes.banners[0].fiveStars[0].pullsCost!=6 || stRes.banners[0].unhitFourStars.Count!=1)
             throw new Exception("Stella Sora OcrGachaAnalyzer calculation mismatch");
+
+        // Concurrent rerun interleaving (A -> B -> A) accumulates current run while excluding an older rerun (>30 days ago).
+        var interChrono=new List<StellaDraw>();
+        for(int i=0;i<5;i++)interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/07/01 12:00",storage="1",stars=3});
+        for(int i=0;i<10;i++)interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/12/05 12:00",storage="1",stars=3});
+        for(int i=0;i<4;i++)interChrono.Add(new StellaDraw{id="d211007",type="disc",name="希望",banner="アイウィルロックユー",time="2026/12/08 05:08",storage="1",stars=i==3?5:3,up=i==3});
+        interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/12/09 18:00",storage="1",stars=3});
+        interChrono.Add(new StellaDraw{id="d211005",type="disc",name="寒煙",banner="これが私のタカラモノ",time="2026/12/10 10:00",storage="1",stars=3});
+        interChrono.Reverse(); // newest -> oldest
+        var interRes=OcrGachaAnalyzer.Analyze(false,"1",160,interChrono);
+        var interStats=StellaGachaStore.ComputeStats(interChrono,160);
+        if(interRes.banners.Count!=3 || interRes.latestBannerPulls!=12 || interStats.latestBannerPulls!=12 ||
+           interRes.sinceAnyFive!=2 || interRes.sinceUpFive!=2 ||
+           interRes.banners[1].fiveStars.Count!=1 || interRes.banners[1].fiveStars[0].pullsCost!=19)
+            throw new Exception("Interleaved banner run calculation mismatch: analysis="+interRes.latestBannerPulls+" stats="+interStats.latestBannerPulls+" banners="+interRes.banners.Count);
 
         // Azur Promilia exact soft/high/hard pity probability curves
         if(Math.Abs(OcrGachaAnalyzer.NextFiveStarRatePercent(true,"1",69,69,0)-0.8)>0.01 || // pull 70 = 0.8%

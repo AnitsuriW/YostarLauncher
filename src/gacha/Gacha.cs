@@ -39,19 +39,20 @@ namespace YostarDesktop {
  }
 
  internal sealed class OperatorName {
-    public string cn,jp;
+    public string cn,jp,en;
 
     // The history response supplies the displayed Japanese name, not the dictionary key.
-    public static Dictionary<string,string> Load(string path){
+    public static Dictionary<string,string> Load(string path,bool english=false){
         var result=new Dictionary<string,string>(StringComparer.Ordinal);
         try{
             var entries=Store.Read<Dictionary<string,OperatorName>>(path);
             if(entries==null)return result;
             foreach(var entry in entries.Values){
-                if(entry==null || String.IsNullOrWhiteSpace(entry.jp) || String.IsNullOrWhiteSpace(entry.cn))continue;
+                string raw=entry==null?null:(english?entry.en:entry.cn);
+                if(entry==null || String.IsNullOrWhiteSpace(entry.jp) || String.IsNullOrWhiteSpace(raw))continue;
                 string key=entry.jp.Trim().Normalize(NormalizationForm.FormKC);
-                string value=entry.cn.Trim(),previous;
-                // Class changes may share a name. Don't guess if the Chinese translations differ.
+                string value=raw.Trim(),previous;
+                // Class changes may share a name. Don't guess if the translations differ.
                 result[key]=result.TryGetValue(key,out previous) && previous!=value?null:value;
             }
         }catch(UnauthorizedAccessException){return result;}
@@ -147,7 +148,7 @@ namespace YostarDesktop {
     }
 
     void LoadOperatorNames(string path){
-        operatorNames=OperatorName.Load(path);
+        operatorNames=OperatorName.Load(path,L.IsEn);
         if(!L.ShowGachaNameControls){
             GachaJapanese.IsChecked=true;
             Visible("GachaLanguage",false);
@@ -765,18 +766,23 @@ namespace YostarDesktop {
         if(arkAnalysisOpen || IsOpen("GachaAnalysisScroll") || !IsOpen("GachaTable"))
             throw new Exception("Gacha analysis view failed to close");
         if(L.ShowGachaNameControls){
-            if(!IsOpen("GachaLanguage") || GachaJapanese.IsChecked!=true || CheckDrawName(2).Text!="アーミヤ")
+            string expectedLocalLabel=L.IsEn?"English":"中文";
+            string expectedAmiya=L.IsEn?"Amiya":"阿米娅";
+            string expectedExusiai=L.IsEn?"Exusiai":"能天使";
+            string expectedFang=L.IsEn?"Fang":"芬";
+            if(!IsOpen("GachaLanguage") || GachaJapanese.IsChecked!=true || CheckDrawName(2).Text!="アーミヤ" ||
+               GachaChinese.Content as string!=expectedLocalLabel)
                 throw new Exception("Default operator names must be Japanese");
             int previousRequest=revision;
             GachaChinese.IsChecked=true;
             Snapshot("yostar-gacha-cn.png",1000,620);
-            if(!Store.Config.gachaChineseNames || CheckDrawName(2).Text!="阿米娅" || CheckDrawName(4).Text!="能天使" ||
+            if(!Store.Config.gachaChineseNames || CheckDrawName(2).Text!=expectedAmiya || CheckDrawName(4).Text!=expectedExusiai ||
                (string)CheckDrawName(2).ToolTip!="アーミヤ" || gachaDraws[2].name!="アーミヤ" ||
-               DisplayName("未登録テスト")!="未登録テスト" || DisplayName("ﾌｪﾝ")!="芬" || revision!=previousRequest)
+               DisplayName("未登録テスト")!="未登録テスト" || DisplayName("ﾌｪﾝ")!=expectedFang || revision!=previousRequest)
                 throw new Exception("Local operator translation or fallback");
             AccountClick("GachaNext");
             AccountClick("Refresh");
-            if(gachaIndex!=2 || GachaPools.SelectedIndex!=2 || CheckDrawName(0).Text!="芬")
+            if(gachaIndex!=2 || GachaPools.SelectedIndex!=2 || CheckDrawName(0).Text!=expectedFang)
                 throw new Exception("Gacha refresh changed selection");
             previousRequest=revision;
             GachaJapanese.IsChecked=true;
@@ -800,7 +806,7 @@ namespace YostarDesktop {
         if(L.ShowGachaNameControls)GachaChinese.IsChecked=true;
         GachaPools.SelectedIndex=3;
         if(gachaIndex!=1 || GachaRows.Children.Count!=10 ||
-           CheckDrawName(4).Text!=(L.ShowGachaNameControls?"能天使":"エクシア"))
+           CheckDrawName(4).Text!=(L.ShowGachaNameControls?(L.IsEn?"Exusiai":"能天使"):"エクシア"))
             throw new Exception("Gacha pool change");
         GachaJapanese.IsChecked=true;
         AccountBack();

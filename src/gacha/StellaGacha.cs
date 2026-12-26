@@ -74,14 +74,17 @@ namespace YostarDesktop {
             Visible("GachaLanguage",false);
             return;
         }
-        GachaChinese.IsEnabled=stellaCatalog.Items.Count>0;
-        GachaChinese.ToolTip=GachaChinese.IsEnabled
+        bool hasLocal=stellaCatalog.HasLocalizedNames(L.IsEn);
+        GachaChinese.IsEnabled=hasLocal;
+        GachaChinese.ToolTip=hasLocal
             ? (IsAzupro
                 ? L.T("未收录的角色/灵波保留日文原名","未登録のキャラクター／アニマは日本語名のまま表示します","Unmapped items keep their Japanese name")
                 : L.T("未收录的巡游者/秘纹保留日文原名","未登録の巡遊者／ロスレコは日本語名のまま表示します","Unmapped items keep their Japanese name"))
-            : (IsAzupro
-                ? L.T("未能读取 dicts/azupro-i18n.json，请点击更新词典。","dicts/azupro-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load dicts/azupro-i18n.json. Click Update Dict.")
-                : L.T("未能读取 dicts/stella-i18n.json，请点击更新词典。","dicts/stella-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load dicts/stella-i18n.json. Click Update Dict."));
+            : (stellaCatalog.Items.Count>0 && L.IsEn
+                ? L.T("该游戏暂未提供官方英文名称。","このゲームの公式英語名はまだ提供されていません。","Official English names are not yet available for this game.")
+                : (IsAzupro
+                    ? L.T("未能读取 dicts/azupro-i18n.json，请点击更新词典。","dicts/azupro-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load dicts/azupro-i18n.json. Click Update Dict.")
+                    : L.T("未能读取 dicts/stella-i18n.json，请点击更新词典。","dicts/stella-i18n.json を読み込めません。「辞書を更新」をお試しください。","Could not load dicts/stella-i18n.json. Click Update Dict.")));
         var choice=Store.Config.gachaChineseNames && GachaChinese.IsEnabled?GachaChinese:GachaJapanese;
         choice.IsChecked=true;
         Visible("GachaLanguage",true);
@@ -916,11 +919,14 @@ namespace YostarDesktop {
         if(ocrAnalysisOpen || !stellaGachaMode || !IsOpen("StellaToolbar") || !IsOpen("GachaTable"))
             throw new Exception("Stella Sora back from analysis failed");
         if(L.ShowGachaNameControls){
-            if(!IsOpen("GachaLanguage"))throw new Exception("Stella Sora name controls missing");
+            string expectedLocalLabel=L.IsEn?"English":"中文";
+            string expectedPool=L.IsEn?"Limited Trekker Banner":"旅人限时招募";
+            if(!IsOpen("GachaLanguage") || GachaChinese.Content as string!=expectedLocalLabel)
+                throw new Exception("Stella Sora name controls missing or mislabeled");
             GachaChinese.IsChecked=true;
             Snapshot("yostar-stella-gacha-cn.png",1000,620);
-            if(GachaPools.SelectedItem as string!="旅人限时招募")
-                throw new Exception("Stella Sora Chinese storage translation failed");
+            if(GachaPools.SelectedItem as string!=expectedPool)
+                throw new Exception("Stella Sora localized storage translation failed: "+GachaPools.SelectedItem);
             GachaPools.SelectedIndex=1;
             if(stellaStorageId!="3" || GachaRows.Children.Count!=3)
                 throw new Exception("Stella Sora pool switch failed");
@@ -997,17 +1003,29 @@ namespace YostarDesktop {
         if(ocrAnalysisOpen || !stellaGachaMode || !IsOpen("StellaToolbar") || !IsOpen("GachaTable"))
             throw new Exception("Azupro back from analysis failed");
         if(L.ShowGachaNameControls){
-            if(!IsOpen("GachaLanguage"))throw new Exception("Azupro name controls missing");
-            GachaChinese.IsChecked=true;
-            Snapshot("yostar-azupro-gacha-cn.png",1000,620);
-            if(GachaPools.SelectedItem as string!="弦定观测")
-                throw new Exception("Azupro Chinese storage translation failed: "+GachaPools.SelectedItem);
-            GachaPools.SelectedIndex=1;
-            if(stellaStorageId!="2" || GachaRows.Children.Count!=3)
-                throw new Exception("Azupro pool switch failed");
-            if(L.ShowGachaAnalysis && !AccountText("StellaStatsText").Text.Contains("已垫 2/80（61+ 软保底，不歪）"))
-                throw new Exception("Azupro pity mismatch: "+AccountText("StellaStatsText").Text);
-            GachaJapanese.IsChecked=true;
+            string expectedLocalLabel=L.IsEn?"English":"中文";
+            if(!IsOpen("GachaLanguage") || GachaChinese.Content as string!=expectedLocalLabel)
+                throw new Exception("Azupro name controls missing or mislabeled");
+            if(L.IsEn){
+                if(GachaChinese.IsEnabled || GachaJapanese.IsChecked!=true)
+                    throw new Exception("Azupro English toggle must be disabled without official EN data");
+                if(GachaPools.SelectedItem as string!="星弦の観測")
+                    throw new Exception("Azupro EN fallback changed storage name: "+GachaPools.SelectedItem);
+                GachaPools.SelectedIndex=1;
+                if(stellaStorageId!="2" || GachaRows.Children.Count!=3)
+                    throw new Exception("Azupro pool switch failed");
+            }else{
+                GachaChinese.IsChecked=true;
+                Snapshot("yostar-azupro-gacha-cn.png",1000,620);
+                if(GachaPools.SelectedItem as string!="弦定观测")
+                    throw new Exception("Azupro localized storage translation failed: "+GachaPools.SelectedItem);
+                GachaPools.SelectedIndex=1;
+                if(stellaStorageId!="2" || GachaRows.Children.Count!=3)
+                    throw new Exception("Azupro pool switch failed");
+                if(L.ShowGachaAnalysis && !AccountText("StellaStatsText").Text.Contains("已垫 2/80（61+ 软保底，不歪）"))
+                    throw new Exception("Azupro pity mismatch: "+AccountText("StellaStatsText").Text);
+                GachaJapanese.IsChecked=true;
+            }
         }else{
             if(IsOpen("GachaLanguage"))throw new Exception("Japanese mode must hide Azupro name controls");
             if(GachaPools.SelectedItem as string!="星弦の観測")

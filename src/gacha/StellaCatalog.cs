@@ -13,15 +13,15 @@ using System.Web.Script.Serialization;
 
 namespace YostarDesktop {
  internal sealed class StellaItem {
-    public string id,type,jp,cn,icon;
+    public string id,type,jp,cn,en,icon;
     public int stars;
  }
  internal sealed class StellaStorage {
-    public string id,jp,cn;
+    public string id,jp,cn,en;
     public int pity;
  }
  internal sealed class StellaBanner {
-    public string jp,cn,storage;
+    public string jp,cn,en,storage;
  }
  internal sealed class StellaCatalogData {
     public StellaItem[] items;
@@ -41,6 +41,9 @@ namespace YostarDesktop {
     readonly Dictionary<string,string> bannerCnByJp=new Dictionary<string,string>(StringComparer.Ordinal);
     readonly Dictionary<string,string> bannerCnByCompact=new Dictionary<string,string>(StringComparer.Ordinal);
     readonly Dictionary<string,string> bannerCnByFold=new Dictionary<string,string>(StringComparer.Ordinal);
+    readonly Dictionary<string,string> bannerEnByJp=new Dictionary<string,string>(StringComparer.Ordinal);
+    readonly Dictionary<string,string> bannerEnByCompact=new Dictionary<string,string>(StringComparer.Ordinal);
+    readonly Dictionary<string,string> bannerEnByFold=new Dictionary<string,string>(StringComparer.Ordinal);
 
     static void IndexUniqueItem(Dictionary<string,StellaItem> map,string key,StellaItem item){
         if(String.IsNullOrEmpty(key))return;
@@ -49,20 +52,20 @@ namespace YostarDesktop {
         else if(existing!=null && existing!=item)map[key]=null;
     }
 
-    static void IndexUniqueBanner(Dictionary<string,string> map,string key,string cn){
-        if(String.IsNullOrEmpty(key) || String.IsNullOrWhiteSpace(cn))return;
+    static void IndexUniqueBanner(Dictionary<string,string> map,string key,string value){
+        if(String.IsNullOrEmpty(key) || String.IsNullOrWhiteSpace(value))return;
         string existing;
-        if(!map.TryGetValue(key,out existing))map[key]=cn;
-        else if(existing!=null && !String.Equals(existing,cn,StringComparison.Ordinal))map[key]=null;
+        if(!map.TryGetValue(key,out existing))map[key]=value;
+        else if(existing!=null && !String.Equals(existing,value,StringComparison.Ordinal))map[key]=null;
     }
 
     public static readonly StellaStorage[] DefaultStorages=new[]{
-        new StellaStorage{id="1",jp="巡遊者ピックアップガチャ",cn="旅人限时招募",pity=160},
-        new StellaStorage{id="3",jp="ロスレコピックアップガチャ",cn="秘纹限时招募",pity=120},
-        new StellaStorage{id="2",jp="常設巡遊者ガチャ",cn="旅人常驻招募",pity=160},
-        new StellaStorage{id="4",jp="常設ロスレコガチャ",cn="秘纹常驻招募",pity=120},
-        new StellaStorage{id="5",jp="スタートダッシュ採用",cn="幸运启封",pity=30},
-        new StellaStorage{id="6",jp="周年限定おまけ付ガチャ",cn="周年特选招募",pity=160}
+        new StellaStorage{id="1",jp="巡遊者ピックアップガチャ",cn="旅人限时招募",en="Limited Trekker Banner",pity=160},
+        new StellaStorage{id="3",jp="ロスレコピックアップガチャ",cn="秘纹限时招募",en="Limited Disc Banner",pity=120},
+        new StellaStorage{id="2",jp="常設巡遊者ガチャ",cn="旅人常驻招募",en="Permanent Trekker Banner",pity=160},
+        new StellaStorage{id="4",jp="常設ロスレコガチャ",cn="秘纹常驻招募",en="Permanent Disc Banner",pity=120},
+        new StellaStorage{id="5",jp="スタートダッシュ採用",cn="幸运启封",en="Opening Act",pity=30},
+        new StellaStorage{id="6",jp="周年限定おまけ付ガチャ",cn="周年特选招募",en="Anniversary Exclusive Recruitment",pity=160}
     };
 
     public static readonly StellaStorage[] AzuproDefaultStorages=new[]{
@@ -83,6 +86,7 @@ namespace YostarDesktop {
                         if(item==null || String.IsNullOrWhiteSpace(item.jp))continue;
                         item.jp=item.jp.Trim();
                         if(item.cn!=null)item.cn=item.cn.Trim();
+                        if(item.en!=null)item.en=item.en.Trim();
                         if(item.icon!=null)item.icon=item.icon.Trim();
                         catalog.Items.Add(item);
                         if(!catalog.itemByJp.ContainsKey(item.jp))catalog.itemByJp[item.jp]=item;
@@ -96,6 +100,7 @@ namespace YostarDesktop {
                         if(s==null || String.IsNullOrWhiteSpace(s.id) || String.IsNullOrWhiteSpace(s.jp))continue;
                         s.jp=s.jp.Trim();
                         if(s.cn!=null)s.cn=s.cn.Trim();
+                        if(s.en!=null)s.en=s.en.Trim();
                         catalog.Storages.Add(s);
                         if(!catalog.storageById.ContainsKey(s.id))catalog.storageById[s.id]=s;
                     }
@@ -105,11 +110,18 @@ namespace YostarDesktop {
                         if(b==null || String.IsNullOrWhiteSpace(b.jp))continue;
                         b.jp=b.jp.Trim();
                         if(b.cn!=null)b.cn=b.cn.Trim();
+                        if(b.en!=null)b.en=b.en.Trim();
                         catalog.Banners.Add(b);
+                        string compact=Compact(b.jp),folded=Fold(b.jp);
                         if(!String.IsNullOrWhiteSpace(b.cn)){
                             if(!catalog.bannerCnByJp.ContainsKey(b.jp))catalog.bannerCnByJp[b.jp]=b.cn;
-                            IndexUniqueBanner(catalog.bannerCnByCompact,Compact(b.jp),b.cn);
-                            IndexUniqueBanner(catalog.bannerCnByFold,Fold(b.jp),b.cn);
+                            IndexUniqueBanner(catalog.bannerCnByCompact,compact,b.cn);
+                            IndexUniqueBanner(catalog.bannerCnByFold,folded,b.cn);
+                        }
+                        if(!String.IsNullOrWhiteSpace(b.en)){
+                            if(!catalog.bannerEnByJp.ContainsKey(b.jp))catalog.bannerEnByJp[b.jp]=b.en;
+                            IndexUniqueBanner(catalog.bannerEnByCompact,compact,b.en);
+                            IndexUniqueBanner(catalog.bannerEnByFold,folded,b.en);
                         }
                     }
                 }
@@ -156,9 +168,18 @@ namespace YostarDesktop {
         return !String.IsNullOrWhiteSpace(id)?id.Trim():null;
     }
 
-    public string DisplayItem(string jp,string id,bool chinese){
+    public bool HasLocalizedNames(bool english){
+        return Items.Any(i=>!String.IsNullOrWhiteSpace(english?i.en:i.cn)) ||
+               Storages.Any(s=>!String.IsNullOrWhiteSpace(english?s.en:s.cn)) ||
+               Banners.Any(b=>!String.IsNullOrWhiteSpace(english?b.en:b.cn));
+    }
+
+    public string DisplayItem(string jp,string id,bool translated,bool? useEnglish=null){
         StellaItem item=FindItem(id,jp);
-        if(chinese && item!=null && !String.IsNullOrWhiteSpace(item.cn))return item.cn;
+        if(translated && item!=null){
+            string target=(useEnglish??L.IsEn)?item.en:item.cn;
+            if(!String.IsNullOrWhiteSpace(target))return target;
+        }
         return item!=null?item.jp:(jp??"");
     }
 
@@ -167,23 +188,31 @@ namespace YostarDesktop {
         return item!=null && !String.IsNullOrWhiteSpace(item.icon)?item.icon:null;
     }
 
-    public string DisplayBanner(string jp,bool chinese){
+    public string DisplayBanner(string jp,bool translated,bool? useEnglish=null){
         if(String.IsNullOrWhiteSpace(jp))return "";
-        string key=jp.Trim(),cn;
-        if(chinese){
-            if(bannerCnByJp.TryGetValue(key,out cn) && !String.IsNullOrWhiteSpace(cn))return cn;
+        string key=jp.Trim(),val;
+        if(translated){
+            bool en=useEnglish??L.IsEn;
+            var byJp=en?bannerEnByJp:bannerCnByJp;
+            var byCompact=en?bannerEnByCompact:bannerCnByCompact;
+            var byFold=en?bannerEnByFold:bannerCnByFold;
+            if(byJp.TryGetValue(key,out val) && !String.IsNullOrWhiteSpace(val))return val;
             string compact=Compact(key);
-            if(compact.Length>0 && bannerCnByCompact.TryGetValue(compact,out cn) && !String.IsNullOrWhiteSpace(cn))return cn;
+            if(compact.Length>0 && byCompact.TryGetValue(compact,out val) && !String.IsNullOrWhiteSpace(val))return val;
             string folded=Fold(key);
-            if(folded.Length>0 && bannerCnByFold.TryGetValue(folded,out cn) && !String.IsNullOrWhiteSpace(cn))return cn;
+            if(folded.Length>0 && byFold.TryGetValue(folded,out val) && !String.IsNullOrWhiteSpace(val))return val;
         }
         return key;
     }
 
-    public string DisplayStorage(string id,bool chinese){
+    public string DisplayStorage(string id,bool translated,bool? useEnglish=null){
         var s=FindStorage(id);
         if(s==null)return id??"";
-        return chinese && !String.IsNullOrWhiteSpace(s.cn)?s.cn:s.jp;
+        if(translated){
+            string target=(useEnglish??L.IsEn)?s.en:s.cn;
+            if(!String.IsNullOrWhiteSpace(target))return target;
+        }
+        return s.jp;
     }
 
     // Fold width, kana voicing/size, and decorative punctuation for resilient Japanese OCR alignment.
@@ -435,6 +464,7 @@ namespace YostarDesktop {
               .Append(",\"stars\":").Append(it.stars)
               .Append(",\"jp\":").Append(j.Serialize(it.jp))
               .Append(",\"cn\":").Append(j.Serialize(it.cn));
+            if(!String.IsNullOrWhiteSpace(it.en))sb.Append(",\"en\":").Append(j.Serialize(it.en));
             if(!String.IsNullOrWhiteSpace(it.icon))sb.Append(",\"icon\":").Append(j.Serialize(it.icon));
             sb.Append(i+1<data.items.Length?"},\n":"}\n");
         }
@@ -443,16 +473,18 @@ namespace YostarDesktop {
             var s=data.storages[i];
             sb.Append("    {\"id\":").Append(j.Serialize(s.id))
               .Append(",\"jp\":").Append(j.Serialize(s.jp))
-              .Append(",\"cn\":").Append(j.Serialize(s.cn))
-              .Append(",\"pity\":").Append(s.pity)
+              .Append(",\"cn\":").Append(j.Serialize(s.cn));
+            if(!String.IsNullOrWhiteSpace(s.en))sb.Append(",\"en\":").Append(j.Serialize(s.en));
+            sb.Append(",\"pity\":").Append(s.pity)
               .Append(i+1<data.storages.Length?"},\n":"}\n");
         }
         sb.Append("  ],\n  \"banners\": [\n");
         for(int i=0;i<data.banners.Length;i++){
             var b=data.banners[i];
             sb.Append("    {\"jp\":").Append(j.Serialize(b.jp))
-              .Append(",\"cn\":").Append(j.Serialize(b.cn))
-              .Append(",\"storage\":").Append(j.Serialize(b.storage))
+              .Append(",\"cn\":").Append(j.Serialize(b.cn));
+            if(!String.IsNullOrWhiteSpace(b.en))sb.Append(",\"en\":").Append(j.Serialize(b.en));
+            sb.Append(",\"storage\":").Append(j.Serialize(b.storage))
               .Append(i+1<data.banners.Length?"},\n":"}\n");
         }
         sb.Append("  ]\n}\n");
@@ -463,23 +495,27 @@ namespace YostarDesktop {
         var charsTask=LoadJson<Dictionary<string,RawChar>>("JP/bin/Character.json");
         var cJpTask=LoadJson<Dictionary<string,string>>("JP/language/ja_JP/Character.json");
         var cCnTask=LoadJson<Dictionary<string,string>>("JP/language/zh_CN/Character.json");
+        var cEnTask=LoadJson<Dictionary<string,string>>("EN/language/en_US/Character.json");
         var discsTask=LoadJson<Dictionary<string,RawDisc>>("JP/bin/Disc.json");
         var itemsTask=LoadJson<Dictionary<string,RawItem>>("JP/bin/Item.json");
         var iJpTask=LoadJson<Dictionary<string,string>>("JP/language/ja_JP/Item.json");
         var iCnTask=LoadJson<Dictionary<string,string>>("JP/language/zh_CN/Item.json");
+        var iEnTask=LoadJson<Dictionary<string,string>>("EN/language/en_US/Item.json");
         var gsTask=LoadJson<Dictionary<string,RawStorage>>("JP/bin/GachaStorage.json");
         var gsJpTask=LoadJson<Dictionary<string,string>>("JP/language/ja_JP/GachaStorage.json");
         var gsCnTask=LoadJson<Dictionary<string,string>>("JP/language/zh_CN/GachaStorage.json");
+        var gsEnTask=LoadJson<Dictionary<string,string>>("EN/language/en_US/GachaStorage.json");
         var gTask=LoadJson<Dictionary<string,RawGacha>>("JP/bin/Gacha.json");
         var gJpTask=LoadJson<Dictionary<string,string>>("JP/language/ja_JP/Gacha.json");
         var gCnTask=LoadJson<Dictionary<string,string>>("JP/language/zh_CN/Gacha.json");
-        await Task.WhenAll(charsTask,cJpTask,cCnTask,discsTask,itemsTask,iJpTask,iCnTask,
-                           gsTask,gsJpTask,gsCnTask,gTask,gJpTask,gCnTask).ConfigureAwait(false);
+        var gEnTask=LoadJson<Dictionary<string,string>>("EN/language/en_US/Gacha.json");
+        await Task.WhenAll(charsTask,cJpTask,cCnTask,cEnTask,discsTask,itemsTask,iJpTask,iCnTask,iEnTask,
+                           gsTask,gsJpTask,gsCnTask,gsEnTask,gTask,gJpTask,gCnTask,gEnTask).ConfigureAwait(false);
 
-        var chars=charsTask.Result;var cJp=cJpTask.Result;var cCn=cCnTask.Result;
-        var discs=discsTask.Result;var items=itemsTask.Result;var iJp=iJpTask.Result;var iCn=iCnTask.Result;
-        var gs=gsTask.Result;var gsJp=gsJpTask.Result;var gsCn=gsCnTask.Result;
-        var gachas=gTask.Result;var gJp=gJpTask.Result;var gCn=gCnTask.Result;
+        var chars=charsTask.Result;var cJp=cJpTask.Result;var cCn=cCnTask.Result;var cEn=cEnTask.Result;
+        var discs=discsTask.Result;var items=itemsTask.Result;var iJp=iJpTask.Result;var iCn=iCnTask.Result;var iEn=iEnTask.Result;
+        var gs=gsTask.Result;var gsJp=gsJpTask.Result;var gsCn=gsCnTask.Result;var gsEn=gsEnTask.Result;
+        var gachas=gTask.Result;var gJp=gJpTask.Result;var gCn=gCnTask.Result;var gEn=gEnTask.Result;
         if(chars==null || discs==null || items==null || gs==null || gachas==null)throw new InvalidDataException();
 
         var itemList=new List<StellaItem>();
@@ -487,20 +523,22 @@ namespace YostarDesktop {
         foreach(var pair in chars.OrderBy(p=>NumericKey(p.Key))){
             if(pair.Value==null || String.IsNullOrEmpty(pair.Value.Name))continue;
             int stars=6-pair.Value.Grade;
-            string jp,cn;
+            string jp,cn,en=null;
             if(!cJp.TryGetValue(pair.Value.Name,out jp) || String.IsNullOrWhiteSpace(jp) || stars<3 || stars>5)continue;
             cCn.TryGetValue(pair.Value.Name,out cn);
-            itemList.Add(new StellaItem{id="c"+pair.Key,type="character",stars=stars,jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim()});
+            if(cEn!=null)cEn.TryGetValue(pair.Value.Name,out en);
+            itemList.Add(new StellaItem{id="c"+pair.Key,type="character",stars=stars,jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim(),en=String.IsNullOrWhiteSpace(en)?null:en.Trim()});
             charCount++;
         }
         foreach(var pair in discs.OrderBy(p=>NumericKey(p.Key))){
             RawItem raw;
             if(!items.TryGetValue(pair.Key,out raw) || raw==null || String.IsNullOrEmpty(raw.Title))continue;
             int stars=6-raw.Rarity;
-            string jp,cn;
+            string jp,cn,en=null;
             if(!iJp.TryGetValue(raw.Title,out jp) || String.IsNullOrWhiteSpace(jp) || stars<3 || stars>5)continue;
             iCn.TryGetValue(raw.Title,out cn);
-            itemList.Add(new StellaItem{id="d"+pair.Key,type="disc",stars=stars,jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim()});
+            if(iEn!=null)iEn.TryGetValue(raw.Title,out en);
+            itemList.Add(new StellaItem{id="d"+pair.Key,type="disc",stars=stars,jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim(),en=String.IsNullOrWhiteSpace(en)?null:en.Trim()});
             discCount++;
         }
         var pityMap=new Dictionary<string,int>{{"1",160},{"2",160},{"3",120},{"4",120},{"5",30},{"6",160}};
@@ -508,23 +546,25 @@ namespace YostarDesktop {
         var storageList=new List<StellaStorage>();
         foreach(var pair in gs.OrderBy(p=>{int o;return orderMap.TryGetValue(p.Key,out o)?o:99;})){
             if(pair.Value==null || String.IsNullOrEmpty(pair.Value.Name))continue;
-            string jp,cn;
+            string jp,cn,en=null;
             if(!gsJp.TryGetValue(pair.Value.Name,out jp) || String.IsNullOrWhiteSpace(jp))continue;
             gsCn.TryGetValue(pair.Value.Name,out cn);
+            if(gsEn!=null)gsEn.TryGetValue(pair.Value.Name,out en);
             int pity;if(!pityMap.TryGetValue(pair.Key,out pity))pity=160;
-            storageList.Add(new StellaStorage{id=pair.Key,jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim(),pity=pity});
+            storageList.Add(new StellaStorage{id=pair.Key,jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim(),en=String.IsNullOrWhiteSpace(en)?null:en.Trim(),pity=pity});
         }
         var bannerList=new List<StellaBanner>();
         var seenBanner=new HashSet<string>(StringComparer.Ordinal);
         foreach(var pair in gachas.OrderBy(p=>NumericKey(p.Key))){
             if(pair.Value==null || String.IsNullOrEmpty(pair.Value.Name))continue;
-            string jp,cn;
+            string jp,cn,en=null;
             if(!gJp.TryGetValue(pair.Value.Name,out jp) || String.IsNullOrWhiteSpace(jp))continue;
             gCn.TryGetValue(pair.Value.Name,out cn);
+            if(gEn!=null)gEn.TryGetValue(pair.Value.Name,out en);
             string sid=pair.Value.StorageId.ToString();
             string key=sid+"|"+jp.Trim();
             if(!seenBanner.Add(key))continue;
-            bannerList.Add(new StellaBanner{jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim(),storage=sid});
+            bannerList.Add(new StellaBanner{jp=jp.Trim(),cn=String.IsNullOrWhiteSpace(cn)?null:cn.Trim(),en=String.IsNullOrWhiteSpace(en)?null:en.Trim(),storage=sid});
         }
         if(charCount<40 || discCount<100 || storageList.Count<4 || bannerList.Count<10)
             throw new InvalidDataException("Incomplete Stella Sora catalog");
@@ -560,8 +600,8 @@ namespace YostarDesktop {
     static readonly Regex CharDefRx=new Regex(@"character\(\s*'([a-z0-9-]+)'\s*,\s*\d+(?:\s*,\s*'([a-z0-9]+)')?\s*\)",RegexOptions.Compiled);
     static readonly Regex ExplicitImgRx=new Regex(@"id\s*:\s*'([a-z0-9-]+)'[^\{\}]{0,160}?image\s*:\s*'/(?:[a-z0-9_-]+/)*([a-z0-9-]+\.(?:webp|png|jpg))'",RegexOptions.Compiled);
     static readonly Regex NameEntryRx=new Regex(@"(?:'([a-z0-9-]+)'|\b([a-z][a-z0-9-]*))\s*:\s*\{([^\{\}]+)\}",RegexOptions.Compiled);
-    static readonly Regex JaNameRx=new Regex(@"\bja\s*:\s*'([^']+)'",RegexOptions.Compiled);
-    static readonly Regex CnNameRx=new Regex(@"'zh-Hans'\s*:\s*'([^']+)'",RegexOptions.Compiled);
+    static readonly Regex JaNameRx=new Regex(@"\bja\s*:\s*'((?:\\.|[^'\\])*)'",RegexOptions.Compiled);
+    static readonly Regex CnNameRx=new Regex(@"'zh-Hans'\s*:\s*'((?:\\.|[^'\\])*)'",RegexOptions.Compiled);
     static readonly HttpClient client=StellaCatalogUpdate.CreateClient();
 
     [DataContract] sealed class TableRow {

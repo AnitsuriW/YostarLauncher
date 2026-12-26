@@ -19,6 +19,7 @@ namespace YostarDesktop {
     const string GameData=Source+"ArknightsAssets/ArknightsGamedata/";
     // The bundled 2026-12-11 snapshot already contains this many Japanese names.
     const int JapaneseBaseline=448;
+    const int EnglishBaseline=400;
     static readonly HttpClient client;
     static OperatorUpdate(){
         EnsureTls();
@@ -77,7 +78,7 @@ namespace YostarDesktop {
         return names;
     }
 
-    static Dictionary<string,OperatorName> Join(Dictionary<string,string> cn,Dictionary<string,string> jp){
+    static Dictionary<string,OperatorName> Join(Dictionary<string,string> cn,Dictionary<string,string> jp,Dictionary<string,string> en){
         Dictionary<string,string> keys;
         using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("operator-keys.json"))
         using(var reader=new StreamReader(stream,Encoding.UTF8))
@@ -88,19 +89,22 @@ namespace YostarDesktop {
             keys.Add(id,id.Substring(5).Replace('_','-'));
         var result=new Dictionary<string,OperatorName>(StringComparer.Ordinal);
         foreach(var pair in keys){
-            string japanese;
+            string japanese,english;
             jp.TryGetValue(pair.Key,out japanese);
+            en.TryGetValue(pair.Key,out english);
             if(result.ContainsKey(pair.Value))throw new InvalidDataException();
-            result.Add(pair.Value,new OperatorName{cn=cn[pair.Key],jp=japanese});
+            result.Add(pair.Value,new OperatorName{cn=cn[pair.Key],jp=japanese,en=english});
         }
-        if(result.Values.Count(o=>o.jp!=null)<JapaneseBaseline)throw new InvalidDataException();
+        if(result.Values.Count(o=>o.jp!=null)<JapaneseBaseline ||
+           result.Values.Count(o=>o.en!=null)<EnglishBaseline)throw new InvalidDataException();
         return result;
     }
 
     static string Format(Dictionary<string,OperatorName> entries){
         var json=new JavaScriptSerializer();
         var rows=entries.Select(p=>"  "+json.Serialize(p.Key)+": {\n    \"cn\": "+json.Serialize(p.Value.cn)+
-            ",\n    \"jp\": "+json.Serialize(p.Value.jp)+"\n  }");
+            ",\n    \"jp\": "+json.Serialize(p.Value.jp)+
+            ",\n    \"en\": "+json.Serialize(p.Value.en)+"\n  }");
         return "{\n"+String.Join(",\n",rows)+"\n}\n";
     }
 
@@ -113,34 +117,37 @@ namespace YostarDesktop {
         var before=ReadLocal();
         if(verifiedVersion==version && before==verifiedText)
             return L.T("干员名对照表已是最新。","オペレーター対応表は最新です。","Operator table is already up to date.");
-        var regions=await Task.WhenAll(Names(version,"cn"),Names(version,"jp")).ConfigureAwait(false);
-        var updated=Join(regions[0],regions[1]);
+        var regions=await Task.WhenAll(Names(version,"cn"),Names(version,"jp"),Names(version,"en")).ConfigureAwait(false);
+        var updated=Join(regions[0],regions[1],regions[2]);
         var previous=Store.Read<Dictionary<string,OperatorName>>(path);
         if(previous!=null){
             foreach(var pair in previous){
                 OperatorName current;
                 if(!updated.TryGetValue(pair.Key,out current) ||
-                   (pair.Value!=null && !String.IsNullOrWhiteSpace(pair.Value.jp) && current.jp==null))
+                   (pair.Value!=null && !String.IsNullOrWhiteSpace(pair.Value.jp) && current.jp==null) ||
+                   (pair.Value!=null && !String.IsNullOrWhiteSpace(pair.Value.en) && current.en==null))
                     throw new InvalidDataException();
             }
         }
         bool same=previous!=null && previous.Count==updated.Count && previous.All(p=>p.Value!=null &&
-            p.Value.cn==updated[p.Key].cn && p.Value.jp==updated[p.Key].jp);
+            p.Value.cn==updated[p.Key].cn && p.Value.jp==updated[p.Key].jp && p.Value.en==updated[p.Key].en);
         if(ReadLocal()!=before)throw new IOException("Local file changed during update");
         if(!same){
             var tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
                 File.WriteAllText(tmp,Format(updated),new UTF8Encoding(false));
-                if(OperatorName.Load(tmp).Count==0)throw new InvalidDataException();
+                if(OperatorName.Load(tmp,false).Count==0 || OperatorName.Load(tmp,true).Count==0)throw new InvalidDataException();
                 if(before==null)File.Move(tmp,path);
                 else File.Replace(tmp,path,path+".bak");
             }finally{if(File.Exists(tmp))File.Delete(tmp);}
         }
         verifiedText=ReadLocal();
         verifiedVersion=version;
+        int jpCount=updated.Values.Count(o=>o.jp!=null);
+        int enCount=updated.Values.Count(o=>o.en!=null);
         return same
-            ? L.F("对照表已是最新，共 {0} 条，其中 {1} 条有日文名。","対応表は最新です（全 {0} 件、うち日本語 {1} 件）。","Table is up to date ({0} entries, {1} with Japanese names).",updated.Count,updated.Values.Count(o=>o.jp!=null))
-            : L.F("对照表已更新，共 {0} 条，其中 {1} 条有日文名。","対応表を更新しました（全 {0} 件、うち日本語 {1} 件）。","Table updated ({0} entries, {1} with Japanese names).",updated.Count,updated.Values.Count(o=>o.jp!=null));
+            ? L.F("对照表已是最新，共 {0} 条，其中 {1} 条有日文名。","対応表は最新です（全 {0} 件、うち日本語 {1} 件）。","Table is up to date ({0} entries, {1} with English names).",updated.Count,L.IsEn?enCount:jpCount)
+            : L.F("对照表已更新，共 {0} 条，其中 {1} 条有日文名。","対応表を更新しました（全 {0} 件、うち日本語 {1} 件）。","Table updated ({0} entries, {1} with English names).",updated.Count,L.IsEn?enCount:jpCount);
     }
  }
 }

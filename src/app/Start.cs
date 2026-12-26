@@ -481,6 +481,24 @@ namespace YostarDesktop {
         UpdateDownloadCard();
         FitWallpaper();
     }
+    static string ResolveStartArtwork(Game g,bool hover){
+        if(!L.IsJa){
+            string localizedNormal=Path.Combine(g.Assets,"start-"+L.Code+".png");
+            if(File.Exists(localizedNormal)){
+                if(hover){
+                    string localizedHover=Path.Combine(g.Assets,"start-hover-"+L.Code+".png");
+                    if(File.Exists(localizedHover))return localizedHover;
+                }
+                return localizedNormal;
+            }
+        }
+        string normal=Path.Combine(g.Assets,"start.png");
+        if(hover){
+            string h=Path.Combine(g.Assets,"start-hover.png");
+            if(File.Exists(h))return h;
+        }
+        return normal;
+    }
     void Select(Game g) {
         if(accountRail && (!CanSwitchAccountGame || g==active))return;
         active=g;tab=page=0;
@@ -488,9 +506,10 @@ namespace YostarDesktop {
         foreach(Button b in Stack("Games").Children)
             ((Border)b.Content).BorderBrush=b.Tag==g?selectedBrush:Brushes.Transparent;
         window.Title=L.AppName+" · "+g.DisplayName;
-        startArt=Store.Image(Path.Combine(g.Assets,"start.png"));
-        string hover=Path.Combine(g.Assets,"start-hover.png");
-        hoverArt=File.Exists(hover)?Store.Image(hover):startArt;
+        string startPath=ResolveStartArtwork(g,false);
+        string hoverPath=ResolveStartArtwork(g,true);
+        startArt=Store.Image(startPath);
+        hoverArt=hoverPath==startPath?startArt:Store.Image(hoverPath);
         string actPath=Path.Combine(g.Assets,"action.png");
         actionArt=File.Exists(actPath)?Store.Image(actPath):null;
         string actHoverPath=Path.Combine(g.Assets,"action-hover.png");
@@ -1277,10 +1296,10 @@ namespace YostarDesktop {
             if(groups.Count<1||g.Links().Count<3)throw new Exception("Missing game data: "+g.id);
             if(Get<Image>("PlayArt").Visibility!=Visibility.Visible || startArt==null || hoverArt==null)
                 throw new Exception("Missing start artwork: "+g.id);
-            var normal=Path.Combine(g.Assets,"start.png");
-            var hover=Path.Combine(g.Assets,"start-hover.png");
+            var normal=ResolveStartArtwork(g,false);
+            var hover=ResolveStartArtwork(g,true);
             CheckStartArtwork(startArt,normal);
-            CheckStartArtwork(hoverArt,File.Exists(hover)?hover:normal);
+            CheckStartArtwork(hoverArt,hover);
             if(!String.IsNullOrEmpty(g.Current.updated)&&!Text("Updated").Text.Contains(g.Current.updated))
                 throw new Exception("Incorrect settings for "+g.id);
             for(int i=0;i<groups.Count;i++){
