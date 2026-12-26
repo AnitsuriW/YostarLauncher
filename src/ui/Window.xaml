@@ -129,6 +129,32 @@
    <Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#454545"/>
    <Setter Property="Padding" Value="10,5"/>
   </Style>
+  <Style x:Key="DangerAction" TargetType="Button">
+   <Setter Property="Foreground" Value="#FF9A92"/>
+   <Setter Property="Background" Value="#3A282D"/>
+   <Setter Property="BorderBrush" Value="#5C3238"/>
+   <Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="10,5"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border Name="Body" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+              BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="9" Padding="{TemplateBinding Padding}">
+       <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Body" Property="Background" Value="#522F36"/>
+        <Setter TargetName="Body" Property="BorderBrush" Value="#7A4049"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".76"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".42"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <Style x:Key="PageButton" TargetType="RepeatButton">
    <Setter Property="Focusable" Value="False"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Setter.Value></Setter>
@@ -515,6 +541,15 @@
           <Button DockPanel.Dock="Right" Name="Locate" Style="{StaticResource Action}" VerticalAlignment="Center" Content="选择目录"/>
           <TextBlock Name="GameDirLabel" Width="126" VerticalAlignment="Center" Text="游戏目录"/>
           <TextBlock Name="DirectoryLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+         </DockPanel>
+         <Border Name="UninstallDivider" Height="1" Background="#3C3C3F" Margin="0,10,0,8"/>
+         <DockPanel Name="UninstallRow" MinHeight="38" Margin="0,4,0,0">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+           <Button Name="UninstallGame" Style="{StaticResource DangerAction}" Content="卸载游戏" VerticalAlignment="Center"/>
+           <Button Name="UninstallLauncher" Style="{StaticResource DangerAction}" Content="卸载启动器" VerticalAlignment="Center" Margin="8,0,0,0"/>
+          </StackPanel>
+          <TextBlock Name="UninstallLabel" Width="126" VerticalAlignment="Center" Text="卸载"/>
+          <TextBlock Name="UninstallHint" Foreground="#A1A1A6" FontSize="11" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
          </DockPanel>
         </StackPanel>
        </GroupBox>
