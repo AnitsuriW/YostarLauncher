@@ -13,13 +13,13 @@ An **unofficial** all-in-one Windows 11 desktop launcher for the Japanese PC edi
 
 ## Key features
 
-- **Five-in-one JP client hub**: Switch seamlessly between Japanese PC clients in a frameless dark WPF window, read official announcements rendered in each game's signature fonts, and download or update games with pause/resume support and a live hover progress card (transfer speed, size, and ETA).
+- **Five-in-one JP client hub**: Switch seamlessly between Japanese PC clients in a frameless dark WPF window, read official announcements rendered in each game's signature fonts, fetch the latest official launchers automatically (`latest.yml` + SHA-512 verification + pause/resume), use game-styled action buttons with a dark install path dialog and live disk-space checks, track transfers via a hover progress card (speed, size, ETA, and marquee scrolling for long titles), and safely uninstall games or official launchers from **Settings → Game Management**.
 - **Native Yostar ID management**: Embedded WebView2 is used strictly for sign-in verification (with external default-browser support for Google OAuth so you don't have to re-enter credentials), while profile inspection, device removal, and transfer code copy/reissue all run in native dark WPF dialogs.
 - **Permanent local gacha archives & dark Gacha Analysis**:
   - **Arknights**: Incrementally syncs and archives pulls per UID on disk, preserving your full history well beyond the official 90-day retention window—including expired limited banners.
   - **Stella Sora & Azur Promilia**: Pure read-only Windows OCR capture (**zero simulated clicks/keystrokes, zero memory reading**), supporting live page-turn monitoring, batch screenshot drag-and-drop, and JSON import/export.
   - **Built-in Gacha Analysis**: One-click dark analytics view for all three titles—computes luck rank, average pulls per top-rarity hit, game-accurate soft/hard pity and next-pull probabilities, multi-gold 10-pulls, per-banner colored progress bars, and on-demand local avatar caching.
-- **Automatic trilingual UI**: Follows your Windows display language out of the box (**English / 日本語 / 简体中文**), with optional Japanese/Chinese name switching and online dictionary updates.
+- **Automatic trilingual UI**: Follows your Windows display language out of the box (**English / 日本語 / 简体中文**), loads localized official Start buttons when available (*Stella Sora* ZH/EN, *Arknights* EN, *Mahjong Soul* EN, falling back to JP), prioritizes Japanese fonts for Japanese text in English UI, and supports `日本語 / English` (English UI) and `日本語 / 中文` (Chinese UI) gacha name toggling with online dictionary updates.
 - **Verified self-updates**: Checks GitHub Releases, displays version diffs and Release Notes in a dark modal, verifies `SHA256SUMS.txt` before staging, and updates in place without touching your `data/`, `providers/`, or `runtime/` directories.
 
 ## Quick start
@@ -62,7 +62,7 @@ The setup script inspects the sibling official launchers to build local `runtime
 Once complete, double-click **Yostar Launcher.exe** (keep all bundled DLLs and subfolders alongside the executable):
 
 - **Already have the game installed?** Click the bottom-left grid menu → **Select Game Folder**, and choose the directory containing both the game executable and `game-launcher-config.json`.
-- **Installing a new game?** Select the title and click **Download** in the bottom-right corner. Hover over the button to inspect download progress, speed, and ETA, or click to pause and resume.
+- **Installing a new game or official launcher?** If a game's official launcher isn't installed yet, click **Get Launcher** in the bottom-right corner to fetch and SHA-512-verify the latest official installer from `latest.yml`. Once installed, it is detected automatically; click **Install** to confirm the prefilled game folder and disk space in the dark install dialog (hover over the button for speed, size, and ETA, or click to pause and resume).
 
 ## Yostar ID and top-ups
 
@@ -71,7 +71,7 @@ Click **Log In** in the upper-right corner to complete email verification and hu
 - **Google sign-in**: Clicking Google sign-in opens the official authorization flow in your **system default browser**, letting you authorize with an already signed-in Google account. Once the browser shows 「認証完了」, press `Ctrl+L` then `Ctrl+C` to copy the full URL, return to the launcher, and click **Paste from Clipboard & Sign In** (or choose **Use Built-in Window** at any time). Never share the callback URL with anyone.
 - **Device & transfer code management**: Remove old signed-in devices, copy your Game User ID and transfer code, or **Reissue** a transfer code directly through native confirmation dialogs. Double-check the game title and UID before confirming—**reissuing a transfer code immediately invalidates the previous code**.
 - **Sign Out**: Clears only the launcher's dedicated WebView2 session. Your local gacha archives, installed games, and external browser sessions remain untouched.
-- **Top-Up Center**: Opens the official [Japanese Yostar Top-Up Center](https://payment.yostar.co.jp/) in your default browser. Verify the displayed account before completing any purchase.
+- **Top-Up Center**: Opens the official [Japanese Yostar Top-Up Center](https://payment.yostar.co.jp/) in your default browser—titles listed on the web store (**Blue Archive**, **Stella Sora**, and **Azur Promilia**) jump directly to their dedicated top-up pages, while **Arknights** and **Mahjong Soul** open the homepage. Verify the displayed account before completing any purchase.
 
 ## Gacha history
 
@@ -95,12 +95,14 @@ Open **Arknights → your nickname → Profile → Gacha History**. Page 1 appea
 Click **Analysis** from the Gacha History screen of *Arknights*, *Stella Sora*, or *Azur Promilia* (available in all three UI languages) to inspect live analytics computed directly from your local archive with no extra files:
 
 - **Summary dashboard**: Luck rank, total pulls and top-rarity rate, average/min/max pull cost, game-accurate pity & next-pull probability (*Arknights* 51+ soft pity, *Stella Sora* featured pity + 120-pull banner recruit progress, *Azur Promilia* 71/61 soft/high pity & 100% featured guarantee), plus multi-gold, 1-pull, and rarity distribution tags.
-- **By-banner breakdown**: Reverse-chronological banner cards with color-coded pull bars, multi-gold highlight groups, *Stella Sora* UP / Off-banner badges, Show 5★ / Show 4★ toggle, Detailed / Compact density toggle, and on-demand cached avatars under `data/images/`.
+- **By-banner breakdown**: Reverse-chronological banner cards with color-coded pull bars, multi-gold highlight groups, *Stella Sora* UP / Off-banner badges, Show 5★ / Show 4★ toggle, Detailed / Compact density toggle, and on-demand cached avatars under `data/images/`. Concurrent *Stella Sora* banners keep contiguous chronological cards while accurately summing the current banner's `X/120` count across interleaved pulls (excluding older reruns >30 days earlier).
 
 ### Names and dictionaries
 
-- In the **English** and **Simplified Chinese** interfaces, you can toggle between original Japanese names (`日本語`) and Chinese translations (`中文`), and refresh local dictionaries online via **Update Table** / **Update Dict** (keeping a `.bak` backup automatically; *Azur Promilia* also syncs its portrait index dynamically).
+- The **English** interface provides a **`日本語 / English`** toggle with official English dictionaries and online updates for *Arknights* and *Stella Sora*. Because *Azur Promilia* does not yet have an official global release, unofficial community translations are excluded—the `English` toggle is automatically disabled while keeping original Japanese names.
+- The **Simplified Chinese** interface provides a `日本語 / 中文` toggle across all three titles, plus online updates via **Update Table** / **Update Dict** (keeping a `.bak` backup automatically; *Azur Promilia* also syncs its portrait index dynamically).
 - The **Japanese** interface always displays original Japanese names cleanly. The inline single-line summary bar above the OCR history table is shown only in Simplified Chinese, while the dedicated **Analysis** view is available in all three languages.
+- Dictionary lookups for *Stella Sora* and *Azur Promilia* normalize full/half-width brackets and punctuation and resolve empty `id` entries, so older records translate and display Analysis avatars after dictionary updates without re-scanning.
 
 | Game | Bundled Dictionary | Upstream Data Sources |
 | --- | --- | --- |
@@ -116,7 +118,9 @@ Updating dictionaries requires access to `raw.githubusercontent.com`. If offline
 | --- | --- |
 | **Yostar Launcher** | Checked automatically on startup when online (displays a Release Notes modal when a newer release is available), or manually via **Settings → About → Check Updates** |
 | **Selected Game** | Press `F5` or click **Check Updates** under **Settings → Game Management** |
-| **Official JP Launcher** | Click **Open Official Updater** under **Settings → Game Management** |
+| **Official JP Launcher** | Click **Get Launcher** under **Settings → Game Management** to fetch the latest installer from `latest.yml` (SHA-512 verified), or **Open Official Updater** once installed |
+
+- **Safe uninstall**: **Settings → Game Management** includes **Uninstall Game** (multi-layer path safety checks + red confirmation dialog; deletes only game files while keeping gacha history, account session, and settings inside Yostar Launcher) and **Uninstall Launcher** (runs the official uninstaller and cleans up `providers/` sync components afterward without touching game files).
 
 - **Safe self-replacement**: Pause or finish active game downloads before updating the launcher. The updater enforces an official GitHub HTTPS host whitelist, verifies the archive against `SHA256SUMS.txt`, backs up the previous executable to `work/update/backup/`, and restarts automatically while preserving `data/`, `providers/`, and `runtime/`.
 - **Publisher transitions & sunsetting**: When online, the launcher syncs [`config/sunset.json`](../config/sunset.json); once a title passes its scheduled publisher transfer or service end timestamp, it is silently hidden from the sidebar on subsequent launches.
@@ -197,7 +201,7 @@ The initial build collects official news fonts, downloads and verifies [WebView2
 YostarLauncher/
 ├── assets/          # Window icons, branding, and per-game launch button / transparent logo assets
 ├── config/          # Game definitions (games.json), social icons, operator keys, and sunset schedule (sunset.json)
-├── dicts/           # Bundled JP/CN name dictionaries for Arknights, Stella Sora, and Azur Promilia
+├── dicts/           # Bundled JP/CN/EN name dictionaries for Arknights, Stella Sora, and Azur Promilia
 ├── docs/            # Translated READMEs, local user guide, and preview screenshots
 ├── scripts/         # Setup (setup.ps1), compiler/build scripts (build.ps1), and release packager (package.ps1)
 ├── src/             # C# source code (app / account / gacha) and WPF XAML views (ui)

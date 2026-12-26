@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 
 namespace YostarDesktop {
  public sealed class Transfer {
@@ -580,6 +581,204 @@ namespace YostarDesktop {
             var drive=new DriveInfo(root);
             return drive.IsReady?(long?)drive.AvailableFreeSpace:null;
         }catch(Exception){return null;}
+    }
+    static string NormalizePathKey(string path){
+        string full=Path.GetFullPath(path.Trim().Trim('"'));
+        string root=Path.GetPathRoot(full);
+        if(!String.IsNullOrEmpty(root) && String.Equals(full.TrimEnd('\\','/'),root.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))
+            return full.TrimEnd('\\','/')+@"\";
+        return full.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+    }
+    static bool IsSameOrAncestor(string candidate,string target){
+        string a=NormalizePathKey(candidate);
+        string b=NormalizePathKey(target);
+        if(String.Equals(a,b,StringComparison.OrdinalIgnoreCase))return true;
+        string prefix=a.EndsWith(@"\",StringComparison.Ordinal)?a:(a+@"\");
+        return b.StartsWith(prefix,StringComparison.OrdinalIgnoreCase);
+    }
+    static bool IsStrictlyInside(string parent,string child){
+        string a=NormalizePathKey(parent);
+        string b=NormalizePathKey(child);
+        if(String.Equals(a,b,StringComparison.OrdinalIgnoreCase))return false;
+        string prefix=a.EndsWith(@"\",StringComparison.Ordinal)?a:(a+@"\");
+        return b.StartsWith(prefix,StringComparison.OrdinalIgnoreCase);
+    }
+    static readonly Environment.SpecialFolder[] ProtectedFolders=new[]{
+        Environment.SpecialFolder.Windows,
+        Environment.SpecialFolder.System,
+        Environment.SpecialFolder.SystemX86,
+        Environment.SpecialFolder.ProgramFiles,
+        Environment.SpecialFolder.ProgramFilesX86,
+        Environment.SpecialFolder.UserProfile,
+        Environment.SpecialFolder.Desktop,
+        Environment.SpecialFolder.MyDocuments,
+        Environment.SpecialFolder.ApplicationData,
+        Environment.SpecialFolder.LocalApplicationData,
+        Environment.SpecialFolder.CommonApplicationData
+    };
+    public static bool IsSafeGameUninstallFolder(string folder,Game g){
+        if(g==null || String.IsNullOrWhiteSpace(folder) || !Path.IsPathRooted(folder))return false;
+        try{
+            string full=NormalizePathKey(folder);
+            string root=NormalizePathKey(Path.GetPathRoot(full));
+            if(String.Equals(full,root,StringComparison.OrdinalIgnoreCase))return false;
+            if(!Directory.Exists(full))return false;
+            if((File.GetAttributes(full) & FileAttributes.ReparsePoint)!=0)return false;
+            if(IsSameOrAncestor(full,Root) || IsSameOrAncestor(Root,full))return false;
+            var parent=Directory.GetParent(Root);
+            if(parent!=null && String.Equals(full,NormalizePathKey(parent.FullName),StringComparison.OrdinalIgnoreCase))return false;
+            if(IsSameOrAncestor(full,g.LauncherFolder))return false;
+            foreach(var sf in ProtectedFolders){
+                string p=Environment.GetFolderPath(sf);
+                if(!String.IsNullOrWhiteSpace(p) && IsSameOrAncestor(full,p))return false;
+            }
+            return g.Inspect(full)!=null;
+        }catch(Exception){return false;}
+    }
+    public static bool IsSafeUninstallScript(string folder,string scriptName){
+        if(String.IsNullOrWhiteSpace(folder) || String.IsNullOrWhiteSpace(scriptName))return false;
+        string s=scriptName.Trim();
+        if(s.Contains("..") || s.Contains(":") || s.StartsWith("\\") || s.StartsWith("/") || s.IndexOfAny(Path.GetInvalidPathChars())>=0)
+            return false;
+        string ext=Path.GetExtension(s);
+        if(!String.Equals(ext,".bat",StringComparison.OrdinalIgnoreCase) &&
+           !String.Equals(ext,".cmd",StringComparison.OrdinalIgnoreCase) &&
+           !String.Equals(ext,".exe",StringComparison.OrdinalIgnoreCase))
+            return false;
+        try{
+            string fullScript=Path.GetFullPath(Path.Combine(folder,s));
+            return IsStrictlyInside(folder,fullScript) && File.Exists(fullScript);
+        }catch(Exception){return false;}
+    }
+    static bool TryParseCommandLine(string raw,out string exe,out string args){
+        exe=null;args="";
+        if(String.IsNullOrWhiteSpace(raw))return false;
+        string s=raw.Trim();
+        if(s.StartsWith("\"")){
+            int close=s.IndexOf('"',1);
+            if(close<=1)return false;
+            exe=s.Substring(1,close-1).Trim();
+            args=s.Substring(close+1).Trim();
+        }else{
+            int idx=s.IndexOf(".exe",StringComparison.OrdinalIgnoreCase);
+            if(idx<0)return false;
+            exe=s.Substring(0,idx+4).Trim();
+            args=s.Substring(idx+4).Trim();
+        }
+        return !String.IsNullOrWhiteSpace(exe);
+    }
+    static string StripSilentFlag(string args){
+        if(String.IsNullOrWhiteSpace(args))return "";
+        return Regex.Replace(args,@"(?i)(?:^|\s)/S(?=\s|$)","").Trim();
+    }
+    public static ProcessStartInfo ResolveOfficialUninstaller(Game g){
+        if(g==null || !Directory.Exists(g.LauncherFolder))return null;
+        string launcherDir=NormalizePathKey(g.LauncherFolder);
+        var roots=new[]{
+            Tuple.Create(RegistryHive.LocalMachine,RegistryView.Registry64),
+            Tuple.Create(RegistryHive.LocalMachine,RegistryView.Registry32),
+            Tuple.Create(RegistryHive.CurrentUser,RegistryView.Default)
+        };
+        foreach(var r in roots){
+            try{
+                using(var baseKey=RegistryKey.OpenBaseKey(r.Item1,r.Item2))
+                using(var uninstallKey=baseKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall")){
+                    if(uninstallKey==null)continue;
+                    foreach(string subName in uninstallKey.GetSubKeyNames()){
+                        using(var sub=uninstallKey.OpenSubKey(subName)){
+                            if(sub==null)continue;
+                            string cmd=Convert.ToString(sub.GetValue("UninstallString"));
+                            string exe,args;
+                            if(!TryParseCommandLine(cmd,out exe,out args))continue;
+                            if(!exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))continue;
+                            if(!Path.IsPathRooted(exe))continue;
+                            string fullExe;
+                            try{fullExe=Path.GetFullPath(exe);}catch(Exception){continue;}
+                            if(IsStrictlyInside(launcherDir,fullExe) && File.Exists(fullExe))
+                                return new ProcessStartInfo(fullExe,StripSilentFlag(args)){
+                                    WorkingDirectory=g.LauncherFolder,
+                                    UseShellExecute=true
+                                };
+                        }
+                    }
+                }
+            }catch(Exception){}
+        }
+        string fallback=g.LauncherUninstaller;
+        if(!String.IsNullOrEmpty(fallback) && IsStrictlyInside(launcherDir,fallback) && File.Exists(fallback))
+            return new ProcessStartInfo(fallback,""){WorkingDirectory=g.LauncherFolder,UseShellExecute=true};
+        return null;
+    }
+    static void DeleteDirectorySafe(string root){
+        if(!Directory.Exists(root))return;
+        var dirs=new Stack<string>();
+        dirs.Push(root);
+        var order=new List<string>();
+        while(dirs.Count>0){
+            string cur=dirs.Pop();
+            if((File.GetAttributes(cur) & FileAttributes.ReparsePoint)!=0){
+                Directory.Delete(cur,false);
+                continue;
+            }
+            foreach(string file in Directory.GetFiles(cur)){
+                File.SetAttributes(file,FileAttributes.Normal);
+                File.Delete(file);
+            }
+            foreach(string sub in Directory.GetDirectories(cur)){
+                if((File.GetAttributes(sub) & FileAttributes.ReparsePoint)!=0)
+                    Directory.Delete(sub,false);
+                else
+                    dirs.Push(sub);
+            }
+            order.Add(cur);
+        }
+        for(int i=order.Count-1;i>=0;i--){
+            string dir=order[i];
+            if(!Directory.Exists(dir))continue;
+            File.SetAttributes(dir,FileAttributes.Normal);
+            Directory.Delete(dir,false);
+        }
+    }
+    public static void CleanupProvider(Game g){
+        if(g==null || String.IsNullOrWhiteSpace(g.id))return;
+        try{
+            string providersRoot=Path.Combine(Root,"providers");
+            string target=Path.Combine(providersRoot,g.id);
+            if(!Directory.Exists(target) || !IsStrictlyInside(providersRoot,target))return;
+            DeleteDirectorySafe(target);
+        }catch(Exception){}
+    }
+    public static Task UninstallGameAsync(Game g){
+        return Task.Run(()=>{
+            if(g==null)throw new InvalidOperationException("Missing game");
+            string folder=g.Folder;
+            if(!IsSafeGameUninstallFolder(folder,g))
+                throw new InvalidOperationException(L.T(
+                    "游戏目录校验未通过，为保护系统文件已取消卸载。",
+                    "ゲームフォルダの安全性確認に失敗したため、アンインストールを中止しました。",
+                    "Game folder failed safety checks; uninstall aborted."));
+            if(g.Running())
+                throw new InvalidOperationException(L.T(
+                    "请先关闭游戏后再卸载。",
+                    "アンインストールする前にゲームを終了してください。",
+                    "Please close the game before uninstalling."));
+            var install=g.Inspect(folder);
+            if(install!=null && IsSafeUninstallScript(folder,install.gameUninstallScript)){
+                try{
+                    string scriptPath=Path.GetFullPath(Path.Combine(folder,install.gameUninstallScript.Trim()));
+                    string ext=Path.GetExtension(scriptPath);
+                    var psi=String.Equals(ext,".exe",StringComparison.OrdinalIgnoreCase)
+                        ? new ProcessStartInfo(scriptPath){WorkingDirectory=folder,UseShellExecute=false,CreateNoWindow=true}
+                        : new ProcessStartInfo("cmd.exe","/c \""+scriptPath+"\""){WorkingDirectory=folder,UseShellExecute=false,CreateNoWindow=true};
+                    using(var proc=Process.Start(psi)){
+                        if(proc!=null && !proc.WaitForExit(60000)){
+                            try{proc.Kill();proc.WaitForExit(2000);}catch{}
+                        }
+                    }
+                }catch(Exception){}
+            }
+            DeleteDirectorySafe(folder);
+        });
     }
  }
 }

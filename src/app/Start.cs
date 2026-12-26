@@ -247,6 +247,17 @@ namespace YostarDesktop {
         Btn("UpdateLauncher").Content=L.T("打开原版更新","公式ランチャーを開く","Open Official Updater");
         Text("GameDirLabel").Text=L.T("游戏目录","ゲームフォルダ","Game Folder");
         Btn("Locate").Content=L.T("选择目录","フォルダ選択","Browse");
+        Text("UninstallLabel").Text=L.T("卸载","アンインストール","Uninstall");
+        var ug=Btn("UninstallGame");
+        string ugLabel=L.T("卸载游戏","ゲームを削除","Uninstall Game");
+        ug.Content=ugLabel;
+        ug.ToolTip=L.T("删除当前游戏本体文件（保留抽卡记录与账号配置）","ゲーム本体を削除します（ガチャ履歴・設定は保持）","Delete game files (keeps gacha history and settings)");
+        System.Windows.Automation.AutomationProperties.SetName(ug,ugLabel);
+        var ul=Btn("UninstallLauncher");
+        string ulLabel=L.T("卸载启动器","ランチャーを削除","Uninstall Launcher");
+        ul.Content=ulLabel;
+        ul.ToolTip=L.T("调用官方启动器自带卸载程序（不影响游戏本体）","公式ランチャーのアンインストーラーを起動（ゲーム本体は保持）","Run the official launcher uninstaller (keeps game files)");
+        System.Windows.Automation.AutomationProperties.SetName(ul,ulLabel);
         Get<GroupBox>("AboutPage").Header=L.T("关于","バージョン情報","About");
         Text("AppVersion").Text=L.F("个人版   {0}","個人版   {0}","Personal   {0}",Assembly.GetExecutingAssembly().GetName().Version.ToString(3));
         Text("AppUpdateLabel").Text=L.T("启动器更新","ランチャー更新","Launcher Update");
@@ -339,6 +350,8 @@ namespace YostarDesktop {
         Get<RadioButton>("GeneralTab").Checked+=(s,e)=>SettingsPage(false);
         Get<RadioButton>("AboutTab").Checked+=(s,e)=>SettingsPage(true);
         Bind("Locate",Locate);
+        Bind("UninstallGame",()=>UninstallGameFlow(active));
+        Bind("UninstallLauncher",()=>UninstallLauncherFlow(active));
         Bind("Options",Options);
         Bind("AppDialogConfirm",()=>CloseAppDialog(true));
         Bind("AppDialogCancel",()=>CloseAppDialog(false));
@@ -404,6 +417,11 @@ namespace YostarDesktop {
             }
         };
         window.Closing+=(s,e)=>{
+            if(games.Any(g=>g.Uninstalling)){
+                e.Cancel=true;
+                Warn(L.T("正在卸载游戏，请等待卸载完成后再退出。","ゲームをアンインストール中です。完了後に終了してください。","A game is being uninstalled. Please wait until it finishes before exiting."));
+                return;
+            }
             var jobs=games.Where(g=>g.Installing).ToArray();
             if(jobs.Length==0)return;
             e.Cancel=true;closing=true;
@@ -461,6 +479,8 @@ namespace YostarDesktop {
     }
     void SettingsOpen(bool open){
         if(open){
+            if(!check && active!=null && !active.HasOfficialLauncher && Directory.Exists(Path.Combine(Store.Root,"providers",active.id)))
+                Store.CleanupProvider(active);
             if(active!=null){PlayState();Status();}
             Get<RadioButton>("GeneralTab").IsChecked=true;
             Get<ScrollViewer>("SettingsScroll").ScrollToTop();
@@ -526,13 +546,17 @@ namespace YostarDesktop {
             window.Dispatcher.InvokeAsync(()=>Refresh(g));
     }
     void Status() {
-        Btn("Refresh").IsEnabled=Store.Config.online&&!active.Busy&&!active.Installing;
-        Btn("Locate").IsEnabled=!active.Installing;
+        var config=active.Inspect(active.Folder);
+        bool busyRun=!check && ((started.ContainsKey(active.id) && DateTime.UtcNow-started[active.id]<TimeSpan.FromSeconds(8)) || active.Running());
+        Btn("Refresh").IsEnabled=Store.Config.online&&!active.Busy&&!active.Installing&&!active.Uninstalling;
+        Btn("Locate").IsEnabled=!active.Installing&&!active.Uninstalling;
         Text("Status").Text=!Store.Config.online
             ? L.T("离线模式 · 本地缓存","オフライン · ローカルキャッシュ","Offline · Local cache")
-            : active.Busy
-                ? L.T("正在刷新官方内容…","公式コンテンツを更新中…","Refreshing official content…")
-                : (active.Status??L.T("本地缓存","ローカルキャッシュ","Local cache"));
+            : active.Uninstalling
+                ? L.T("正在卸载游戏…","ゲームをアンインストール中…","Uninstalling game…")
+                : active.Busy
+                    ? L.T("正在刷新官方内容…","公式コンテンツを更新中…","Refreshing official content…")
+                    : (active.Status??L.T("本地缓存","ローカルキャッシュ","Local cache"));
         Text("Updated").Text=String.IsNullOrEmpty(active.Current.updated)
             ? L.T("暂无公告同步记录","お知らせ同期履歴なし","No news sync history")
             : L.F("公告同步于 {0}","お知らせ同期: {0}","News synced {0}",active.Current.updated);
@@ -553,7 +577,12 @@ namespace YostarDesktop {
             : !active.HasOfficialLauncher
                 ? (active.PendingLauncher?L.T("继续下载","ダウンロード再開","Resume"):L.T("下载启动器","ランチャー取得","Get Launcher"))
                 : L.T("打开原版更新","公式ランチャーを開く","Open Official Updater");
-        Btn("UpdateLauncher").IsEnabled=!closing && (launcherTransfer?active.Transfer.CanPause:!active.Busy);
+        Btn("UpdateLauncher").IsEnabled=!closing && !active.Uninstalling && (launcherTransfer?active.Transfer.CanPause:!active.Busy);
+        Btn("UninstallGame").IsEnabled=!closing && !busyRun && !active.Installing && !active.Busy && !active.Uninstalling && config!=null;
+        Btn("UninstallLauncher").IsEnabled=!closing && !active.Installing && !active.Busy && !active.Uninstalling && active.HasOfficialLauncher;
+        Text("UninstallHint").Text=active.Uninstalling
+            ? L.T("正在删除游戏文件…","ゲームファイルを削除中…","Deleting game files…")
+            : (config==null && !active.HasOfficialLauncher?L.T("均未安装","未インストール","Not installed"):"");
     }
     async void CheckOthers(Game selected) {
         foreach(var g in games.Where(item=>item!=selected)){
@@ -879,8 +908,8 @@ namespace YostarDesktop {
     }
     static Brush CreateMarqueeMask(){
         var brush=new LinearGradientBrush{StartPoint=new Point(0,0.5),EndPoint=new Point(1,0.5)};
-        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#40FFFFFF"),0.0));
-        brush.GradientStops.Add(new GradientStop(Colors.White,0.04));
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#D8FFFFFF"),0.0));
+        brush.GradientStops.Add(new GradientStop(Colors.White,0.03));
         brush.GradientStops.Add(new GradientStop(Colors.White,0.90));
         brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"),1.0));
         brush.Freeze();
@@ -974,19 +1003,19 @@ namespace YostarDesktop {
         bool required=config!=null && Store.Newer(remote.game_lowest_version,config.version);
         bool pending=active.Pending || active.PendingLauncher;
         bool needLauncher=!active.HasOfficialLauncher && (config==null || required);
-        bool play=!busy && !pending && !required && config!=null && !active.Installing;
+        bool play=!busy && !pending && !required && config!=null && !active.Installing && !active.Uninstalling;
         string install=pending?L.T("继续下载","ダウンロード再開","Resume"):needLauncher?L.T("下载启动器","ランチャー取得","Get Launcher"):config==null?L.T("安装","インストール","Install"):L.T("更新游戏","アップデート","Update");
-        string action=active.Installing?active.Transfer.Label:busy?L.T("游戏运行中","起動中","Running"):play?L.T("启动游戏","ゲーム起動","Launch"):install;
+        string action=active.Uninstalling?L.T("卸载中…","削除中…","Uninstalling…"):active.Installing?active.Transfer.Label:busy?L.T("游戏运行中","起動中","Running"):play?L.T("启动游戏","ゲーム起動","Launch"):install;
         isPlayReady=play;
         Text("PlayLabel").Text=action;
         UpdatePlayFace(Btn("Play").IsMouseOver);
         bool hasCard=active.Installing || (pending && active.LastTransfer!=null);
         Btn("Play").ToolTip=hasCard?null:(action+" · "+active.DisplayName);
         System.Windows.Automation.AutomationProperties.SetName(Btn("Play"),action+" · "+active.DisplayName);
-        Btn("Play").IsEnabled=!busy && !closing && (active.Installing?active.Transfer.CanPause:play||Store.Config.online);
+        Btn("Play").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:play||Store.Config.online);
         Show("UpdateGame",(active.Installing && !active.Transfer.IsLauncherInstaller) || (!needLauncher && (active.Pending||newer||required||config==null)));
         Btn("UpdateGame").Content=active.Installing?L.T("暂停","一時停止","Pause"):install;
-        Btn("UpdateGame").IsEnabled=!busy && !closing && (active.Installing?active.Transfer.CanPause:Store.Config.online);
+        Btn("UpdateGame").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:Store.Config.online);
         if(busy)running.Start();else running.Stop();
         string label=L.T("日服","","JP");
         if(config!=null){
@@ -994,7 +1023,7 @@ namespace YostarDesktop {
             if(newer)label+="  →  v"+remote.game_latest_version;
         }
         Text("Version").Text=label;
-        Text("GameUpdateState").Text=active.Installing?active.Transfer.Label:pending?L.T("已暂停","一時停止中","Paused"):
+        Text("GameUpdateState").Text=active.Uninstalling?L.T("正在卸载…","アンインストール中…","Uninstalling…"):active.Installing?active.Transfer.Label:pending?L.T("已暂停","一時停止中","Paused"):
             config==null?L.T("未安装","未インストール","Not Installed"):required?L.T("需要更新","要アップデート","Update Required"):newer?L.T("有新版本","更新あり","Update Available"):
             !Store.Config.online?L.T("离线","オフライン","Offline"):active.GameChecked==true?L.T("已是最新","最新","Up to date"):active.GameChecked==false?L.T("检查失败","確認失敗","Check failed"):active.Busy?L.T("检查中","確認中","Checking"):L.T("待检查","未確認","Pending");
         UpdateDownloadCard();
@@ -1176,11 +1205,92 @@ namespace YostarDesktop {
         }
     }
     void Locate(){
-        if(active.Installing)return;
+        if(active.Installing || active.Uninstalling)return;
         using(var dialog=new Forms.FolderBrowserDialog{Description=L.F("选择 {0} 的游戏安装目录","{0} のゲームフォルダを選択","Select {0} installation folder",active.DisplayName),SelectedPath=active.Folder,ShowNewFolderButton=false}){
             if(dialog.ShowDialog()!=Forms.DialogResult.OK)return;
             if(active.Inspect(dialog.SelectedPath)==null){Warn(L.T("请选择包含正确游戏程序和 game-launcher-config.json 的安装目录。","正しいゲーム実行ファイルと game-launcher-config.json を含むフォルダを選択してください。","Select a folder containing the game executable and game-launcher-config.json."));return;}
             Store.Config.folders[active.id]=dialog.SelectedPath;Save();Paint();
+        }
+    }
+    async void UninstallGameFlow(Game g){
+        if(g==null || check || closing || g.Installing || g.Busy || g.Uninstalling)return;
+        if(g.Inspect(g.Folder)==null){PlayState();Status();return;}
+        if(g.Running()){
+            Warn(L.T("游戏正在运行，请先关闭游戏后再卸载。","ゲームが起動中です。終了してからアンインストールしてください。","The game is currently running. Please close it before uninstalling."));
+            return;
+        }
+        if(!Store.IsSafeGameUninstallFolder(g.Folder,g)){
+            Warn(L.T("当前游戏目录未通过安全校验，无法执行卸载，请检查游戏目录设置。","現在のゲームフォルダが安全性確認に失敗したため、アンインストールできません。フォルダ設定を確認してください。","The game folder failed safety checks and cannot be uninstalled automatically. Please check the game folder setting."));
+            return;
+        }
+        bool ok=await ShowAppDialogAsync(
+            L.F("卸载 {0}","{0} をアンインストール","Uninstall {0}",g.DisplayName),
+            L.F("将永久删除以下目录中的游戏本体文件：\n{0}\n\n本操作不会删除 Yostar Launcher 内的抽卡记录、账号登录与启动器设置。",
+                "以下のフォルダ内のゲーム本体ファイルを完全に削除します：\n{0}\n\nYostar Launcher 内のガチャ履歴・ログイン情報・ランチャー設定は保持されます。",
+                "This will permanently delete game files in:\n{0}\n\nGacha history, account session, and settings inside Yostar Launcher will be kept.",g.Folder),
+            L.T("卸载游戏","ゲームを削除","Uninstall Game"),
+            L.Cancel,true);
+        if(!ok || closing || g.Installing || g.Busy || g.Uninstalling)return;
+        g.Uninstalling=true;
+        g.Status=L.T("正在卸载游戏…","ゲームをアンインストール中…","Uninstalling game…");
+        if(active==g){PlayState();Status();}
+        try{
+            await Store.UninstallGameAsync(g);
+            g.GameChecked=null;
+            g.LastTransfer=null;
+            g.Status=L.T("已卸载游戏","ゲームをアンインストールしました","Game uninstalled");
+        }catch(Exception ex){
+            g.Status=L.T("卸载失败","アンインストール失敗","Uninstall failed");
+            if(!closing)Warn(L.F("卸载失败：{0}","アンインストールに失敗しました：{0}","Uninstall failed: {0}",ex.Message));
+        }finally{
+            g.Uninstalling=false;
+            if(active==g && !closing)Paint();
+        }
+    }
+    async void UninstallLauncherFlow(Game g){
+        if(g==null || check || closing || g.Installing || g.Busy || g.Uninstalling || !g.HasOfficialLauncher)return;
+        if(g.LauncherRunning()){
+            Warn(L.T("官方启动器正在运行，请先关闭后再卸载。","公式ランチャーが起動中です。終了してからアンインストールしてください。","The official launcher is currently running. Please close it before uninstalling."));
+            return;
+        }
+        var psi=Store.ResolveOfficialUninstaller(g);
+        if(psi==null){
+            Warn(L.F("未在官方启动器目录中找到卸载程序：\n{0}","公式ランチャーのフォルダ内にアンインストーラーが見つかりませんでした：\n{0}","Could not find the official uninstaller inside:\n{0}",g.LauncherFolder));
+            return;
+        }
+        bool ok=await ShowAppDialogAsync(
+            L.F("卸载 {0} 官方启动器","{0} 公式ランチャーを削除","Uninstall {0} Official Launcher",g.DisplayName),
+            L.F("即将启动官方启动器卸载程序：\n{0}\n\n卸载官方启动器不会删除游戏本体；完成后将自动清理本地同步组件。",
+                "公式ランチャーのアンインストーラーを起動します：\n{0}\n\nゲーム本体は削除されません。完了後にローカル同期コンポーネントを自動削除します。",
+                "Launch the official launcher uninstaller:\n{0}\n\nGame files will not be deleted. Local sync components will be cleaned up automatically after uninstall.",g.LauncherFolder),
+            L.T("卸载启动器","ランチャーを削除","Uninstall Launcher"),
+            L.Cancel,true);
+        if(!ok || closing || g.Installing || g.Busy || g.Uninstalling || !g.HasOfficialLauncher)return;
+        try{
+            Process.Start(psi);
+        }catch(System.ComponentModel.Win32Exception e){
+            if(e.NativeErrorCode!=1223)Warn(e.Message);
+            return;
+        }catch(Exception ex){
+            Warn(ex.Message);
+            return;
+        }
+        g.Status=L.T("已启动官方启动器卸载程序，完成后将自动更新状态","公式ランチャーのアンインストーラーを起動しました。完了後に自動更新します","Launched official launcher uninstaller. Status will update automatically.");
+        if(active==g)Status();
+        WatchLauncherUninstallAsync(g);
+    }
+    async void WatchLauncherUninstallAsync(Game g){
+        for(int i=0;i<150;i++){
+            await Task.Delay(1200);
+            if(closing)return;
+            if(!g.HasOfficialLauncher){
+                Store.CleanupProvider(g);
+                g.LauncherLatest=null;
+                g.LauncherStatus=L.T("未安装","未インストール","Not Installed");
+                g.Status=L.T("已卸载官方启动器","公式ランチャーをアンインストールしました","Official launcher uninstalled");
+                if(active==g && !closing)Paint();
+                return;
+            }
         }
     }
     ContextMenu OptionsMenu(){
@@ -1389,6 +1499,15 @@ namespace YostarDesktop {
         SyncDownloadTitleMarquee(true);
         if((L.IsJa || L.IsEn) && (!marqueeRunning || Text("DownloadTitleClone").Visibility!=Visibility.Visible))
             throw new Exception("Overflowing launcher download title did not activate marquee");
+        if(marqueeRunning){
+            window.UpdateLayout();
+            var mTrack=Get<StackPanel>("DownloadTitleTrack");
+            double mTitleW=Text("DownloadTitle").DesiredSize.Width;
+            double mClipW=Get<Border>("DownloadTitleClip").ActualWidth;
+            if(mTrack.ActualWidth<mTitleW*2.0+35.0)
+                throw new Exception("DownloadTitleTrack pre-clipped: track="+mTrack.ActualWidth+" expected>="+(mTitleW*2.0+35.0));
+            ((TranslateTransform)mTrack.RenderTransform).X=-Math.Max(0.0,mTitleW-mClipW+12.0);
+        }
         Snapshot("download-hover-marquee.png",1392,758);
         active.Transfer=null;
         downloadPreview=false;
@@ -1441,7 +1560,19 @@ namespace YostarDesktop {
         if(Get<Grid>("InstallDialog").Visibility!=Visibility.Visible ||
            !Get<TextBox>("InstallPathInput").Text.EndsWith(azu.id,StringComparison.OrdinalIgnoreCase))
             throw new Exception("InstallDialog self-test failed");
+        Text("InstallRequiredSpace").Text=L.F("所需存储空间：{0}","必要なストレージ容量：{0}","Required space: {0}","78.3 GB");
+        Text("InstallFreeSpace").Text=L.F("可用空间：{0}","空き容量：{0}","Available: {0}","178.4 GB");
         Snapshot("install-dialog.png",1392,758);
+        var instCard=Get<Border>("InstallDialogCard");
+        var freeText=Text("InstallFreeSpace");
+        var locateExisting=Btn("InstallLocateExisting");
+        var freeRect=freeText.TransformToAncestor(instCard).TransformBounds(new Rect(freeText.RenderSize));
+        var locateExistingRect=locateExisting.TransformToAncestor(instCard).TransformBounds(new Rect(locateExisting.RenderSize));
+        freeText.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+        if(freeRect.Width+0.5<freeText.DesiredSize.Width)
+            throw new Exception("InstallFreeSpace clipped: actual="+freeRect.Width+" desired="+freeText.DesiredSize.Width);
+        if(freeRect.Right+8>locateExistingRect.Left)
+            throw new Exception("InstallFreeSpace and InstallLocateExisting overlap: gap="+(locateExistingRect.Left-freeRect.Right));
         CloseInstallDialog(false);
         PlayState();
         Select(games[0]);
@@ -1462,6 +1593,19 @@ namespace YostarDesktop {
         var locRect=Btn("Locate").TransformToAncestor(card).TransformBounds(new Rect(Btn("Locate").RenderSize));
         if(ulRect.Bottom+6>locRect.Top)
             throw new Exception("UpdateLauncher and Locate buttons are too close: gap="+(locRect.Top-ulRect.Bottom));
+        var manageGroup=Get<GroupBox>("GameManageGroup");
+        var ugBtn=Btn("UninstallGame");
+        var ulaBtn=Btn("UninstallLauncher");
+        if(!manageGroup.IsAncestorOf(ugBtn) || !manageGroup.IsAncestorOf(ulaBtn))
+            throw new Exception("Expected uninstall buttons inside GameManageGroup");
+        var ugRect=ugBtn.TransformToAncestor(card).TransformBounds(new Rect(ugBtn.RenderSize));
+        var ulaRect=ulaBtn.TransformToAncestor(card).TransformBounds(new Rect(ulaBtn.RenderSize));
+        if(ugRect.Right+6>ulaRect.Left)
+            throw new Exception("UninstallGame and UninstallLauncher buttons overlap: gap="+(ulaRect.Left-ugRect.Right));
+        if(locRect.Bottom+6>ugRect.Top)
+            throw new Exception("Locate and UninstallGame buttons are too close: gap="+(ugRect.Top-locRect.Bottom));
+        if(ulaRect.Right>card.RenderSize.Width)
+            throw new Exception("UninstallLauncher button clipped past SettingsCard: right="+ulaRect.Right);
         Status();
         if(scroll.VerticalOffset<=0)throw new Exception("Settings did not scroll");
         Get<RadioButton>("AboutTab").IsChecked=true;
