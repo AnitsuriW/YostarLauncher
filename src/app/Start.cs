@@ -1225,9 +1225,9 @@ namespace YostarDesktop {
         }
         bool ok=await ShowAppDialogAsync(
             L.F("卸载 {0}","{0} をアンインストール","Uninstall {0}",g.DisplayName),
-            L.F("将永久删除以下目录中的游戏本体文件：\n{0}\n\n本操作不会删除抽卡记录、账号登录与启动器设置。",
-                "以下のフォルダ内のゲーム本体ファイルを完全に削除します：\n{0}\n\nガチャ履歴・ログイン情報・ランチャー設定は保持されます。",
-                "This will permanently delete game files in:\n{0}\n\nGacha history, account session, and launcher settings will be kept.",g.Folder),
+            L.F("将永久删除以下目录中的游戏本体文件：\n{0}\n\n本操作不会删除 Yostar Launcher 内的抽卡记录、账号登录与启动器设置。",
+                "以下のフォルダ内のゲーム本体ファイルを完全に削除します：\n{0}\n\nYostar Launcher 内のガチャ履歴・ログイン情報・ランチャー設定は保持されます。",
+                "This will permanently delete game files in:\n{0}\n\nGacha history, account session, and settings inside Yostar Launcher will be kept.",g.Folder),
             L.T("卸载游戏","ゲームを削除","Uninstall Game"),
             L.Cancel,true);
         if(!ok || closing || g.Installing || g.Busy || g.Uninstalling)return;
