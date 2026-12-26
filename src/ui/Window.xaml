@@ -321,12 +321,14 @@
      <Border BorderBrush="#1FFFFFFF" BorderThickness="0,0,0,1" Padding="18,13,18,12">
       <Grid>
        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-       <Border Name="DownloadTitleClip" ClipToBounds="True" VerticalAlignment="Center">
-        <StackPanel Name="DownloadTitleTrack" Orientation="Horizontal">
-         <StackPanel.RenderTransform><TranslateTransform X="0"/></StackPanel.RenderTransform>
-         <TextBlock Name="DownloadTitle" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-         <TextBlock Name="DownloadTitleClone" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="36,0,0,0" Visibility="Collapsed"/>
-        </StackPanel>
+       <Border Name="DownloadTitleClip" ClipToBounds="True" Height="22" VerticalAlignment="Center">
+        <Canvas Height="22" VerticalAlignment="Center">
+         <StackPanel Name="DownloadTitleTrack" Orientation="Horizontal" Height="22">
+          <StackPanel.RenderTransform><TranslateTransform X="0"/></StackPanel.RenderTransform>
+          <TextBlock Name="DownloadTitle" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+          <TextBlock Name="DownloadTitleClone" Foreground="White" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="36,0,0,0" Visibility="Collapsed"/>
+         </StackPanel>
+        </Canvas>
        </Border>
        <TextBlock Name="DownloadHint" Grid.Column="1" Foreground="#8C9099" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
       </Grid>

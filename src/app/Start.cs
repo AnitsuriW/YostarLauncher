@@ -908,8 +908,8 @@ namespace YostarDesktop {
     }
     static Brush CreateMarqueeMask(){
         var brush=new LinearGradientBrush{StartPoint=new Point(0,0.5),EndPoint=new Point(1,0.5)};
-        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#40FFFFFF"),0.0));
-        brush.GradientStops.Add(new GradientStop(Colors.White,0.04));
+        brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#D8FFFFFF"),0.0));
+        brush.GradientStops.Add(new GradientStop(Colors.White,0.03));
         brush.GradientStops.Add(new GradientStop(Colors.White,0.90));
         brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString("#00FFFFFF"),1.0));
         brush.Freeze();
@@ -1499,6 +1499,15 @@ namespace YostarDesktop {
         SyncDownloadTitleMarquee(true);
         if((L.IsJa || L.IsEn) && (!marqueeRunning || Text("DownloadTitleClone").Visibility!=Visibility.Visible))
             throw new Exception("Overflowing launcher download title did not activate marquee");
+        if(marqueeRunning){
+            window.UpdateLayout();
+            var mTrack=Get<StackPanel>("DownloadTitleTrack");
+            double mTitleW=Text("DownloadTitle").DesiredSize.Width;
+            double mClipW=Get<Border>("DownloadTitleClip").ActualWidth;
+            if(mTrack.ActualWidth<mTitleW*2.0+35.0)
+                throw new Exception("DownloadTitleTrack pre-clipped: track="+mTrack.ActualWidth+" expected>="+(mTitleW*2.0+35.0));
+            ((TranslateTransform)mTrack.RenderTransform).X=-Math.Max(0.0,mTitleW-mClipW+12.0);
+        }
         Snapshot("download-hover-marquee.png",1392,758);
         active.Transfer=null;
         downloadPreview=false;
