@@ -88,8 +88,24 @@ namespace YostarDesktop {
     public string ProviderExe {get{return Path.Combine(Store.Root,"providers",id,"Content.exe");}}
     public bool HasProvider {get{return HasOfficialLauncher && File.Exists(ProviderExe);}}
     public bool PendingLauncher {get{return LastTransfer!=null && LastTransfer.IsLauncherInstaller && LastTransfer.state=="paused";}}
-    public bool Busy;
+    public bool Busy,Uninstalling;
     public DateTime Checked;
+    public bool LauncherRunning() {
+        var found=Process.GetProcessesByName(id+"_Gamelauncher");
+        foreach(var p in found)p.Dispose();
+        return found.Length>0;
+    }
+    public string LauncherUninstaller {
+        get {
+            string exact=Path.Combine(LauncherFolder,"Uninstall "+id+"_Gamelauncher.exe");
+            if(File.Exists(exact))return exact;
+            try{
+                if(Directory.Exists(LauncherFolder))
+                    return Directory.EnumerateFiles(LauncherFolder,"Uninstall *.exe").FirstOrDefault();
+            }catch(Exception){}
+            return null;
+        }
+    }
     public string WallpaperUrl(Base config) {
         string url=ImageUrl(config.launcher_background_img);
         if(id=="BlueArchive_JP" && url!=null &&
@@ -162,7 +178,7 @@ namespace YostarDesktop {
         Current.MergeDefaults(Seed);
     }
  }
- public sealed class Install { public string tag,name,version; public string[] @params; }
+ public sealed class Install { public string tag,name,version,gameUninstallScript; public string[] @params; }
  public sealed class Settings {
     public Dictionary<string,string> logoModes=new Dictionary<string,string>();
     public string selected="Arknights_JP";

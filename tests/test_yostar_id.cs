@@ -186,6 +186,7 @@ namespace YostarDesktop {
         await CheckSelfUpdater();
         await CheckOfficialLauncherDownload();
         CheckInstallDialogAndButtons();
+        await CheckUninstallSafetyAndFlow();
     }
 
     static void CheckStellaOcrAndStore(){
@@ -634,6 +635,77 @@ namespace YostarDesktop {
            !gb21.HasValue || mb512!=512L*1024L*1024L ||
            Store.TryParseStorageSizeBytes("bad").HasValue)
             throw new Exception("TryParseStorageSizeBytes verification failed");
+    }
+
+    static async Task CheckUninstallSafetyAndFlow(){
+        string tmpRoot=Path.Combine(Path.GetTempPath(),"yostar-uninstall-test-"+Guid.NewGuid().ToString("N"));
+        string fakeGameDir=Path.Combine(tmpRoot,"FakeGame_JP");
+        string fakeWrongTagDir=Path.Combine(tmpRoot,"WrongTag_JP");
+        string fakeEmptyDir=Path.Combine(tmpRoot,"NoConfig_JP");
+        string fakeLauncherDir=Path.Combine(tmpRoot,"FakeGame_JP_Gamelauncher");
+        string fakeProviderDir=Path.Combine(Store.Root,"providers","FakeGame_JP_Test_"+Guid.NewGuid().ToString("N"));
+        string prevFolder;
+        bool hadPrev=Store.Config.folders.TryGetValue("FakeGame_JP",out prevFolder);
+        try{
+            Directory.CreateDirectory(fakeGameDir);
+            Directory.CreateDirectory(Path.Combine(fakeGameDir,"sub"));
+            Directory.CreateDirectory(fakeWrongTagDir);
+            Directory.CreateDirectory(fakeEmptyDir);
+            Directory.CreateDirectory(fakeLauncherDir);
+            Directory.CreateDirectory(fakeProviderDir);
+
+            var fakeGame=new Game{id="FakeGame_JP",exe="FakeGame.exe",args=new string[0]};
+            Store.Config.folders["FakeGame_JP"]=fakeGameDir;
+
+            File.WriteAllText(Path.Combine(fakeGameDir,"FakeGame.exe"),"stub");
+            string roFile=Path.Combine(fakeGameDir,"sub","readonly.dat");
+            File.WriteAllText(roFile,"ro");
+            File.SetAttributes(roFile,FileAttributes.ReadOnly);
+            File.WriteAllText(Path.Combine(fakeGameDir,"game-launcher-config.json"),
+                "{\"tag\":\"FakeGame_JP\",\"name\":\"FakeGame.exe\",\"params\":[],\"version\":\"1.0.0\",\"gameUninstallScript\":\"\"}");
+            File.WriteAllText(Path.Combine(fakeWrongTagDir,"FakeGame.exe"),"stub");
+            File.WriteAllText(Path.Combine(fakeWrongTagDir,"game-launcher-config.json"),
+                "{\"tag\":\"OtherGame_JP\",\"name\":\"FakeGame.exe\",\"params\":[],\"version\":\"1.0.0\"}");
+
+            if(Store.IsSafeGameUninstallFolder(@"C:\",fakeGame) ||
+               Store.IsSafeGameUninstallFolder(@"D:\",fakeGame) ||
+               Store.IsSafeGameUninstallFolder(Store.Root,fakeGame) ||
+               Store.IsSafeGameUninstallFolder(Directory.GetParent(Store.Root).FullName,fakeGame) ||
+               Store.IsSafeGameUninstallFolder(Environment.GetFolderPath(Environment.SpecialFolder.Windows),fakeGame) ||
+               Store.IsSafeGameUninstallFolder(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),fakeGame) ||
+               Store.IsSafeGameUninstallFolder(fakeGame.LauncherFolder,fakeGame) ||
+               Store.IsSafeGameUninstallFolder(fakeEmptyDir,fakeGame) ||
+               Store.IsSafeGameUninstallFolder(fakeWrongTagDir,fakeGame))
+                throw new Exception("IsSafeGameUninstallFolder failed to reject an unsafe folder");
+
+            string scriptFile=Path.Combine(fakeGameDir,"cleanup.bat");
+            File.WriteAllText(scriptFile,"@echo off\r\nexit /b 0\r\n");
+            if(!Store.IsSafeUninstallScript(fakeGameDir,"cleanup.bat") ||
+               Store.IsSafeUninstallScript(fakeGameDir,@"..\evil.bat") ||
+               Store.IsSafeUninstallScript(fakeGameDir,@"C:\evil.exe") ||
+               Store.IsSafeUninstallScript(fakeGameDir,"script.ps1") ||
+               Store.IsSafeUninstallScript(fakeGameDir,"missing.bat"))
+                throw new Exception("IsSafeUninstallScript validation failed");
+
+            if(!Store.IsSafeGameUninstallFolder(fakeGameDir,fakeGame))
+                throw new Exception("IsSafeGameUninstallFolder rejected valid fake game folder");
+
+            await Store.UninstallGameAsync(fakeGame);
+            if(Directory.Exists(fakeGameDir))
+                throw new Exception("UninstallGameAsync failed to delete fake game directory");
+
+            string fakeUninst=Path.Combine(fakeLauncherDir,"Uninstall FakeGame_JP_Gamelauncher.exe");
+            File.WriteAllText(fakeUninst,"stub");
+            string providerId=Path.GetFileName(fakeProviderDir);
+            Store.CleanupProvider(new Game{id=providerId});
+            if(Directory.Exists(fakeProviderDir))
+                throw new Exception("CleanupProvider failed to delete temporary provider directory");
+        }finally{
+            if(hadPrev)Store.Config.folders["FakeGame_JP"]=prevFolder;
+            else Store.Config.folders.Remove("FakeGame_JP");
+            try{if(Directory.Exists(tmpRoot))Directory.Delete(tmpRoot,true);}catch{}
+            try{if(Directory.Exists(fakeProviderDir))Directory.Delete(fakeProviderDir,true);}catch{}
+        }
     }
 
     static void CheckArkGachaStore(){
