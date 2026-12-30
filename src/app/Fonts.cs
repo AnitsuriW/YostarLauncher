@@ -70,70 +70,110 @@ namespace YostarDesktop {
     }
     sealed class ActionFont {
         public readonly double Size;
+        public readonly FontWeight Weight;
         public readonly string[] Families;
-        public ActionFont Progress;
-        public string BundledRole;
-        public FontWeight BundledWeight=FontWeights.Bold;
-        public ActionFont(double size,params string[] families){Size=size;Families=families;}
+        public FontWeight? BundledWeight;
+        public bool Uppercase,WrapOnSpace;
+        public double OffsetY,WrapSize,WrapLineHeight,WrapOffsetY;
+        public ActionFont(double size,FontWeight weight,params string[] families){Size=size;Weight=weight;Families=families;}
     }
     ActionFont currentActionFont;
     GlyphTypeface actionGlyphs;
+    string actionRawText,actionStyledText;
     static bool CoversLabel(GlyphTypeface glyphs,string text){
         if(glyphs==null)return false;
         foreach(char c in text){
+            if(c=='\n')continue;
             ushort index;
             if(!glyphs.CharacterToGlyphMap.TryGetValue(c,out index) || index==0)return false;
         }
         return true;
     }
     IEnumerable<Typeface> ActionTypefaces(ActionFont font){
-        if(font.BundledRole!=null && faces!=null && faces.ContainsKey(active.id) && !Original(font.BundledRole)){
-            var local=Face(font.BundledRole).family.Source.Split(',')[0];
-            yield return new Typeface(new FontFamily(local),FontStyles.Normal,font.BundledWeight,FontStretches.Normal);
+        foreach(string entry in font.Families){
+            if(entry.StartsWith("@",StringComparison.Ordinal)){
+                string role=entry.Substring(1);
+                if(faces!=null && faces.ContainsKey(active.id) && !Original(role)){
+                    var local=Face(role).family.Source.Split(',')[0];
+                    yield return new Typeface(new FontFamily(local),FontStyles.Normal,font.BundledWeight??font.Weight,FontStretches.Normal);
+                }
+            }else{
+                yield return new Typeface(new FontFamily(entry),FontStyles.Normal,font.Weight,FontStretches.Normal);
+            }
         }
-        foreach(string name in font.Families)
-            yield return new Typeface(new FontFamily(name),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
     }
     void ResetActionLabel(TextBlock label){
         currentActionFont=null;
         actionGlyphs=null;
+        if(actionRawText!=null && label.Text==actionStyledText)label.Text=actionRawText;
+        actionStyledText=null;
         label.ClearValue(TextBlock.FontFamilyProperty);
         label.FontWeight=FontWeights.Bold;
         label.ClearValue(UIElement.RenderTransformProperty);
         label.ClearValue(Typography.NumeralAlignmentProperty);
+        label.ClearValue(TextBlock.LineStackingStrategyProperty);
+        label.ClearValue(TextBlock.LineHeightProperty);
+        Get<Viewbox>("PlayLabelBox").HorizontalAlignment=HorizontalAlignment.Center;
+        label.HorizontalAlignment=HorizontalAlignment.Center;
+        label.TextAlignment=TextAlignment.Center;
     }
     void StyleActionLabel(TextBlock label,ActionButtonStyle style){
         var font=L.IsJa?style.Ja:L.IsZh?style.Zh:style.En;
-        bool progress=label.Text.EndsWith("%",StringComparison.Ordinal);
-        if(progress && font!=null && font.Progress!=null)font=font.Progress;
+        if(label.Text!=actionStyledText)actionRawText=label.Text??"";
+        string display=(font!=null && font.Uppercase)?actionRawText.ToUpperInvariant():actionRawText;
+        if(font!=null && font.WrapOnSpace){
+            int sp=display.LastIndexOf(' ');
+            if(sp>0 && sp<display.Length-1)display=display.Substring(0,sp)+"\n"+display.Substring(sp+1);
+        }
+        if(label.Text!=display)label.Text=display;
+        actionStyledText=display;
         // Resolve one face for the entire status, including punctuation and progress digits.
-        if(font!=currentActionFont || !CoversLabel(actionGlyphs,label.Text)){
-            ResetActionLabel(label);
+        if(font!=currentActionFont || !CoversLabel(actionGlyphs,display)){
             currentActionFont=font;
+            actionGlyphs=null;
+            label.ClearValue(TextBlock.FontFamilyProperty);
+            label.FontWeight=font!=null?font.Weight:FontWeights.Bold;
+            label.ClearValue(UIElement.RenderTransformProperty);
             if(font!=null)foreach(var face in ActionTypefaces(font)){
                 GlyphTypeface glyphs;
-                if(!face.TryGetGlyphTypeface(out glyphs) || !CoversLabel(glyphs,label.Text) ||
+                if(!face.TryGetGlyphTypeface(out glyphs) || !CoversLabel(glyphs,display) ||
                    !CoversLabel(glyphs,"0123456789%"))continue;
                 actionGlyphs=glyphs;
                 label.FontFamily=face.FontFamily;
                 label.FontWeight=face.Weight;
                 break;
             }
-            label.RenderTransformOrigin=new Point(0.5,0.5);
-            label.RenderTransform=active.id=="BlueArchive_JP"?(Transform)new SkewTransform(-6,0):Transform.Identity;
             Typography.SetNumeralAlignment(label,FontNumeralAlignment.Tabular);
         }
-        double size=font==null?20:font.Size;
+        Get<Viewbox>("PlayLabelBox").HorizontalAlignment=style.Align;
+        label.HorizontalAlignment=style.Align;
+        label.TextAlignment=style.Align==HorizontalAlignment.Left?TextAlignment.Left:TextAlignment.Center;
+        bool wrapped=display.IndexOf('\n')>=0;
+        double offsetY=font==null?0:(wrapped && font.WrapSize>0?font.WrapOffsetY:font.OffsetY);
+        label.RenderTransform=offsetY!=0?(Transform)new TranslateTransform(0,offsetY):Transform.Identity;
+        bool progress=display.EndsWith("%",StringComparison.Ordinal);
+        double baseSize=font==null?20:(wrapped && font.WrapSize>0?font.WrapSize:font.Size);
+        double size=baseSize;
         // Keep the type size steady as progress moves from 9% to 10% to 100%.
         if(actionGlyphs!=null && progress){
             var glyphs=actionGlyphs.CharacterToGlyphMap;
             var widths=actionGlyphs.AdvanceWidths;
-            double em=label.Text.Where(c=>!Char.IsDigit(c)).Sum(c=>widths[glyphs[c]])+
-                      3*"0123456789".Max(c=>widths[glyphs[c]]);
+            double digitW="0123456789".Max(c=>widths[glyphs[c]]);
+            double maxEm=display.Split('\n').Max(line=>{
+                bool hasDigit=line.Any(Char.IsDigit);
+                return line.Where(c=>!Char.IsDigit(c)).Sum(c=>widths[glyphs[c]])+(hasDigit?3*digitW:0);
+            });
             double width=Btn("Play").Width-style.Margin.Left-style.Margin.Right;
-            size=Math.Min(size,(width-2)/em);
+            if(maxEm>0)size=Math.Min(size,(width-2)/maxEm);
         }
         label.FontSize=size;
+        if(wrapped && font!=null && font.WrapLineHeight>0){
+            label.LineStackingStrategy=LineStackingStrategy.BlockLineHeight;
+            label.LineHeight=(baseSize>0 && size<baseSize)?font.WrapLineHeight*(size/baseSize):font.WrapLineHeight;
+        }else{
+            label.ClearValue(TextBlock.LineStackingStrategyProperty);
+            label.ClearValue(TextBlock.LineHeightProperty);
+        }
     }
     TextBlock StyleNews(TextBlock t,string role){
         if(!siteFonts||Original(role))return t;
