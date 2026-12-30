@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Globalization;
 using System.Reflection;
 using System.Collections.Generic;
 using System.Windows;
@@ -74,7 +75,7 @@ namespace YostarDesktop {
         public readonly string[] Families;
         public FontWeight? BundledWeight;
         public bool Uppercase,WrapOnSpace;
-        public double OffsetY,WrapSize,WrapLineHeight,WrapOffsetY;
+        public double OffsetY,WrapSize,WrapLineHeight,WrapOffsetY,ExtraStroke,StrokeOffsetY;
         public ActionFont(double size,FontWeight weight,params string[] families){Size=size;Weight=weight;Families=families;}
     }
     ActionFont currentActionFont;
@@ -116,6 +117,14 @@ namespace YostarDesktop {
         Get<Viewbox>("PlayLabelBox").HorizontalAlignment=HorizontalAlignment.Center;
         label.HorizontalAlignment=HorizontalAlignment.Center;
         label.TextAlignment=TextAlignment.Center;
+        label.Visibility=Visibility.Visible;
+        var stroke=Get<System.Windows.Shapes.Path>("PlayLabelStroke");
+        stroke.Visibility=Visibility.Collapsed;
+        stroke.Data=null;
+        stroke.Effect=null;
+        stroke.Width=Double.NaN;
+        stroke.Height=Double.NaN;
+        stroke.ClearValue(UIElement.RenderTransformProperty);
     }
     void StyleActionLabel(TextBlock label,ActionButtonStyle style){
         var font=L.IsJa?style.Ja:L.IsZh?style.Zh:style.En;
@@ -173,6 +182,39 @@ namespace YostarDesktop {
         }else{
             label.ClearValue(TextBlock.LineStackingStrategyProperty);
             label.ClearValue(TextBlock.LineHeightProperty);
+        }
+        bool useStroke=font!=null && font.ExtraStroke>0 && actionGlyphs!=null &&
+            actionGlyphs.StyleSimulations!=StyleSimulations.None && !String.IsNullOrEmpty(display);
+        var stroke=Get<System.Windows.Shapes.Path>("PlayLabelStroke");
+        if(useStroke){
+            var tf=new Typeface(label.FontFamily,FontStyles.Normal,label.FontWeight,FontStretches.Normal);
+            var ft=new FormattedText(display,CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,tf,size,Brushes.White,1.0);
+            ft.TextAlignment=label.TextAlignment;
+            if(wrapped && font.WrapLineHeight>0)ft.LineHeight=label.LineHeight;
+            var geo=ft.BuildGeometry(new Point(0,0));
+            var b=geo.Bounds;
+            if(!b.IsEmpty){
+                double pad=font.ExtraStroke*0.5;
+                geo.Transform=new TranslateTransform(pad-b.Left,pad-b.Top);
+                stroke.Width=b.Width+font.ExtraStroke;
+                stroke.Height=b.Height+font.ExtraStroke;
+            }else{
+                stroke.Width=0;
+                stroke.Height=0;
+            }
+            stroke.Data=geo;
+            stroke.StrokeThickness=font.ExtraStroke;
+            stroke.HorizontalAlignment=style.Align;
+            stroke.RenderTransform=font.StrokeOffsetY!=0?(Transform)new TranslateTransform(0,font.StrokeOffsetY):Transform.Identity;
+            stroke.Visibility=Visibility.Visible;
+            label.Visibility=Visibility.Collapsed;
+        }else{
+            stroke.Visibility=Visibility.Collapsed;
+            stroke.Data=null;
+            stroke.Effect=null;
+            stroke.Width=Double.NaN;
+            stroke.Height=Double.NaN;
+            label.Visibility=Visibility.Visible;
         }
     }
     TextBlock StyleNews(TextBlock t,string role){
