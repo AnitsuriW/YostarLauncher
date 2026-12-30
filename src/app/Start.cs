@@ -68,7 +68,7 @@ namespace YostarDesktop {
             Margin=new Thickness(24,15,24,17),
             NormalColor="#264278",HoverColor="#FFFFFF",
             Ja=new ActionFont(31,FontWeights.Bold,"Noto Sans JP","Meiryo","Yu Gothic"){OffsetY=-2.5},
-            Zh=new ActionFont(31,FontWeights.Bold,"Noto Sans SC","Microsoft YaHei UI","DengXian"){OffsetY=-2.0},
+            Zh=new ActionFont(34,FontWeights.Bold,"Noto Sans SC","Microsoft YaHei UI","DengXian"){OffsetY=-2.0},
             En=new ActionFont(24,FontWeights.ExtraBold,"@action_en","Segoe UI","Century Gothic","Arial"){Uppercase=true}}},
         {"BlueArchive_JP",new ActionButtonStyle{
             Margin=new Thickness(28,18,28,18),
