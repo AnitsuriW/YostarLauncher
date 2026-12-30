@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Web.Script.Serialization;
 namespace YostarDesktop {
@@ -66,6 +67,73 @@ namespace YostarDesktop {
     }
     NewsFace Face(string role){
         var f=faces[active.id][role];if(f.family==null)f.Prepare();return f;
+    }
+    sealed class ActionFont {
+        public readonly double Size;
+        public readonly string[] Families;
+        public ActionFont Progress;
+        public string BundledRole;
+        public FontWeight BundledWeight=FontWeights.Bold;
+        public ActionFont(double size,params string[] families){Size=size;Families=families;}
+    }
+    ActionFont currentActionFont;
+    GlyphTypeface actionGlyphs;
+    static bool CoversLabel(GlyphTypeface glyphs,string text){
+        if(glyphs==null)return false;
+        foreach(char c in text){
+            ushort index;
+            if(!glyphs.CharacterToGlyphMap.TryGetValue(c,out index) || index==0)return false;
+        }
+        return true;
+    }
+    IEnumerable<Typeface> ActionTypefaces(ActionFont font){
+        if(font.BundledRole!=null && faces!=null && faces.ContainsKey(active.id) && !Original(font.BundledRole)){
+            var local=Face(font.BundledRole).family.Source.Split(',')[0];
+            yield return new Typeface(new FontFamily(local),FontStyles.Normal,font.BundledWeight,FontStretches.Normal);
+        }
+        foreach(string name in font.Families)
+            yield return new Typeface(new FontFamily(name),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
+    }
+    void ResetActionLabel(TextBlock label){
+        currentActionFont=null;
+        actionGlyphs=null;
+        label.ClearValue(TextBlock.FontFamilyProperty);
+        label.FontWeight=FontWeights.Bold;
+        label.ClearValue(UIElement.RenderTransformProperty);
+        label.ClearValue(Typography.NumeralAlignmentProperty);
+    }
+    void StyleActionLabel(TextBlock label,ActionButtonStyle style){
+        var font=L.IsJa?style.Ja:L.IsZh?style.Zh:style.En;
+        bool progress=label.Text.EndsWith("%",StringComparison.Ordinal);
+        if(progress && font!=null && font.Progress!=null)font=font.Progress;
+        // Resolve one face for the entire status, including punctuation and progress digits.
+        if(font!=currentActionFont || !CoversLabel(actionGlyphs,label.Text)){
+            ResetActionLabel(label);
+            currentActionFont=font;
+            if(font!=null)foreach(var face in ActionTypefaces(font)){
+                GlyphTypeface glyphs;
+                if(!face.TryGetGlyphTypeface(out glyphs) || !CoversLabel(glyphs,label.Text) ||
+                   !CoversLabel(glyphs,"0123456789%"))continue;
+                actionGlyphs=glyphs;
+                label.FontFamily=face.FontFamily;
+                label.FontWeight=face.Weight;
+                break;
+            }
+            label.RenderTransformOrigin=new Point(0.5,0.5);
+            label.RenderTransform=active.id=="BlueArchive_JP"?(Transform)new SkewTransform(-6,0):Transform.Identity;
+            Typography.SetNumeralAlignment(label,FontNumeralAlignment.Tabular);
+        }
+        double size=font==null?20:font.Size;
+        // Keep the type size steady as progress moves from 9% to 10% to 100%.
+        if(actionGlyphs!=null && progress){
+            var glyphs=actionGlyphs.CharacterToGlyphMap;
+            var widths=actionGlyphs.AdvanceWidths;
+            double em=label.Text.Where(c=>!Char.IsDigit(c)).Sum(c=>widths[glyphs[c]])+
+                      3*"0123456789".Max(c=>widths[glyphs[c]]);
+            double width=Btn("Play").Width-style.Margin.Left-style.Margin.Right;
+            size=Math.Min(size,(width-2)/em);
+        }
+        label.FontSize=size;
     }
     TextBlock StyleNews(TextBlock t,string role){
         if(!siteFonts||Original(role))return t;

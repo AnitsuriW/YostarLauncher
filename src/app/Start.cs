@@ -35,16 +35,38 @@ namespace YostarDesktop {
     readonly XmlLanguage japan=XmlLanguage.GetLanguage("ja-JP");
     sealed class ActionButtonStyle {
         public Thickness Margin;
-        public double FontSize=18.5,JaFontSize;
+        public ActionFont Ja,Zh,En;
         public string NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor;
         public double ShadowBlur=6,ShadowOpacity=0.85;
     }
     static readonly Dictionary<string,ActionButtonStyle> ActionStyles=new Dictionary<string,ActionButtonStyle>{
-        {"AZUPRO_JP",new ActionButtonStyle{Margin=new Thickness(110,27,38,25),FontSize=16,JaFontSize=14.5,NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor="#0A1A36",ShadowBlur=6,ShadowOpacity=0.85}},
-        {"Arknights_JP",new ActionButtonStyle{Margin=new Thickness(20,15,76,25),FontSize=25,JaFontSize=22.5,NormalColor="#070B0E",HoverColor="#00B8FF"}},
-        {"StellaSora_JP",new ActionButtonStyle{Margin=new Thickness(52,18,52,18),FontSize=28,JaFontSize=24.5,NormalColor="#233A68",HoverColor="#FFFFFF"}},
-        {"BlueArchive_JP",new ActionButtonStyle{Margin=new Thickness(34,20,34,20),FontSize=24,JaFontSize=22,NormalColor="#3B2314",HoverColor="#243F5E"}},
-        {"MajSoul_JP",new ActionButtonStyle{Margin=new Thickness(44,22,44,22),FontSize=25,JaFontSize=22.5,NormalColor="#6B2414",HoverColor="#6B2414",ShadowColor="#FFF9EC",ShadowBlur=5,ShadowOpacity=0.95}}
+        {"AZUPRO_JP",new ActionButtonStyle{
+            Margin=new Thickness(108,25,36,26),ShadowColor="#0A1A36",
+            Ja=new ActionFont(18,"Noto Serif JP","Yu Mincho","Yu Gothic"){
+                Progress=new ActionFont(17,"Yu Gothic UI","Meiryo UI","Noto Sans JP")},
+            Zh=new ActionFont(20,"Noto Serif SC","SimSun","Microsoft YaHei UI"),
+            En=new ActionFont(19,"Georgia","Cambria","Times New Roman"){
+                Progress=new ActionFont(18,"Bahnschrift SemiCondensed","Arial Narrow","Segoe UI")}}},
+        {"Arknights_JP",new ActionButtonStyle{
+            Margin=new Thickness(22,13,74,25),NormalColor="#070B0E",HoverColor="#00B8FF",
+            Ja=new ActionFont(25,"Noto Sans JP","Yu Gothic","Meiryo"){BundledRole="tab"},
+            Zh=new ActionFont(26,"Noto Sans SC","Microsoft YaHei UI","SimHei"),
+            En=new ActionFont(27,"Bahnschrift","Segoe UI"){BundledRole="date"}}},
+        {"StellaSora_JP",new ActionButtonStyle{
+            Margin=new Thickness(42,18,42,18),NormalColor="#233A68",HoverColor="#FFFFFF",
+            Ja=new ActionFont(27,"Noto Sans JP","Meiryo","Yu Gothic"),
+            Zh=new ActionFont(29,"Microsoft YaHei UI","Noto Sans SC"),
+            En=new ActionFont(29,"Segoe UI","Trebuchet MS"){BundledRole="date"}}},
+        {"BlueArchive_JP",new ActionButtonStyle{
+            Margin=new Thickness(30,20,30,20),NormalColor="#3B2314",HoverColor="#243F5E",
+            Ja=new ActionFont(25,"Yu Gothic","Meiryo","Noto Sans JP"),
+            Zh=new ActionFont(25,"Microsoft YaHei UI","Noto Sans SC"),
+            En=new ActionFont(26,"Arial Rounded MT Bold","Trebuchet MS","Segoe UI")}},
+        {"MajSoul_JP",new ActionButtonStyle{
+            Margin=new Thickness(34,20,34,20),NormalColor="#6B2414",HoverColor="#6B2414",ShadowColor="#FFF9EC",ShadowBlur=5,ShadowOpacity=0.95,
+            Ja=new ActionFont(28,"UD Digi Kyokasho N","Yu Mincho","Meiryo"){BundledRole="date",BundledWeight=FontWeights.Normal},
+            Zh=new ActionFont(30,"KaiTi","STKaiti","Noto Serif SC","Microsoft YaHei UI"),
+            En=new ActionFont(25,"Segoe Print","Trebuchet MS","Georgia")}}
     };
     BitmapSource startArt,hoverArt,actionArt,actionHoverArt;
     Game active,installDialogGame;
@@ -880,6 +902,7 @@ namespace YostarDesktop {
                 msg.Width=244;
                 msg.Padding=new Thickness(18,14,18,14);
                 msg.Margin=new Thickness(0);
+                ResetActionLabel(lbl);
                 lbl.Foreground=BrushOf("#0D1C29");
                 lbl.FontSize=18;
                 lbl.Effect=null;
@@ -891,13 +914,13 @@ namespace YostarDesktop {
         art.Source=hovered?actionHoverArt:actionArt;
         ActionButtonStyle style;
         if(!ActionStyles.TryGetValue(active.id,out style))
-            style=new ActionButtonStyle{Margin=new Thickness(36,18,36,18),FontSize=20,NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor="#000000",ShadowBlur=5,ShadowOpacity=0.65};
+            style=new ActionButtonStyle{Margin=new Thickness(36,18,36,18),ShadowColor="#000000",ShadowBlur=5,ShadowOpacity=0.65};
         msg.Background=Brushes.Transparent;
         msg.CornerRadius=new CornerRadius(0);
         msg.Width=Double.NaN;
         msg.Padding=new Thickness(0);
         msg.Margin=style.Margin;
-        lbl.FontSize=(L.IsJa && style.JaFontSize>0)?style.JaFontSize:style.FontSize;
+        StyleActionLabel(lbl,style);
         lbl.Foreground=BrushOf(hovered?style.HoverColor:style.NormalColor);
         lbl.Effect=style.ShadowColor!=null
             ? new System.Windows.Media.Effects.DropShadowEffect{
