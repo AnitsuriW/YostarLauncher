@@ -29,15 +29,22 @@ foreach ($g in $gamesList) {
     if ($retired -contains $g.id) { continue }
     $candDir = Join-Path (Split-Path $root) ($g.id + '_Gamelauncher')
     $candExe = Join-Path $candDir ($g.id + '_Gamelauncher.exe')
-    if (Test-Path -LiteralPath $candExe -PathType Leaf) {
+    if ((Test-Path -LiteralPath $candExe -PathType Leaf) -and
+        (Test-Path -LiteralPath (Join-Path $candDir 'resources/app.asar') -PathType Leaf)) {
         $source = $candDir; $sourceExe = $candExe; break
     }
 }
 if (!$source) { throw 'Missing installed *_JP_Gamelauncher directory next to YostarLauncher.' }
 $runtime = Join-Path $root 'runtime'
 New-Item -ItemType Directory -Force -Path $runtime | Out-Null
-& (Join-Path $PSScriptRoot 'icon.ps1')
-& (Join-Path $PSScriptRoot 'compile.ps1') -Target (Join-Path $runtime 'brand.tmp.exe')
+$brand = Join-Path $runtime 'brand.tmp.exe'
+if ($UseBundledLauncher) {
+    # brand.py only reads the icon, version and manifest. The release EXE already has them.
+    Copy-Item -LiteralPath (Join-Path $root 'Yostar Launcher.exe') -Destination $brand -Force
+} else {
+    & (Join-Path $PSScriptRoot 'icon.ps1')
+    & (Join-Path $PSScriptRoot 'compile.ps1') -Target $brand
+}
 foreach ($item in Get-ChildItem -LiteralPath $source -File) {
     if ($item.Extension -in '.dll','.pak','.dat','.bin','.json','.txt','.html') {
         Copy-Item -LiteralPath $item.FullName -Destination $runtime -Force

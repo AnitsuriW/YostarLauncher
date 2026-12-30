@@ -185,6 +185,7 @@ namespace YostarDesktop {
         await CheckGameSunset();
         await CheckSelfUpdater();
         await CheckOfficialLauncherDownload();
+        await CheckLauncherSetup();
         CheckInstallDialogAndButtons();
         await CheckUninstallSafetyAndFlow();
     }
@@ -588,6 +589,52 @@ namespace YostarDesktop {
         }finally{
             try{Directory.Delete(tmpDir,true);}catch{}
         }
+    }
+
+    static async Task CheckLauncherSetup(){
+        var setup=new LauncherSetup();
+        var pending=new TaskCompletionSource<bool>();
+        int starts=0;
+        Func<Task<bool>> start=()=>{starts++;return pending.Task;};
+        var first=setup.EnsureAsync(false,start);
+        if(!setup.Busy || first!=setup.EnsureAsync(true,start) || starts!=1)
+            throw new Exception("Concurrent setup was not coalesced");
+        pending.SetResult(false);
+        if(await setup.EnsureAsync(false,start) || setup.Busy || starts!=1)
+            throw new Exception("A cancelled setup was retried automatically");
+        if(!await setup.EnsureAsync(true,()=>Task.FromResult(true)))
+            throw new Exception("Explicit setup retry was blocked");
+
+        string root=Path.Combine(Store.Root,"work","yostar-id-tests","setup-"+Guid.NewGuid().ToString("N"));
+        string script=Path.Combine(root,"scripts","setup.ps1");
+        string url=LauncherSetup.DownloadUrl("setup.ps1");
+        if(!url.StartsWith("https://raw.githubusercontent.com/AnitsuriW/YostarLauncher/") ||
+           !url.EndsWith("/scripts/setup.ps1"))throw new Exception("Unexpected setup URL");
+        Func<string,Task<bool>> consent=link=>Task.FromResult(link==url);
+        Func<string,Task<byte[]>> fetch=link=>{
+            var file=link.Substring(link.IndexOf("/scripts/",StringComparison.Ordinal)+1);
+            return Task.FromResult(Encoding.UTF8.GetBytes(File.ReadAllText(Path.Combine(Store.Root,file)).Replace("\r\n","\n")));
+        };
+        try{
+            if(await LauncherSetup.EnsureScriptsAsync(root,l=>Task.FromResult(false),l=>{throw new Exception("Unapproved download");}) ||
+               Directory.Exists(root))throw new Exception("Cancellation changed files");
+            try{
+                await LauncherSetup.EnsureScriptsAsync(root,consent,l=>Task.FromResult(Encoding.UTF8.GetBytes("wrong")));
+                throw new Exception("Accepted a mismatched download");
+            }catch(InvalidDataException){}
+            if(File.Exists(script))throw new Exception("Invalid script was saved");
+            if(!await LauncherSetup.EnsureScriptsAsync(root,consent,fetch) || !File.Exists(script))
+                throw new Exception("Could not restore missing setup files");
+            Func<string,Task<bool>> noPrompt=l=>{throw new Exception("Unnecessary download prompt");};
+            if(!await LauncherSetup.EnsureScriptsAsync(root,noPrompt,fetch))
+                throw new Exception("Bundled setup files not recognized");
+            File.WriteAllText(script,"edited");
+            try{
+                await LauncherSetup.EnsureScriptsAsync(root,noPrompt,fetch);
+                throw new Exception("Accepted an altered local script");
+            }catch(InvalidDataException){}
+            if(File.ReadAllText(script)!="edited")throw new Exception("Overwrote a local change");
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
     }
 
     static void CheckInstallDialogAndButtons(){
