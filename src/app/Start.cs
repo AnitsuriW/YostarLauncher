@@ -1712,7 +1712,8 @@ namespace YostarDesktop {
             long totBytes=t!=null && t.total.HasValue?t.total.Value:(rt.LastTotal>0?rt.LastTotal:target.size);
             int pct=isChecking?0:(t!=null?Math.Min(99,t.percent):(totBytes>0?(int)Math.Min(99,(recBytes*100)/totBytes):0));
             double ratio=isChecking?0.0:(totBytes>0?Math.Max(0.0,Math.Min(1.0,(double)recBytes/totBytes)):(pct/100.0));
-            circleBg.Fill=BrushOf(predownloadBtnHovered?"#FFE75F":"#FFDD1F");
+            bool btnHover=predownloadBtnHovered || predownloadHoverPreview;
+            circleBg.Fill=BrushOf(btnHover?"#FFE75F":"#FFDD1F");
             if(isChecking){
                 glyph.Text="\uE895";
                 glyph.Foreground=BrushOf("#3F434C");
@@ -1722,7 +1723,7 @@ namespace YostarDesktop {
                 SetPredownloadIcon("resume");
                 UpdatePredownloadArc(ratio,true,"#A69024");
             }else{
-                SetPredownloadIcon(predownloadBtnHovered?"pause":"cloud");
+                SetPredownloadIcon(btnHover?"pause":"cloud");
                 UpdatePredownloadArc(ratio,true,"#FFDD1F");
             }
             btn.IsEnabled=!isChecking && !closing;
@@ -2390,6 +2391,8 @@ namespace YostarDesktop {
             string cardTitle=Text("PredownloadCardTitle").Text;
             if(Get<DrawingPath>("PredownloadArc").Data==null || pdCard.Visibility!=Visibility.Visible || Get<Border>("PredownloadFill").Width<=0 || !cardTitle.Contains("1.1.0") || cardTitle.Contains("v1.1.0"))
                 throw new Exception("PredownloadHoverCard self-test failed: title="+cardTitle);
+            if(Get<Canvas>("PredownloadIconPause").Visibility!=Visibility.Visible)
+                throw new Exception("PredownloadBtn hover must display pause icon while downloading");
             if(!Btn("Play").IsEnabled)
                 throw new Exception("Play button must stay enabled during pre-download");
             Snapshot("predownload-progress.png",1392,758);
