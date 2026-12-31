@@ -40,6 +40,7 @@ $refArgs += "/resource:$src\account\account-read.js,account-read.js"
 $refArgs += "/resource:$root\config\operator-keys.json,operator-keys.json"
 $sources = @('app/Localization.cs','app/Fonts.cs','app/Sunset.cs','app/SelfUpdate.cs','app/Start.cs','app/Content.cs','app/Artwork.cs','app/Logos.cs','app/Updates.cs','account/YostarId.cs','account/AccountPanel.cs','gacha/ArkGachaStore.cs','gacha/ArkGachaAnalysis.cs','gacha/ArkGachaAnalysisView.cs','gacha/OcrGachaAnalysis.cs','gacha/OcrGachaAnalysisView.cs','gacha/Gacha.cs','gacha/OperatorUpdate.cs','gacha/StellaCatalog.cs','gacha/StellaOcr.cs','gacha/AzuproOcr.cs','gacha/StellaGachaStore.cs','gacha/StellaGacha.cs' | ForEach-Object { Join-Path $src $_ })
 $sources += Join-Path $src 'app/LauncherSetup.cs'
+$sources += Join-Path $src 'app/Predownload.cs'
 if ($TestYostarId) {
     $sources += Join-Path $root 'tests\test_yostar_id.cs'
     $refArgs += '/main:YostarDesktop.YostarId'
@@ -59,7 +60,7 @@ try {
     $hashes = [ordered]@{}
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
-        foreach ($file in 'setup.ps1','runtime/brand.py','runtime/prepare.py','runtime/seed.py','runtime/feed-main.js','runtime/install.js') {
+        foreach ($file in 'setup.ps1','runtime/brand.py','runtime/prepare.py','runtime/seed.py','runtime/feed-main.js','runtime/install.js','runtime/predownload.js') {
             $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $file))
             $content = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n","`n")
             $hashes[$file] = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($content))).Replace('-','')

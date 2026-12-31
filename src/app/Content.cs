@@ -79,6 +79,8 @@ namespace YostarDesktop {
     public bool? GameChecked;
     public Transfer Transfer;
     public Transfer LastTransfer;
+    public PredownloadRuntime Predownload=new PredownloadRuntime();
+    public bool HasActivePredownload {get{return Predownload!=null && Predownload.Active;}}
     public bool Installing {get{return Transfer!=null;}}
     public bool Pending {get{return File.Exists(Path.Combine(Folder,".yostar-install","owner.json"));}}
     public string LauncherFolder {get{return Path.Combine(Directory.GetParent(Store.Root).FullName,id+"_Gamelauncher");}}
@@ -199,13 +201,14 @@ namespace YostarDesktop {
     public News news;
     public Social social;
     public VersionData game;
+    public PreloadData preload;
     public Dictionary<string,string> status;
     public void MergeDefaults(Content old) {
         @base=@base??old.@base;news=news??old.news;social=social??old.social;game=game??old.game;
         updated=updated??old.updated;
     }
  }
- public sealed class Base {public string launcher_background_img;}
+ public sealed class Base {public string launcher_background_img,preload_desc;}
  public sealed class VersionData {public string game_latest_version,game_lowest_version,decompression_size;}
  public sealed class Social {public bool? social_media_resource_open;public SocialLink[] social_media_resource_list;}
  public sealed class SocialLink {public string social_media_channel,jump_url;}
@@ -327,6 +330,7 @@ namespace YostarDesktop {
         g.GameChecked=value!=null && value.game!=null && VersionNumber(value.game.game_latest_version)!=null;
         if(g.GameChecked==true){
             g.Current.game=value.game;
+            g.Current.preload=value.preload;
             Save(g.LocalFile,g.Current);
         } else if(value!=null){
             value.game=null;
@@ -342,6 +346,7 @@ namespace YostarDesktop {
         }
         bool complete=value.status.Count==4 && value.status.Values.All(s=>s=="ok");
         if(value.news!=null) value.updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        if(value.game==null)value.preload=g.Current.preload;
         value.MergeDefaults(g.Current);
         value.status=null;
         var urls=(value.news.operations_banner_list??new Banner[0]).Where(b=>b!=null).Select(b=>g.ImageUrl(b.banner_img))

@@ -189,6 +189,72 @@ namespace YostarDesktop {
         CheckInstallDialogAndButtons();
         await CheckUninstallSafetyAndFlow();
         CheckProviderFreshness();
+        CheckPredownloadStateAndCache();
+    }
+
+    static void CheckPredownloadStateAndCache(){
+        string dirName=PredownloadStore.CacheDirName("1.1.0","prod/AZUPRO_JP/1.1.0");
+        string expectedHex;
+        using(var sha=System.Security.Cryptography.SHA256.Create()){
+            var bytes=sha.ComputeHash(Encoding.UTF8.GetBytes("1.1.0\0prod/AZUPRO_JP/1.1.0"));
+            expectedHex=BitConverter.ToString(bytes).Replace("-","").ToLowerInvariant().Substring(0,16);
+        }
+        if(dirName!="v-1.1.0-"+expectedHex)
+            throw new Exception("Unexpected Predownload CacheDirName: "+dirName);
+        if(PredownloadStore.ClampSpeedLimit(0)!=1 || PredownloadStore.ClampSpeedLimit(500000)!=99999 || PredownloadStore.ClampSpeedLimit(2048)!=2048)
+            throw new Exception("ClampSpeedLimit bounds check failed");
+
+        string tmpRoot=Path.Combine(Path.GetTempPath(),"yostar-predownload-test-"+Guid.NewGuid().ToString("N"));
+        try{
+            string gameDir=Path.Combine(tmpRoot,"AZUPRO_JP");
+            Directory.CreateDirectory(gameDir);
+            var rec=new PredownloadGameRecord();
+            if(!PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Fresh target should auto-prompt");
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0","1.1.0"))
+                throw new Exception("Already prompted in session must not re-prompt");
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.5",null))
+                throw new Exception("Force update must suppress predownload prompt");
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.0.2","prod/1.0.2","1.0.2","1.0.0",null))
+                throw new Exception("Target <= local must not prompt");
+
+            rec.SetIgnored("1.1.0",true);
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Ignored version must not prompt");
+            rec.SetIgnored("1.1.0",false);
+
+            rec.MarkStarted("1.1.0");
+            string cacheDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","prod/1.1.0");
+            Directory.CreateDirectory(cacheDir);
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Started version with existing cache must not auto-prompt");
+
+            if(!PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0") || Directory.Exists(cacheDir))
+                throw new Exception("DeleteCacheVersionSafe failed to delete valid cache dir");
+            if(!PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Started version with missing cache dir should recover prompt");
+
+            rec.completedVersion="1.1.0";
+            rec.completedBasis="prod/1.1.0";
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Completed version must not auto-prompt");
+
+            rec.UnmarkStarted("1.1.0");
+            rec.completedVersion=null;
+            if(!PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Cancelled version should re-prompt");
+
+            string cfgFile=Path.Combine(tmpRoot,"predownload.json");
+            var cfg=new PredownloadConfig{speedLimitEnabled=true,speedLimitKb=4096};
+            cfg.games["AZUPRO_JP"]=rec;
+            PredownloadStore.Save(cfg,cfgFile);
+            var reloaded=PredownloadStore.Load(cfgFile);
+            if(!reloaded.speedLimitEnabled || reloaded.speedLimitKb!=4096 || !reloaded.games.ContainsKey("AZUPRO_JP"))
+                throw new Exception("PredownloadConfig round-trip failed");
+            PredownloadStore.Load();
+        }finally{
+            try{if(Directory.Exists(tmpRoot))Directory.Delete(tmpRoot,true);}catch{}
+        }
     }
 
     static void CheckProviderFreshness(){

@@ -290,7 +290,45 @@
       <Border Grid.ColumnSpan="2" BorderThickness="1" BorderBrush="#27FFFFFF" CornerRadius="15" IsHitTestVisible="False"/>
      </Grid>
     </Grid>
-    <Grid Name="PlayHost" Grid.Column="2" VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="Transparent">
+    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Right">
+     <Grid Name="PredownloadBtnHost" VerticalAlignment="Bottom" Margin="0,0,14,7" Visibility="Collapsed">
+      <Button Name="PredownloadBtn" Width="58" Height="58" Cursor="Hand" Padding="0">
+       <Button.Template>
+        <ControlTemplate TargetType="Button">
+         <Grid Background="Transparent" Name="Face">
+          <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+         </Grid>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value=".78"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Face" Property="Opacity" Value=".5"/></Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate>
+       </Button.Template>
+       <Grid Width="58" Height="58">
+        <Ellipse Name="PredownloadProgressTrack" Width="55" Height="55" Stroke="#9916181C" StrokeThickness="3" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Path Name="PredownloadArc" Stroke="#FFDD1F" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Viewbox Width="48" Height="48" Effect="{StaticResource Lift}">
+         <Canvas Width="48" Height="48">
+          <Ellipse Name="PredownloadCircleBg" Width="48" Height="48" Fill="#FFDD1F"/>
+          <Canvas Name="PredownloadIconCloud" Width="48" Height="48">
+           <Path Fill="#3F434C" Data="M32.8742 18.1484C32.0779 14.0615 28.3746 11 24.0001 11C19.6288 11 15.9287 14.0566 15.1259 18.1467C12.5259 19.1494 10.8441 21.6584 11.0114 24.4745C11.2113 27.8529 14.1623 30.5 17.7292 30.5C18.6267 30.5 19.3542 29.7725 19.3542 28.875C19.3542 27.9775 18.6267 27.25 17.7292 27.25C15.9108 27.25 14.3524 25.9191 14.2549 24.2811C14.1623 22.7195 15.2576 21.3464 16.8614 21.0149L18.1484 20.6801L18.2281 19.4467C18.4166 16.5315 20.9532 14.25 24.0001 14.25C27.0469 14.25 29.5836 16.5315 29.7721 19.4338L29.9183 20.763L31.1403 21.0149C32.7426 21.3464 33.8378 22.7195 33.7452 24.2828C33.6477 25.9191 32.0893 27.25 30.271 27.25C29.3735 27.25 28.646 27.9775 28.646 28.875C28.646 29.7725 29.3735 30.5 30.271 30.5C33.8378 30.5 36.7888 27.8529 36.9887 24.4745C37.1561 21.66 35.4742 19.151 32.8742 18.1484Z"/>
+           <Path Fill="#3F434C" Data="M25.9891 31.2507L25.6251 31.6147V22.375C25.6251 21.4775 24.8975 20.75 24.0001 20.75C23.1026 20.75 22.3751 21.4775 22.3751 22.375V31.6147L22.0111 31.2507C21.6006 30.8403 21.0024 30.68 20.4417 30.8302C19.881 30.9805 19.443 31.4184 19.2928 31.9791C19.1426 32.5398 19.3029 33.138 19.7133 33.5485L22.5733 36.4085C22.9016 36.7368 23.3192 36.8944 23.7466 36.948C23.8327 36.9626 23.9107 37 24.0001 37C24.1138 37 24.2129 36.9578 24.3186 36.935C24.7216 36.87 25.1148 36.7189 25.4268 36.4085L28.2868 33.5485C28.6973 33.138 28.8576 32.5398 28.7073 31.9791C28.5571 31.4184 28.1192 30.9805 27.5585 30.8302C26.9978 30.68 26.3995 30.8403 25.9891 31.2507Z"/>
+          </Canvas>
+          <Canvas Name="PredownloadIconPause" Width="48" Height="48" Visibility="Collapsed">
+           <Path Fill="#3F434C" Data="M19 15H18C16.8954 15 16 15.8954 16 17V31C16 32.1046 16.8954 33 18 33H19C20.1046 33 21 32.1046 21 31V17C21 15.8954 20.1046 15 19 15Z"/>
+           <Path Fill="#3F434C" Data="M30 15H29C27.8954 15 27 15.8954 27 17V31C27 32.1046 27.8954 33 29 33H30C31.1046 33 32 32.1046 32 31V17C32 15.8954 31.1046 15 30 15Z"/>
+          </Canvas>
+          <Path Name="PredownloadIconResume" Fill="#3F434C" Visibility="Collapsed" Data="M32.5038 25.6641L20.1094 33.9271C19.1903 34.5398 17.9486 34.2914 17.3359 33.3724C17.1169 33.0438 17 32.6578 17 32.263L17 15.737C17 14.6325 17.8954 13.737 19 13.737C19.3948 13.737 19.7809 13.8539 20.1094 14.0729L32.5038 22.3359C33.4229 22.9486 33.6713 24.1903 33.0585 25.1094C32.9121 25.3291 32.7236 25.5176 32.5038 25.6641Z"/>
+          <Path Name="PredownloadIconCheck" Fill="#3F434C" Visibility="Collapsed" Data="M14.1862 24.0637C15.1381 23.1118 16.5777 22.9824 17.529 23.7192L17.7394 23.9046L21.1308 27.2985L30.4143 18.018C31.3662 17.0661 32.8058 16.9367 33.7571 17.6735L33.9675 17.8589C34.8378 18.7292 34.8385 20.163 34.0134 21.1842L33.8084 21.4121L22.6714 32.549C21.7195 33.5009 20.2799 33.6303 19.3286 32.8935L19.1182 32.7081L14.0271 27.617C13.0898 26.6797 13.161 25.0889 14.1862 24.0637Z"/>
+          <Grid Name="PredownloadIconGlyphHost" Width="48" Height="48" Visibility="Collapsed">
+           <TextBlock Name="PredownloadBtnGlyph" FontFamily="Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+         </Canvas>
+        </Viewbox>
+       </Grid>
+      </Button>
+     </Grid>
+     <Grid Name="PlayHost" VerticalAlignment="Bottom" HorizontalAlignment="Right" Background="Transparent">
      <Button Name="Play" Width="264" Height="84" Margin="0,0,0,-6" Padding="0" Effect="{StaticResource Shadow}">
       <Button.Template>
        <ControlTemplate TargetType="Button">
@@ -316,6 +354,7 @@
       </Grid>
      </Button>
     </Grid>
+    </StackPanel>
    </Grid>
    <Border Name="DownloadCard" Width="312" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,30,108"
            Background="#EB1C1E22" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="12"
@@ -373,6 +412,60 @@
         <TextBlock Name="DownloadEta" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Center"/>
        </StackPanel>
       </Grid>
+     </StackPanel>
+    </StackPanel>
+   </Border>
+   <Border Name="PredownloadHoverCard" Width="312" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,181,112"
+           Background="#EB1C1E22" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="12"
+           Effect="{StaticResource Lift}" Visibility="Collapsed">
+    <StackPanel>
+     <Border BorderBrush="#1FFFFFFF" BorderThickness="0,0,0,1" Padding="18,12,14,11">
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <TextBlock Name="PredownloadCardTitle" Foreground="White" FontSize="14.5" FontWeight="SemiBold"
+                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+       <Button Grid.Column="1" Name="PredownloadCancelBtn" Cursor="Hand" Background="Transparent" BorderThickness="0"
+               Padding="8,2" Foreground="#A1A6B0" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
+      </Grid>
+     </Border>
+     <StackPanel Margin="18,13,18,14">
+      <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+       <TextBlock Name="PredownloadPercentText" Foreground="#FFDD1F" FontSize="22" FontWeight="Bold" VerticalAlignment="Bottom" LineHeight="24"/>
+       <TextBlock Name="PredownloadSizeText" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Bottom" Margin="8,0,0,2"/>
+      </StackPanel>
+      <Border Name="PredownloadTrack" Height="8" CornerRadius="4" Background="#2E3136" ClipToBounds="True" Margin="0,0,0,12">
+       <Grid>
+        <Border>
+         <Border.Background>
+          <DrawingBrush TileMode="Tile" Viewport="0,0,8,8" ViewportUnits="Absolute">
+           <DrawingBrush.Drawing>
+            <GeometryDrawing Brush="#18FFFFFF" Geometry="M0,8 L3,8 L8,0 L5,0 Z"/>
+           </DrawingBrush.Drawing>
+          </DrawingBrush>
+         </Border.Background>
+        </Border>
+        <Border Name="PredownloadFill" HorizontalAlignment="Left" Height="8" Width="0" CornerRadius="4">
+         <Border.Background>
+          <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+           <GradientStop Color="#F2BE00" Offset="0"/>
+           <GradientStop Color="#FFE548" Offset="1"/>
+          </LinearGradientBrush>
+         </Border.Background>
+        </Border>
+       </Grid>
+      </Border>
+      <Grid>
+       <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <Path Width="11" Height="14" Stretch="Uniform" Fill="#9A9FA8" VerticalAlignment="Center" Margin="0,0,6,0" Data="M7,0 L0,8.5 H5 L3.8,15 L11.5,6.2 H6.3 Z"/>
+        <TextBlock Name="PredownloadSpeedText" Foreground="#B4B8C0" FontSize="12.5" VerticalAlignment="Center"/>
+       </StackPanel>
+       <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+        <Path Width="13" Height="13" Stretch="Uniform" Stroke="#9A9FA8" StrokeThickness="1.4" Fill="Transparent" VerticalAlignment="Center" Margin="0,0,6,0" Data="M7,1 A6,6 0 1 1 6.99,1 Z M7,3.6 V7.2 L9.5,8.7"/>
+        <TextBlock Name="PredownloadEtaText" Foreground="#B4B8C0" FontSize="12.5" VerticalAlignment="Center"/>
+       </StackPanel>
+      </Grid>
+      <TextBlock Name="PredownloadCardHint" Foreground="#8C9099" FontSize="11.5" Margin="0,9,0,0"/>
      </StackPanel>
     </StackPanel>
    </Border>
@@ -506,6 +599,16 @@
         <StackPanel>
          <CheckBox Name="Online" Content="联网同步与检查更新"/>
          <TextBlock Name="OnlineHint" Style="{StaticResource Hint}" Text="自动同步官方公告和活动图片，检查游戏及官方启动器版本"/>
+         <Border Height="1" Background="#3C3C3F" Margin="0,14,0,12"/>
+         <TextBlock Name="PredownloadLimitTitle" Foreground="White" FontSize="13" Margin="0,0,0,8" Text="预下载速度限制"/>
+         <StackPanel Name="PredownloadLimitRow" Orientation="Horizontal" VerticalAlignment="Center">
+          <RadioButton Name="PredownloadUnlimited" GroupName="PredownloadSpeed" Foreground="#D5D5D7" VerticalAlignment="Center" Margin="0,0,18,0" Content="不限速"/>
+          <RadioButton Name="PredownloadLimited" GroupName="PredownloadSpeed" Foreground="#D5D5D7" VerticalAlignment="Center" Margin="0,0,10,0" Content="限速"/>
+          <TextBox Name="PredownloadLimitInput" Width="76" Height="28" MaxLength="5" Background="#16161A" Foreground="White"
+                   CaretBrush="White" BorderBrush="#3E3E44" BorderThickness="1" Padding="8,0" VerticalContentAlignment="Center"
+                   HorizontalContentAlignment="Right" FontSize="12.5"/>
+          <TextBlock Text="KB/s" Foreground="#A1A1A6" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"/>
+         </StackPanel>
         </StackPanel>
        </GroupBox>
        <GroupBox Name="LogoGroup" Header="游戏 Logo">
@@ -749,6 +852,127 @@
      </Grid>
      <TextBlock Name="InstallErrorText" Foreground="#FF7B73" FontSize="12.5" LineHeight="18" TextWrapping="Wrap"
                 Margin="2,10,0,0" Visibility="Collapsed"/>
+    </StackPanel>
+   </Border>
+  </Grid>
+  <Grid Name="PredownloadDialog" Background="#7A000000" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+   <Grid.Resources>
+    <Style TargetType="CheckBox">
+     <Setter Property="Cursor" Value="Hand"/>
+     <Setter Property="Foreground" Value="#D5D5D7"/>
+     <Setter Property="FontSize" Value="13"/>
+     <Setter Property="HorizontalAlignment" Value="Left"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="CheckBox">
+        <StackPanel Orientation="Horizontal" Background="Transparent">
+         <Border Name="Box" Width="16" Height="16" Background="#595959" CornerRadius="4">
+          <Path Name="Tick" Visibility="Hidden" Data="M3,8 L7,11.5 L13,4.5" Stroke="#202022" StrokeThickness="2" StrokeLineJoin="Round"/>
+         </Border>
+         <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
+        </StackPanel>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsChecked" Value="True">
+          <Setter TargetName="Box" Property="Background" Value="#E4E4E4"/>
+          <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+         </Trigger>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".8"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+    <Style x:Key="PredownloadAccent" TargetType="Button">
+     <Setter Property="Cursor" Value="Hand"/>
+     <Setter Property="MinWidth" Value="96"/>
+     <Setter Property="Height" Value="36"/>
+     <Setter Property="Padding" Value="18,0"/>
+     <Setter Property="FontSize" Value="13"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Button">
+        <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".9"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".76"/></Trigger>
+         <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Body" Property="Opacity" Value=".5"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+    <Style x:Key="PredownloadLink" TargetType="Button">
+     <Setter Property="Cursor" Value="Hand"/>
+     <Setter Property="Background" Value="Transparent"/>
+     <Setter Property="BorderThickness" Value="0"/>
+     <Setter Property="Padding" Value="4,1"/>
+     <Setter Property="Template">
+      <Setter.Value>
+       <ControlTemplate TargetType="Button">
+        <Border x:Name="Body" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
+         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        </Border>
+        <ControlTemplate.Triggers>
+         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Body" Property="Background" Value="#1FFFFFFF"/></Trigger>
+         <Trigger Property="IsPressed" Value="True"><Setter TargetName="Body" Property="Opacity" Value=".72"/></Trigger>
+        </ControlTemplate.Triggers>
+       </ControlTemplate>
+      </Setter.Value>
+     </Setter>
+    </Style>
+   </Grid.Resources>
+   <Border Name="PredownloadDialogCard" Width="540" HorizontalAlignment="Center" VerticalAlignment="Center"
+           Background="#1B1B1F" CornerRadius="16" BorderThickness="1" BorderBrush="#3C3C42" Padding="24,22"
+           Effect="{StaticResource Shadow}">
+    <StackPanel>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Name="PredownloadDialogClose" Style="{StaticResource Tool}" Width="30" Height="30" FontSize="12"
+              Foreground="#B5B6BC" Content="&#xE8BB;" VerticalAlignment="Center"/>
+      <Border Width="36" Height="36" CornerRadius="18" Background="#26FFDE22" Margin="0,0,12,0" VerticalAlignment="Center">
+       <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="#FFDE22" Text="&#xE896;"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+       <TextBlock Name="PredownloadDialogTitle" FontSize="16" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center"/>
+       <Border Background="#26282E" BorderBrush="#3C3F47" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+        <TextBlock Name="PredownloadDialogVersion" Foreground="#FFDE22" FontSize="12" FontWeight="SemiBold"/>
+       </Border>
+      </StackPanel>
+     </DockPanel>
+     <Border Background="#131317" BorderBrush="#2D2D33" BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0,16,0,0">
+      <StackPanel>
+       <TextBlock Name="PredownloadNoDownloadText" Foreground="#45D483" FontSize="13.5" TextWrapping="Wrap" Visibility="Collapsed"/>
+       <StackPanel Name="PredownloadInfoStack">
+        <TextBlock Name="PredownloadNoticeText" Foreground="#D2D3D8" FontSize="13" LineHeight="20" TextWrapping="Wrap"/>
+        <Button Name="PredownloadOpenLimit" Style="{StaticResource PredownloadLink}" HorizontalAlignment="Left"
+                Foreground="#6CCFFF" FontSize="12.5" Margin="-4,4,0,12"/>
+        <DockPanel Margin="0,0,0,6">
+         <TextBlock Name="PredownloadRequiredLabel" Foreground="#9A9FA8" FontSize="13" Width="136"/>
+         <TextBlock Name="PredownloadRequiredSpace" Foreground="White" FontSize="13" FontWeight="SemiBold"/>
+        </DockPanel>
+        <DockPanel>
+         <TextBlock Name="PredownloadFreeLabel" Foreground="#9A9FA8" FontSize="13" Width="136"/>
+         <TextBlock Name="PredownloadFreeSpace" Foreground="#B4B8C0" FontSize="13" TextWrapping="Wrap"/>
+        </DockPanel>
+        <TextBlock Name="PredownloadCleanupHint" Foreground="#8C9099" FontSize="11.5" LineHeight="17" TextWrapping="Wrap" Margin="0,12,0,0"/>
+       </StackPanel>
+       <StackPanel Name="PredownloadDialogErrorRow" Orientation="Horizontal" Margin="0,10,0,0" Visibility="Collapsed">
+        <TextBlock Name="PredownloadDialogErrorText" Foreground="#FF7B73" FontSize="12.5" TextWrapping="Wrap" MaxWidth="360" VerticalAlignment="Center"/>
+        <Button Name="PredownloadRetryPlan" Style="{StaticResource PredownloadLink}" Foreground="#6CCFFF" FontSize="12.5" Margin="8,0,0,0" VerticalAlignment="Center"/>
+       </StackPanel>
+      </StackPanel>
+     </Border>
+     <DockPanel Margin="0,20,0,0">
+      <Button DockPanel.Dock="Left" Name="PredownloadWhatIs" Style="{StaticResource PredownloadLink}" Foreground="#6CCFFF"
+              FontSize="12.5" VerticalAlignment="Center" Visibility="Collapsed"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+       <CheckBox Name="PredownloadIgnoreCheck" Margin="0,0,16,0" VerticalAlignment="Center"/>
+       <Button Name="PredownloadStartBtn" Style="{StaticResource PredownloadAccent}" Background="#FFDE22" Foreground="#17171B"/>
+      </StackPanel>
+     </DockPanel>
     </StackPanel>
    </Border>
   </Grid>

@@ -369,6 +369,110 @@ namespace YostarDesktop {
                 try{File.Delete(file);}catch(IOException){}
         }
     }
+    public static void UpdatePredownloadSpeedLimit(Game g,int speedLimitKb){
+        if(g==null || g.Predownload==null || String.IsNullOrEmpty(g.Predownload.LimitFile))return;
+        try{
+            string val=speedLimitKb>0?PredownloadStore.ClampSpeedLimit(speedLimitKb).ToString(CultureInfo.InvariantCulture):"0";
+            string tmp=g.Predownload.LimitFile+".new";
+            File.WriteAllText(tmp,val);
+            if(File.Exists(g.Predownload.LimitFile))File.Replace(tmp,g.Predownload.LimitFile,null);
+            else File.Move(tmp,g.Predownload.LimitFile);
+        }catch(Exception){}
+    }
+    public static async Task PausePredownloadAndWaitAsync(Game g){
+        if(g==null || g.Predownload==null || !g.Predownload.Active)return;
+        try{g.Predownload.Transfer.Pause();}catch{}
+        for(int i=0;i<60;i++){
+            if(!g.Predownload.Active)return;
+            await Task.Delay(150);
+        }
+    }
+    public static async Task<PredownloadPlan> PlanPredownloadAsync(Game g,PreloadData target,CancellationToken ct){
+        if(g==null || target==null || !g.HasProvider)return null;
+        var profile=Path.Combine(Profile,"predownload-plan",g.id);
+        string request=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json");
+        string result=request+".result";
+        var start=Provider(g,profile,result);
+        start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
+        Save(request,new{
+            mode="plan",
+            g.id,
+            folder=g.Folder,
+            version=target.version,
+            basis=target.basis,
+            descriptionUrl=target.description_url??"",
+            parent=Process.GetCurrentProcess().Id
+        });
+        try{
+            using(var proc=Process.Start(start)){
+                if(proc==null)return null;
+                while(!proc.HasExited){
+                    if(ct.IsCancellationRequested){
+                        try{proc.Kill();}catch{}
+                        return null;
+                    }
+                    await Task.Delay(200).ConfigureAwait(false);
+                }
+                return Read<PredownloadPlan>(result);
+            }
+        }catch(Exception){
+            return null;
+        }finally{
+            foreach(var file in new[]{request,result,result+".new"})
+                try{File.Delete(file);}catch(IOException){}
+        }
+    }
+    public static async Task<Transfer> RunPredownloadAsync(Game g,PreloadData target,int speedLimitKb,Action changed){
+        var profile=Path.Combine(Profile,"predownload-run",g.id);
+        string request=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json");
+        string result=request+".result",pause=request+".pause",limit=request+".limit";
+        var start=Provider(g,profile,result);
+        start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
+        Save(request,new{
+            mode="download",
+            g.id,
+            folder=g.Folder,
+            version=target.version,
+            basis=target.basis,
+            descriptionUrl=target.description_url??"",
+            speedLimitKb=speedLimitKb>0?PredownloadStore.ClampSpeedLimit(speedLimitKb):0,
+            parent=Process.GetCurrentProcess().Id
+        });
+        g.Predownload.LimitFile=limit;
+        g.Predownload.ActiveVersion=target.version;
+        g.Predownload.ActiveBasis=target.basis;
+        g.Predownload.Status="checking";
+        g.Predownload.ErrorReason=null;
+        g.Predownload.Transfer=new Transfer{state="checking",PauseFile=pause,version=target.version};
+        var watch=Stopwatch.StartNew();
+        var tracker=new TransferSpeedTracker();
+        try{
+            if(changed!=null)changed();
+            using(var proc=Process.Start(start)){
+                while(!proc.HasExited){
+                    await Task.Delay(350);
+                    var progress=Read<Transfer>(result);
+                    if(progress==null || g.Predownload.Transfer.state=="pausing")continue;
+                    progress.PauseFile=pause;
+                    tracker.Update(progress,watch.Elapsed.TotalSeconds);
+                    g.Predownload.Transfer=progress;
+                    g.Predownload.Status=progress.state=="downloading"?"downloading":"checking";
+                    if(progress.received.HasValue)g.Predownload.LastReceived=progress.received.Value;
+                    if(progress.total.HasValue)g.Predownload.LastTotal=progress.total.Value;
+                    if(changed!=null)changed();
+                }
+                var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(Read<Transfer>(result)??new Transfer{state="error"});
+                if(finalResult.received.HasValue)g.Predownload.LastReceived=finalResult.received.Value;
+                if(finalResult.total.HasValue)g.Predownload.LastTotal=finalResult.total.Value;
+                return finalResult;
+            }
+        }finally{
+            g.Predownload.Transfer=null;
+            g.Predownload.LimitFile=null;
+            foreach(var file in new[]{request,result,pause,limit,limit+".new",result+".new"})
+                try{File.Delete(file);}catch(IOException){}
+        }
+    }
     static bool IsDiskFull(IOException ex){
         int code=ex.HResult & 0xFFFF;
         return code==0x70 || code==0x27;
@@ -508,8 +612,8 @@ namespace YostarDesktop {
             cts.Dispose();
         }
     }
-    public const int ProviderSchemaVersion=2;
-    static readonly string[] ProviderScriptFiles=new[]{"scripts/runtime/prepare.py","scripts/runtime/feed-main.js","scripts/runtime/install.js"};
+    public const int ProviderSchemaVersion=3;
+    static readonly string[] ProviderScriptFiles=new[]{"scripts/runtime/prepare.py","scripts/runtime/feed-main.js","scripts/runtime/install.js","scripts/runtime/predownload.js"};
     static readonly DateTime UnixEpochUtc=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
     public static string ComputeProviderScriptHash(string rootDir=null){
         string root=rootDir??Root;
