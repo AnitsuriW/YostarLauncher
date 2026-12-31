@@ -777,8 +777,8 @@ namespace YostarDesktop {
         var launcher=Store.CheckLauncher(g);
         if(active==g){Status();PlayState();}
         try{
-            if(!g.HasProvider && g.HasOfficialLauncher && await EnsureRuntimeAsync(g,false))
-                await Store.PrepareProviderAsync(g);
+            if(g.HasOfficialLauncher && !Store.IsProviderUpToDate(g) && await EnsureRuntimeAsync(g,false))
+                await Store.PrepareProviderAsync(g,true);
             await Store.Refresh(g,versionsOnly,()=>{if(active==g&&!closing)PlayState();});
         }
         catch(Exception){g.GameChecked=false;g.Status=L.T("官方内容暂不可用 · 显示缓存","公式コンテンツは一時利用不可 · キャッシュを表示","Official content temporarily unavailable · Showing cache");}
@@ -1245,9 +1245,9 @@ namespace YostarDesktop {
         if(!g.HasOfficialLauncher){DownloadOfficialLauncherFlow(g);return;}
         try {
             if(!await EnsureRuntimeAsync(g,true) || active!=g || !Store.Config.online)return;
-            if(!g.HasProvider){
-                bool prepared=await Store.PrepareProviderAsync(g);
-                if(!prepared){
+            if(!Store.IsProviderUpToDate(g)){
+                bool prepared=await Store.PrepareProviderAsync(g,true);
+                if(!prepared && !g.HasProvider){
                     bool openOfficial=await ShowAppDialogAsync(
                         L.AppName,
                         L.T("已检测到官方启动器，但本地同步组件尚未就绪。是否直接打开官方启动器进行下载或更新？",

@@ -86,9 +86,10 @@ namespace YostarDesktop {
     public string LauncherAsar {get{return Path.Combine(LauncherFolder,"resources","app.asar");}}
     public bool HasOfficialLauncher {get{return File.Exists(LauncherExe) && File.Exists(LauncherAsar);}}
     public string ProviderExe {get{return Path.Combine(Store.Root,"providers",id,"Content.exe");}}
+    public string ProviderPackageFile {get{return Path.Combine(Store.Root,"providers",id,"resources","app","package.json");}}
+    public string ProviderDisplayFile {get{return Path.Combine(Store.Root,"providers",id,"resources","app","out","main","display.js");}}
     // prepare.py links Content.exe first and writes package.json last.
-    public bool HasProvider {get{return HasOfficialLauncher && File.Exists(ProviderExe) &&
-        File.Exists(Path.Combine(Store.Root,"providers",id,"resources","app","package.json"));}}
+    public bool HasProvider {get{return HasOfficialLauncher && File.Exists(ProviderExe) && File.Exists(ProviderPackageFile);}}
     public bool PendingLauncher {get{return LastTransfer!=null && LastTransfer.IsLauncherInstaller && LastTransfer.state=="paused";}}
     public bool Busy,Uninstalling;
     public DateTime Checked;
@@ -181,6 +182,8 @@ namespace YostarDesktop {
     }
  }
  public sealed class Install { public string tag,name,version,gameUninstallScript; public string[] @params; }
+ public sealed class ProviderPackage {public string version;public ProviderMeta yostarProvider;}
+ public sealed class ProviderMeta {public int schema;public long sourceSize,sourceMtime;public string scriptHash;}
  public sealed class Settings {
     public Dictionary<string,string> logoModes=new Dictionary<string,string>();
     public string selected="Arknights_JP";
@@ -318,6 +321,9 @@ namespace YostarDesktop {
     }
     public static async Task Refresh(Game g,bool versionsOnly,Action versionChanged) {
         Content value=await Fetch(g,versionsOnly);
+        if(value!=null && value.status!=null && value.status.ContainsKey("startup") && g.HasOfficialLauncher){
+            if(await PrepareProviderAsync(g,true))value=await Fetch(g,versionsOnly);
+        }
         g.GameChecked=value!=null && value.game!=null && VersionNumber(value.game.game_latest_version)!=null;
         if(g.GameChecked==true){
             g.Current.game=value.game;

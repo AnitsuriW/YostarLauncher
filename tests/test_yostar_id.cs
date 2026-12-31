@@ -188,6 +188,56 @@ namespace YostarDesktop {
         await CheckLauncherSetup();
         CheckInstallDialogAndButtons();
         await CheckUninstallSafetyAndFlow();
+        CheckProviderFreshness();
+    }
+
+    static void CheckProviderFreshness(){
+        string expectedHash=Store.ComputeProviderScriptHash(Store.Root);
+        if(String.IsNullOrEmpty(expectedHash) || expectedHash.Length!=64 ||
+           !expectedHash.All(c=>(c>='0' && c<='9') || (c>='a' && c<='f')))
+            throw new Exception("ComputeProviderScriptHash returned invalid SHA-256 hex: "+expectedHash);
+        string tmpDir=Path.Combine(Path.GetTempPath(),"yostar-provider-test-"+Guid.NewGuid().ToString("N"));
+        try{
+            Directory.CreateDirectory(tmpDir);
+            string asarPath=Path.Combine(tmpDir,"app.asar");
+            string displayPath=Path.Combine(tmpDir,"display.js");
+            string pkgPath=Path.Combine(tmpDir,"package.json");
+            File.WriteAllBytes(asarPath,new byte[]{1,2,3,4,5,6,7,8});
+            File.WriteAllText(displayPath,"// display");
+            var asarInfo=new FileInfo(asarPath);
+            long mtime=(long)Math.Floor((asarInfo.LastWriteTimeUtc-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds);
+
+            Store.Save(pkgPath,new{name="test",version="1.9.2",main="out/main/index.js"});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Legacy package.json without yostarProvider must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion-1,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=expectedHash}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched provider schema must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length+1,sourceMtime=mtime,scriptHash=expectedHash}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched sourceSize must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime-1,scriptHash=expectedHash}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched sourceMtime must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=new string('0',64)}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched scriptHash must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=expectedHash}});
+            if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Fresh matching provider metadata should be up to date");
+        }finally{
+            try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch{}
+        }
     }
 
     static void CheckStellaOcrAndStore(){

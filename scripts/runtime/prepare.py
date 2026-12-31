@@ -1,7 +1,9 @@
 """Prepare windowless public-content copies locally, leaving all publisher installs intact."""
 from pathlib import Path
+import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import sys
@@ -9,6 +11,57 @@ _script_dir = str(Path(__file__).resolve().parent)
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 from seed import Package, ROOT, retired_games
+
+PROVIDER_SCHEMA = 2
+FORBIDDEN = ('log.aliyuncs.com','/api/open/api/config','/api/launcher/advanced/config',
+             'reportDeviceInfo','startThreads()', 'putLogs(', 'createWorkerLogReporter')
+SCRIPT_FILES = ('scripts/runtime/prepare.py', 'scripts/runtime/feed-main.js', 'scripts/runtime/install.js')
+
+def script_fingerprint(root=None):
+    base = Path(root) if root is not None else ROOT
+    h = hashlib.sha256()
+    for rel in SCRIPT_FILES:
+        h.update(rel.encode('utf-8'))
+        h.update(b'\x00')
+        h.update((base / rel).read_bytes())
+        h.update(b'\x00')
+    return h.hexdigest()
+
+def pkg_has_file(pkg, rel_path):
+    node = {'files': pkg.files}
+    for piece in rel_path.split('/'):
+        files = node.get('files') if isinstance(node, dict) else None
+        if not isinstance(files, dict) or piece not in files:
+            return False
+        node = files[piece]
+    return isinstance(node, dict) and 'offset' in node
+
+def collect_local_chunks(pkg, entry_code, tag):
+    pattern = re.compile(r"""(?<!\.)\brequire\(\s*['"](\.[^'"]+)['"]\s*\)""")
+    queue = [('', entry_code)]
+    chunks = {}
+    while queue:
+        base_dir, src = queue.pop(0)
+        for match in pattern.finditer(src):
+            spec = match.group(1)
+            rel = posixpath.normpath(posixpath.join(base_dir, spec))
+            if rel.startswith('..') or rel.startswith('/') or rel in ('.', ''):
+                raise RuntimeError(f'Unsafe relative require {spec} in {tag}')
+            candidates = [rel] if rel.endswith('.js') else [rel + '.js', rel]
+            cand = next((c for c in candidates if pkg_has_file(pkg, 'out/main/' + c)), None)
+            if cand is None:
+                raise RuntimeError(f'Missing local chunk {spec} in {tag}')
+            if cand in chunks:
+                continue
+            raw = pkg.read('out/main/' + cand)
+            text = raw.decode('utf-8')
+            if 'new node_worker_threads.Worker(' in text or 'new worker_threads.Worker(' in text:
+                raise RuntimeError(f'Unexpected background worker in chunk {cand}: {tag}')
+            if any(item in text for item in FORBIDDEN):
+                raise RuntimeError(f'Unexpected telemetry code in chunk {cand}: {tag}')
+            chunks[cand] = raw
+            queue.append((posixpath.dirname(cand), text))
+    return chunks
 
 def link(source, target):
     if target.exists() and os.path.samefile(source,target):
@@ -35,53 +88,56 @@ def metadata_writer(pkg, code):
 def build(tag):
     original = ROOT.parent/(tag+'_Gamelauncher')/'resources/app.asar'
     pkg = Package(original)
-    version = json.loads(pkg.read('package.json'))['version']
-    runtime = ROOT/'runtime'
-    dest = ROOT/'providers'/tag
-    app = dest/'resources/app'
-    main = app/'out/main'
-    main.mkdir(parents=True,exist_ok=True)
-    (dest/'locales').mkdir(exist_ok=True)
-    for f in runtime.iterdir():
-        if f.is_file():
-            link(f,dest/('Content.exe' if f.name=='Desktop.exe' else f.name))
-    for f in (runtime/'locales').glob('*.pak'):
-        link(f,dest/'locales'/f.name)
-    code = pkg.read('out/main/index.js').decode()
-    boundary = code.rfind('\nsystem();')
-    if boundary < 0 or 'const Axios = axios.create(' not in code:
-        raise RuntimeError('Unsupported launcher version: '+tag)
-    # Exclude the entire startup sequence (tray, telemetry, updates and game window).
-    code = code[:boundary]+'\n'
-    code,n = re.subn(r'const workerLogger = CreateLogger\(\{[^;]*?\}\);',
-                     'const workerLogger = {postMessage() {}, on() {}};',code)
-    if n != 1: raise RuntimeError('Unrecognized logger: '+tag)
-    code = code.replace('const workerDownloader = CreateDownloader({});',
-                        'const workerDownloader = {on() {}, postMessage() {}};')
-    # The display copy ships without the publisher's workers. Disable every
-    # corresponding factory as well, including the old Mahjong Soul variant.
-    code = re.sub(r'new (?:node_)?worker_threads\.Worker\(require\.resolve\("[^"]+"\), options\)',
-                  'null',code)
-    code = code.replace('new worker_threads.Worker(workerInfo.worker.constructor.name)','null')
-    if 'new node_worker_threads.Worker(' in code or 'new worker_threads.Worker(' in code:
-        raise RuntimeError('Unexpected background worker: '+tag)
-    code = re.sub(r'^(?:async )?function (?:createWorkerLogReporter|startThreads|reportDeviceInfo|CreateLogReporter)\([^\n]*\n.*?^}\r?\n',
-                  '',code,flags=re.M|re.S)
-    code = re.sub(r'^const requestLogger(?:Config)? = async \(\) => \{\r?\n.*?^};\r?\n',
-                  '',code,flags=re.M|re.S)
-    forbidden = ('log.aliyuncs.com','/api/open/api/config','/api/launcher/advanced/config',
-                 'reportDeviceInfo','startThreads()', 'putLogs(', 'createWorkerLogReporter')
-    if any(item in code for item in forbidden):
-        raise RuntimeError('Unexpected telemetry code in display module: '+tag)
-    for name in pkg.files['out']['files']['main']['files']:
-        if re.fullmatch(r'(types|constant|config)-[\w-]+\.js',name):
-            (main/name).write_bytes(pkg.read('out/main/'+name))
-    dependency = 'module.paths.unshift('+json.dumps(str(original/'node_modules'))+');\n'
-    tail = (ROOT/'scripts/runtime/feed-main.js').read_text('utf8')
-    writer = metadata_writer(pkg,code)
-    shutil.copyfile(ROOT/'scripts/runtime/install.js',main/'install.js')
-    (main/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
-    (main/'index.js').write_text("""const {app,dialog}=require('electron')
+    try:
+        version = json.loads(pkg.read('package.json'))['version']
+        runtime = ROOT/'runtime'
+        dest = ROOT/'providers'/tag
+        app = dest/'resources/app'
+        main = app/'out/main'
+        main.mkdir(parents=True,exist_ok=True)
+        (dest/'locales').mkdir(exist_ok=True)
+        for f in runtime.iterdir():
+            if f.is_file():
+                link(f,dest/('Content.exe' if f.name=='Desktop.exe' else f.name))
+        for f in (runtime/'locales').glob('*.pak'):
+            link(f,dest/'locales'/f.name)
+        code = pkg.read('out/main/index.js').decode()
+        boundary = code.rfind('\nsystem();')
+        if boundary < 0 or 'const Axios = axios.create(' not in code:
+            raise RuntimeError('Unsupported launcher version: '+tag)
+        # Exclude the entire startup sequence (tray, telemetry, updates and game window).
+        code = code[:boundary]+'\n'
+        code,n = re.subn(r'const workerLogger = CreateLogger\(\{[^;]*?\}\);',
+                         'const workerLogger = {postMessage() {}, on() {}};',code)
+        if n != 1: raise RuntimeError('Unrecognized logger: '+tag)
+        code = code.replace('const workerDownloader = CreateDownloader({});',
+                            'const workerDownloader = {on() {}, postMessage() {}};')
+        # The display copy ships without the publisher's workers. Disable every
+        # corresponding factory as well, including the old Mahjong Soul variant.
+        code = re.sub(r'new (?:node_)?worker_threads\.Worker\(require\.resolve\("[^"]+"\), options\)',
+                      'null',code)
+        code = code.replace('new worker_threads.Worker(workerInfo.worker.constructor.name)','null')
+        if 'new node_worker_threads.Worker(' in code or 'new worker_threads.Worker(' in code:
+            raise RuntimeError('Unexpected background worker: '+tag)
+        code = re.sub(r'^(?:async )?function (?:createWorkerLogReporter|startThreads|reportDeviceInfo|CreateLogReporter)\([^\n]*\n.*?^}\r?\n',
+                      '',code,flags=re.M|re.S)
+        code = re.sub(r'^const requestLogger(?:Config)? = async \(\) => \{\r?\n.*?^};\r?\n',
+                      '',code,flags=re.M|re.S)
+        if any(item in code for item in FORBIDDEN):
+            raise RuntimeError('Unexpected telemetry code in display module: '+tag)
+        dependency = 'module.paths.unshift('+json.dumps(str(original/'node_modules'))+');\n'
+        chunks = collect_local_chunks(pkg, code, tag)
+        for old in main.rglob('*.js'):
+            old.unlink()
+        for rel, raw in chunks.items():
+            target = main / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(dependency + raw.decode('utf-8'), 'utf8')
+        tail = (ROOT/'scripts/runtime/feed-main.js').read_text('utf8')
+        writer = metadata_writer(pkg,code)
+        shutil.copyfile(ROOT/'scripts/runtime/install.js',main/'install.js')
+        (main/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
+        (main/'index.js').write_text("""const {app,dialog}=require('electron')
 const fs=require('fs')
 const out=process.env.YOSTAR_PUBLIC_RESULT
 function stop(e) {
@@ -92,9 +148,21 @@ process.on('uncaughtException',stop)
 process.on('unhandledRejection',stop)
 app.whenReady().then(()=>require('./display.js')).catch(stop)
 """,'utf8')
-    (app/'package.json').write_text(json.dumps({'name':'yostar-content-'+tag.lower().replace('_','-'),
-                                              'version':version,'main':'out/main/index.js'}),'utf8')
-    print(tag,version)
+        stat = original.stat()
+        (app/'package.json').write_text(json.dumps({
+            'name': 'yostar-content-' + tag.lower().replace('_', '-'),
+            'version': version,
+            'main': 'out/main/index.js',
+            'yostarProvider': {
+                'schema': PROVIDER_SCHEMA,
+                'sourceSize': stat.st_size,
+                'sourceMtime': int(stat.st_mtime),
+                'scriptHash': script_fingerprint(ROOT),
+            },
+        }), 'utf8')
+        print(tag,version)
+    finally:
+        pkg.stream.close()
 
 if __name__=='__main__':
     retired = retired_games()
