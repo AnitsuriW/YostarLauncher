@@ -59,7 +59,7 @@ try {
     $hashes = [ordered]@{}
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
-        foreach ($file in 'setup.ps1','runtime/brand.py','runtime/prepare.py','runtime/seed.py','runtime/feed-main.js','runtime/install.js') {
+        foreach ($file in 'setup.ps1','runtime/brand.py','runtime/prepare.py','runtime/seed.py','runtime/feed-main.js','runtime/install.js','runtime/predownload.js') {
             $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot $file))
             $content = [Text.Encoding]::UTF8.GetString($bytes).Replace("`r`n","`n")
             $hashes[$file] = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($content))).Replace('-','')

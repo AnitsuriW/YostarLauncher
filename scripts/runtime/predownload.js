@@ -1,0 +1,574 @@
+const crypto = require('crypto')
+const fs = require('fs')
+const https = require('https')
+const path = require('path')
+const {pipeline} = require('stream/promises')
+
+const PREDOWNLOAD_DIRECTORY = '.predownload'
+const STAGE_DIRECTORY = '.yostar-install'
+const CONFIG_NAME = 'game-launcher-config.json'
+const MANIFEST_NAME = 'manifest.json'
+
+const exists = file => fs.existsSync(file)
+const mkdir = dir => fs.mkdirSync(dir, {recursive: true})
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
+
+function writeJson(file, data) {
+  const tmp = file + '.new'
+  if (exists(tmp)) fs.unlinkSync(tmp)
+  fs.writeFileSync(tmp, JSON.stringify(data), {flag: 'wx'})
+  fs.renameSync(tmp, file)
+}
+
+function versionCompare(v1 = '', v2 = '') {
+  const a = String(v1 || '').split('.')
+  const b = String(v2 || '').split('.')
+  const len = Math.max(a.length, b.length)
+  for (let i = 0; i < len; i++) {
+    const n1 = parseInt(a[i] || '0', 10) || 0
+    const n2 = parseInt(b[i] || '0', 10) || 0
+    if (n1 > n2) return 1
+    if (n1 < n2) return -1
+  }
+  return 0
+}
+
+function parseCapacity(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null
+  }
+  if (typeof value !== 'string') return null
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB)?\s*$/i.exec(value)
+  if (!match) return null
+  const power = ['B', 'KB', 'MB', 'GB', 'TB'].indexOf((match[2] || 'B').toUpperCase())
+  const bytes = Math.ceil(Number(match[1]) * Math.pow(1024, power))
+  return Number.isSafeInteger(bytes) && bytes >= 0 ? bytes : null
+}
+
+function parsePredownloadTarget(value, formalVersion, descriptionUrl = '') {
+  if (value === null || value === undefined) return null
+  if (typeof value !== 'object') throw Error('PREDOWNLOAD_CONFIG_INVALID')
+  if (value.version_type !== undefined && value.version_type !== 1) return null
+  for (const flag of [value.is_online, value.is_effective, value.is_preload]) {
+    if (flag !== undefined && flag !== true && flag !== 1) return null
+  }
+  const version = typeof value.game_latest_version === 'string' ? value.game_latest_version.trim() : ''
+  const basis = typeof value.game_latest_file_path === 'string' ? value.game_latest_file_path.trim() : ''
+  if (!version || !basis) return null
+  if (formalVersion && versionCompare(version, formalVersion) <= 0) return null
+  const decompressionSize = value.decompression_size == null ? null : parseCapacity(value.decompression_size)
+  const size = parseCapacity(value.size == null ? 0 : value.size)
+  if ((value.decompression_size != null && decompressionSize === null) || size === null) {
+    throw Error('PREDOWNLOAD_CONFIG_INVALID')
+  }
+  let safeUrl = ''
+  if (typeof descriptionUrl === 'string' && descriptionUrl.trim()) {
+    try {
+      const parsed = new URL(descriptionUrl.trim())
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        safeUrl = parsed.href
+      }
+    } catch (_) {}
+  }
+  return {
+    version,
+    basis,
+    size,
+    decompression_size: decompressionSize,
+    description_url: safeUrl
+  }
+}
+
+function getCacheDirectory(gamePath, target) {
+  const version = encodeURIComponent(String(target.version)).slice(0, 60)
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${target.version}\0${target.basis}`)
+    .digest('hex')
+    .slice(0, 16)
+  return path.join(path.resolve(gamePath), PREDOWNLOAD_DIRECTORY, `v-${version}-${hash}`, 'data')
+}
+
+function normalizeManifestPath(value) {
+  if (typeof value !== 'string' || value.startsWith('\\')) throw Error('path')
+  const original = value.replace(/\\/g, '/')
+  if (original.startsWith('//')) throw Error('path')
+  const name = original.replace(/^\//, '')
+  const parts = name.split('/')
+  if (
+    parts.some(
+      part =>
+        !part ||
+        part === '.' ||
+        part === '..' ||
+        /[\\:*?"<>|\x00-\x1f]|[. ]$/.test(part) ||
+        /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part)
+    ) ||
+    parts[0].toLowerCase() === PREDOWNLOAD_DIRECTORY ||
+    parts[0].toLowerCase() === STAGE_DIRECTORY
+  ) {
+    throw Error('path')
+  }
+  return name
+}
+
+function validateManifest(manifest) {
+  if (!manifest || typeof manifest.source !== 'string' || !manifest.source || !Array.isArray(manifest.file) || !manifest.file.length) {
+    throw Error('manifest')
+  }
+  const seen = new Set([CONFIG_NAME, MANIFEST_NAME])
+  let total = 0
+  const files = manifest.file.map(item => {
+    if (!item || typeof item.path !== 'string') throw Error('manifest')
+    const name = normalizeManifestPath(item.path)
+    const key = name.toLowerCase()
+    const size = Number(item.size)
+    if (seen.has(key) || !/^\d+$/.test(String(item.size)) || !Number.isSafeInteger(size) || size < 0 || !/^\d+$/.test(String(item.hash))) {
+      throw Error('manifest')
+    }
+    seen.add(key)
+    total += size
+    if (!Number.isSafeInteger(total)) throw Error('manifest')
+    return {path: name, size: String(size), hash: String(item.hash)}
+  })
+  return {source: manifest.source, file: files}
+}
+
+function ensureSafePath(root, destination) {
+  const resolvedRoot = path.resolve(root)
+  const resolvedDest = path.resolve(destination)
+  const rel = path.relative(resolvedRoot, resolvedDest)
+  if (rel.startsWith('..') || path.isAbsolute(rel)) throw Error('path')
+  let cur = resolvedRoot
+  const parts = rel ? rel.split(path.sep) : []
+  for (const part of ['', ...parts]) {
+    if (part) cur = path.join(cur, part)
+    const stat = fs.lstatSync(cur, {throwIfNoEntry: false})
+    if (stat && stat.isSymbolicLink()) throw Error('path')
+  }
+  return resolvedDest
+}
+
+function secure(value) {
+  const url = new URL(value)
+  if (url.protocol !== 'https:' || url.username || url.password) throw Error('network')
+  return url
+}
+
+function defaultRequest(url, start, signal, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(
+      secure(url),
+      {headers: start ? {Range: 'bytes=' + start + '-'} : {}, signal},
+      res => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 4) {
+          res.resume()
+          resolve(defaultRequest(new URL(res.headers.location, url), start, signal, redirects + 1))
+        } else {
+          resolve(res)
+        }
+      }
+    )
+    req.setTimeout(30000, () => req.destroy(Error('network')))
+    req.on('error', reject)
+  })
+}
+
+class TokenBucketLimiter {
+  constructor(limitKb = 0) {
+    this.rate = 0
+    this.tokens = 0
+    this.lastRefill = Date.now()
+    this.setLimitKb(limitKb)
+  }
+
+  setLimitKb(limitKb) {
+    const n = Number(limitKb)
+    if (!Number.isFinite(n) || n <= 0) {
+      this.rate = 0
+      this.tokens = 0
+      this.lastRefill = Date.now()
+      return
+    }
+    const clamped = Math.max(1, Math.min(99999, Math.floor(n)))
+    const nextRate = clamped * 1024
+    if (nextRate !== this.rate) {
+      this.rate = nextRate
+      this.tokens = Math.min(this.tokens, nextRate)
+      this.lastRefill = Date.now()
+    }
+  }
+
+  async consume(bytes, signal) {
+    if (!this.rate || bytes <= 0) return
+    while (true) {
+      if (signal && signal.aborted) throw Error('paused')
+      const now = Date.now()
+      const elapsed = Math.max(0, now - this.lastRefill)
+      this.lastRefill = now
+      this.tokens = Math.min(this.rate, this.tokens + (elapsed / 1000) * this.rate)
+      if (this.tokens >= bytes) {
+        this.tokens -= bytes
+        return
+      }
+      const need = bytes - this.tokens
+      const waitMs = Math.max(10, Math.min(250, Math.ceil((need / this.rate) * 1000)))
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (signal) signal.removeEventListener('abort', onAbort)
+          resolve()
+        }, waitMs)
+        const onAbort = () => {
+          clearTimeout(timer)
+          reject(Error('paused'))
+        }
+        if (signal) signal.addEventListener('abort', onAbort, {once: true})
+      })
+    }
+  }
+}
+
+async function reuseCachedFiles(gamePath, target, files, validFn) {
+  const cacheDir = getCacheDirectory(gamePath, target)
+  const reused = []
+  if (!exists(cacheDir)) return reused
+  for (const item of files) {
+    const name = normalizeManifestPath(item.path)
+    const src = ensureSafePath(gamePath, path.join(cacheDir, `${name}.tmp`))
+    const dst = ensureSafePath(gamePath, path.join(path.resolve(gamePath), name))
+    if (await validFn(dst, item)) continue
+    const stat = fs.lstatSync(src, {throwIfNoEntry: false})
+    if (!stat || !stat.isFile() || stat.size !== Number(item.size)) continue
+    if (!(await validFn(src, item))) continue
+    const tmpTarget = ensureSafePath(gamePath, path.join(path.resolve(gamePath), STAGE_DIRECTORY, 'new', name))
+    mkdir(path.dirname(tmpTarget))
+    try {
+      if (exists(tmpTarget)) fs.unlinkSync(tmpTarget)
+      fs.linkSync(src, tmpTarget)
+    } catch (_) {
+      fs.copyFileSync(src, tmpTarget)
+    }
+    reused.push(name)
+  }
+  return reused
+}
+
+function clearObsoletePredownloadCaches(gamePath, installedVersion) {
+  if (!/^\d+(?:\.\d+)*$/.test(String(installedVersion || ''))) return 0
+  const resolvedRoot = path.resolve(gamePath)
+  const preRoot = path.join(resolvedRoot, PREDOWNLOAD_DIRECTORY)
+  if (!exists(preRoot)) return 0
+  ensureSafePath(resolvedRoot, preRoot)
+  let removed = 0
+  for (const entry of fs.readdirSync(preRoot, {withFileTypes: true})) {
+    if (!entry.isDirectory()) continue
+    const match = /^v-(\d+(?:\.\d+)*)-[a-f0-9]{16}$/.exec(entry.name)
+    if (!match || versionCompare(match[1], installedVersion) > 0) continue
+    const dir = ensureSafePath(resolvedRoot, path.join(preRoot, entry.name))
+    fs.rmSync(dir, {recursive: true, force: true})
+    removed++
+  }
+  try {
+    if (exists(preRoot) && fs.readdirSync(preRoot).length === 0) fs.rmdirSync(preRoot)
+  } catch (_) {}
+  return removed
+}
+
+async function computePlan(root, target, manifest, validFn) {
+  const cacheDir = getCacheDirectory(root, target)
+  const needDownload = []
+  let downloadSize = 0
+  let requiredSpace = 0
+  let cachedBytes = 0
+  let complete = true
+
+  for (const item of manifest.file) {
+    const name = normalizeManifestPath(item.path)
+    const local = ensureSafePath(root, path.join(root, name))
+    if (await validFn(local, item)) continue
+    const size = Number(item.size)
+    downloadSize += size
+    const cached = ensureSafePath(root, path.join(cacheDir, `${name}.tmp`))
+    const stat = fs.lstatSync(cached, {throwIfNoEntry: false})
+    if (stat && stat.isFile() && stat.size === size && (await validFn(cached, item))) {
+      cachedBytes += size
+      needDownload.push({name, item, size, cached: size, complete: true})
+      continue
+    }
+    complete = false
+    const partial = stat && stat.isFile() && stat.size > 0 && stat.size < size ? stat.size : 0
+    cachedBytes += partial
+    requiredSpace += size - partial
+    needDownload.push({name, item, size, cached: partial, complete: false})
+  }
+
+  return {
+    cacheDir,
+    needDownload,
+    downloadSize,
+    requiredSpace,
+    cachedBytes,
+    noDownloadRequired: downloadSize === 0,
+    complete: downloadSize > 0 && complete
+  }
+}
+
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress) {
+  let start = fs.statSync(target, {throwIfNoEntry: false})?.size || 0
+  if (start > size) {
+    fs.unlinkSync(target)
+    start = 0
+  }
+  if (start === size && exists(target)) return
+  mkdir(path.dirname(target))
+  if (!size) {
+    fs.writeFileSync(target, '')
+    onProgress(0)
+    return
+  }
+  const res = await requestFn(url, start, signal)
+  if (res.statusCode === 200) {
+    start = 0
+  } else if (res.statusCode !== 206 || !(res.headers['content-range'] || '').startsWith('bytes ' + start + '-')) {
+    res.destroy()
+    throw Error('network')
+  }
+  let received = start
+  onProgress(received)
+  const writer = fs.createWriteStream(target, {flags: start ? 'a' : 'w'})
+  const throttle = async function* (source) {
+    for await (const chunk of source) {
+      if (signal.aborted) throw Error('paused')
+      await limiter.consume(chunk.length, signal)
+      received += chunk.length
+      if (received > size) throw Error('size')
+      onProgress(received)
+      yield chunk
+    }
+  }
+  await pipeline(res, throttle, writer, {signal})
+  if (received !== size) throw Error('network')
+}
+
+async function execute(job, api, report, signal, limiter) {
+  const root = path.resolve(job.folder)
+  if (!exists(root) || fs.lstatSync(root).isSymbolicLink()) throw Error('path')
+  const configFile = ensureSafePath(root, path.join(root, CONFIG_NAME))
+  if (!exists(configFile)) throw Error('path')
+  const localConfig = readJson(configFile)
+  const localVersion = String(localConfig?.version || '').trim()
+  if (!localVersion) throw Error('path')
+
+  report('checking', 0)
+  const formal = await api.game()
+  if (!formal || !formal.game_latest_version) throw Error('network')
+  if (formal.game_lowest_version && versionCompare(localVersion, formal.game_lowest_version) < 0) {
+    throw Error('unavailable')
+  }
+  const preloadRaw = await api.preload()
+  const target = parsePredownloadTarget(preloadRaw, formal.game_latest_version, job.descriptionUrl || '')
+  if (!target || versionCompare(target.version, localVersion) <= 0) {
+    throw Error('unavailable')
+  }
+  if (job.version && target.version !== job.version) throw Error('unavailable')
+  if (job.basis && target.basis !== job.basis) throw Error('unavailable')
+
+  const url = await api.manifestUrl({version: target.version, path: target.basis})
+  if (!url) throw Error('manifest')
+  const rawManifest = await api.manifest(typeof api.requestFn === 'function' ? url : secure(url).href)
+  const manifest = validateManifest(rawManifest)
+
+  const valid = async (file, item) => {
+    const info = fs.lstatSync(file, {throwIfNoEntry: false})
+    if (!info || info.isSymbolicLink() || !info.isFile() || info.size !== Number(item.size)) return false
+    return String(await api.hash(file)) === String(item.hash)
+  }
+
+  const plan = await computePlan(root, target, manifest, valid)
+  if (job.mode === 'plan') {
+    return {
+      state: 'plan',
+      version: target.version,
+      basis: target.basis,
+      downloadSize: plan.downloadSize,
+      requiredSpace: plan.requiredSpace,
+      fileCount: plan.needDownload.length,
+      noDownloadRequired: plan.noDownloadRequired,
+      complete: plan.complete
+    }
+  }
+
+  if (plan.noDownloadRequired || plan.complete) {
+    return {
+      state: 'done',
+      version: target.version,
+      basis: target.basis,
+      received: plan.downloadSize,
+      total: plan.downloadSize
+    }
+  }
+
+  ensureSafePath(root, plan.cacheDir)
+  mkdir(plan.cacheDir)
+  if (fs.statfsSync) {
+    const disk = fs.statfsSync(root)
+    if (disk.bavail * disk.bsize < plan.requiredSpace) throw Error('space')
+  }
+
+  const domains = await api.domains()
+  const hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
+  if (!hosts.length) throw Error('manifest')
+  const requestFn = api.requestFn || defaultRequest
+
+  const queue = plan.needDownload.filter(entry => !entry.complete).map(entry => ({
+    ...entry,
+    target: ensureSafePath(root, path.join(plan.cacheDir, `${entry.name}.tmp`)),
+    received: entry.cached
+  }))
+
+  let received = plan.cachedBytes
+  const total = plan.downloadSize
+  let next = 0
+  let failure = null
+
+  async function worker() {
+    while (!failure && next < queue.length) {
+      const task = queue[next++]
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (signal.aborted) throw Error('paused')
+        const host = hosts[attempt % hosts.length]
+        const base = typeof api.requestFn === 'function' ? new URL(host) : secure(host)
+        base.pathname = (manifest.source + '/' + task.name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
+        try {
+          await downloadFile(
+            base.href,
+            task.target,
+            task.size,
+            signal,
+            limiter,
+            requestFn,
+            count => {
+              received += count - task.received
+              task.received = count
+              const pct = Math.min(99, Math.floor((received * 100) / (total || 1)))
+              report('downloading', pct, received, total, target.version, target.basis)
+            }
+          )
+          if (await valid(task.target, task.item)) break
+          if (exists(task.target)) fs.unlinkSync(task.target)
+          received -= task.received
+          task.received = 0
+          throw Error('checksum')
+        } catch (error) {
+          if (attempt === 3 || error.code === 'ENOSPC' || error.message === 'paused' || signal.aborted) {
+            throw error
+          }
+        }
+      }
+    }
+  }
+
+  await Promise.all(Array.from({length: Math.min(4, queue.length)}, () => worker().catch(err => {
+    if (!failure) failure = err
+  })))
+  if (failure) throw failure
+  if (signal.aborted) throw Error('paused')
+
+  return {
+    state: 'done',
+    version: target.version,
+    basis: target.basis,
+    received: total,
+    total
+  }
+}
+
+async function run(file, output, api) {
+  const job = readJson(file)
+  const controller = new AbortController()
+  const limiter = new TokenBucketLimiter(job.speedLimitKb || 0)
+  const limitFile = file + '.limit'
+  const pauseFile = file + '.pause'
+
+  const timer = setInterval(() => {
+    if (exists(pauseFile)) controller.abort()
+    if (exists(limitFile)) {
+      try {
+        const raw = fs.readFileSync(limitFile, 'utf8').trim()
+        limiter.setLimitKb(raw ? Number(raw) : 0)
+      } catch (_) {}
+    }
+    if (job.parent) {
+      try {
+        process.kill(job.parent, 0)
+      } catch (e) {
+        if (e.code === 'ESRCH') controller.abort()
+      }
+    }
+  }, 250)
+
+  let lastReport = 0
+  let lastPhase = ''
+  let lastState = {percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
+
+  function report(state, percent, received, total, version, basis) {
+    lastState = {
+      percent: percent != null ? percent : lastState.percent,
+      received: received != null ? received : lastState.received,
+      total: total != null ? total : lastState.total,
+      version: version || lastState.version,
+      basis: basis || lastState.basis
+    }
+    if (job.mode === 'plan') return
+    if (lastPhase === state && Date.now() - lastReport < 250) return
+    lastPhase = state
+    lastReport = Date.now()
+    writeJson(output, {
+      state,
+      percent: lastState.percent,
+      received: lastState.received,
+      total: lastState.total,
+      version: lastState.version,
+      basis: lastState.basis
+    })
+  }
+
+  try {
+    const result = await execute(job, api, report, controller.signal, limiter)
+    writeJson(output, result)
+  } catch (error) {
+    if (controller.signal.aborted || error.message === 'paused') {
+      writeJson(output, {
+        state: 'paused',
+        percent: lastState.percent,
+        received: lastState.received,
+        total: lastState.total,
+        version: lastState.version,
+        basis: lastState.basis
+      })
+    } else {
+      let reason = String(error.message || error.code || 'network')
+      if (error.code === 'ENOSPC' || reason === 'space') reason = 'space'
+      else if (['EACCES', 'EPERM', 'EBUSY'].includes(error.code)) reason = 'access'
+      else if (!['network', 'unavailable', 'files', 'path', 'manifest', 'checksum', 'size'].includes(reason)) {
+        reason = 'files'
+      }
+      writeJson(output, {state: 'error', reason, version: lastState.version, basis: lastState.basis})
+    }
+  } finally {
+    clearInterval(timer)
+  }
+}
+
+module.exports = run
+module.exports.PREDOWNLOAD_DIRECTORY = PREDOWNLOAD_DIRECTORY
+module.exports.versionCompare = versionCompare
+module.exports.parseCapacity = parseCapacity
+module.exports.parsePredownloadTarget = parsePredownloadTarget
+module.exports.getCacheDirectory = getCacheDirectory
+module.exports.normalizeManifestPath = normalizeManifestPath
+module.exports.validateManifest = validateManifest
+module.exports.ensureSafePath = ensureSafePath
+module.exports.reuseCachedFiles = reuseCachedFiles
+module.exports.clearObsoletePredownloadCaches = clearObsoletePredownloadCaches
+module.exports.TokenBucketLimiter = TokenBucketLimiter

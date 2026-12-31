@@ -6,6 +6,7 @@ const {pipeline} = require('stream/promises')
 const manifestName = 'manifest.json'
 const configName = 'game-launcher-config.json'
 const stageName = '.yostar-install'
+const predownload = require('./predownload')
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const exists = file => fs.existsSync(file)
 const mkdir = dir => fs.mkdirSync(dir, {recursive:true})
@@ -20,7 +21,8 @@ function relative(name) {
   const parts = name.replace(/^\//, '').split('/')
   if (parts.some(s => !s || /[\\:*?"<>|\x00-\x1f]|[. ]$/.test(s) ||
       /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(s)) ||
-      parts[0].toLowerCase() === stageName) throw Error('path')
+      parts[0].toLowerCase() === stageName ||
+      parts[0].toLowerCase() === predownload.PREDOWNLOAD_DIRECTORY) throw Error('path')
   return parts.join('/')
 }
 
@@ -202,6 +204,33 @@ async function install(job,api,report,signal) {
     changes.push({name})
     if (await valid(target,item)) continue
     const size=Number(item.size)
+    // Reuse compatible official/launcher .predownload cache when available.
+    const cacheDir=predownload.getCacheDirectory(root,{version,basis})
+    const cached=exists(cacheDir)?path.join(cacheDir,name+'.tmp'):null
+    if (cached && exists(cached)) {
+      try {
+        predownload.ensureSafePath(root,cached)
+        const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
+        if (cstat && cstat.isFile()) {
+          if (cstat.size===size && await valid(cached,item)) {
+            mkdir(path.dirname(target))
+            try {
+              if (exists(target)) fs.unlinkSync(target)
+              fs.linkSync(cached,target)
+            } catch (_) {
+              fs.copyFileSync(cached,target)
+            }
+            continue
+          } else if (cstat.size>0 && cstat.size<size) {
+            const curSaved=fs.statSync(target,{throwIfNoEntry:false})?.size||0
+            if (cstat.size>curSaved) {
+              mkdir(path.dirname(target))
+              fs.copyFileSync(cached,target)
+            }
+          }
+        }
+      } catch (_) {}
+    }
     const saved=fs.statSync(target,{throwIfNoEntry:false})?.size||0
     if (exists(target) && saved>=size) fs.unlinkSync(target)
     required+=size-(saved<size?saved:0)
@@ -259,6 +288,7 @@ async function install(job,api,report,signal) {
     fs.unlinkSync(owner)
     fs.rmdirSync(stage)
   } else fs.renameSync(owner,idle)
+  try { predownload.clearObsoletePredownloadCaches(root,version) } catch (_) {}
   return version
 }
 

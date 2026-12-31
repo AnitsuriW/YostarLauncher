@@ -12,10 +12,10 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 from seed import Package, ROOT, retired_games
 
-PROVIDER_SCHEMA = 2
+PROVIDER_SCHEMA = 3
 FORBIDDEN = ('log.aliyuncs.com','/api/open/api/config','/api/launcher/advanced/config',
              'reportDeviceInfo','startThreads()', 'putLogs(', 'createWorkerLogReporter')
-SCRIPT_FILES = ('scripts/runtime/prepare.py', 'scripts/runtime/feed-main.js', 'scripts/runtime/install.js')
+SCRIPT_FILES = ('scripts/runtime/prepare.py', 'scripts/runtime/feed-main.js', 'scripts/runtime/install.js', 'scripts/runtime/predownload.js')
 
 def script_fingerprint(root=None):
     base = Path(root) if root is not None else ROOT
@@ -136,6 +136,7 @@ def build(tag):
         tail = (ROOT/'scripts/runtime/feed-main.js').read_text('utf8')
         writer = metadata_writer(pkg,code)
         shutil.copyfile(ROOT/'scripts/runtime/install.js',main/'install.js')
+        shutil.copyfile(ROOT/'scripts/runtime/predownload.js',main/'predownload.js')
         (main/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
         (main/'index.js').write_text("""const {app,dialog}=require('electron')
 const fs=require('fs')
