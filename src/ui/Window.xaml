@@ -305,8 +305,8 @@
         </ControlTemplate>
        </Button.Template>
        <Grid Width="58" Height="58">
-        <Ellipse Name="PredownloadProgressTrack" Width="55" Height="55" Stroke="#6616181C" StrokeThickness="3" IsHitTestVisible="False" Visibility="Collapsed"/>
-        <Path Name="PredownloadArc" Stroke="#20B8FF" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Ellipse Name="PredownloadProgressTrack" Width="55" Height="55" Stroke="#9916181C" StrokeThickness="3" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Path Name="PredownloadArc" Stroke="#FFDD1F" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
         <Viewbox Width="48" Height="48" Effect="{StaticResource Lift}">
          <Canvas Width="48" Height="48">
           <Ellipse Name="PredownloadCircleBg" Width="48" Height="48" Fill="#FFDD1F"/>
@@ -430,7 +430,7 @@
      </Border>
      <StackPanel Margin="18,13,18,14">
       <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-       <TextBlock Name="PredownloadPercentText" Foreground="#20B8FF" FontSize="22" FontWeight="Bold" VerticalAlignment="Bottom" LineHeight="24"/>
+       <TextBlock Name="PredownloadPercentText" Foreground="#FFDD1F" FontSize="22" FontWeight="Bold" VerticalAlignment="Bottom" LineHeight="24"/>
        <TextBlock Name="PredownloadSizeText" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Bottom" Margin="8,0,0,2"/>
       </StackPanel>
       <Border Name="PredownloadTrack" Height="8" CornerRadius="4" Background="#2E3136" ClipToBounds="True" Margin="0,0,0,12">
@@ -447,8 +447,8 @@
         <Border Name="PredownloadFill" HorizontalAlignment="Left" Height="8" Width="0" CornerRadius="4">
          <Border.Background>
           <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
-           <GradientStop Color="#18A8F8" Offset="0"/>
-           <GradientStop Color="#58DCFF" Offset="1"/>
+           <GradientStop Color="#F2BE00" Offset="0"/>
+           <GradientStop Color="#FFE548" Offset="1"/>
           </LinearGradientBrush>
          </Border.Background>
         </Border>

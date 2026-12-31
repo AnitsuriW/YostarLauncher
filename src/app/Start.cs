@@ -1693,7 +1693,7 @@ namespace YostarDesktop {
         if(isComplete){
             circleBg.Fill=BrushOf(predownloadBtnHovered?"#FFE75F":"#FFDD1F");
             SetPredownloadIcon("check");
-            UpdatePredownloadArc(0,false,"#20B8FF");
+            UpdatePredownloadArc(0,false,"#FFDD1F");
             btn.ToolTip=L.F("预下载已完成 {0}","事前ダウンロード完了 {0}","Pre-download complete {0}",target.version);
             btn.IsEnabled=!closing;
         }else if(isFailed){
@@ -1701,7 +1701,7 @@ namespace YostarDesktop {
             glyph.Text=predownloadBtnHovered?"\uE72C":"\uE7BA";
             glyph.Foreground=Brushes.White;
             SetPredownloadIcon("glyph");
-            UpdatePredownloadArc(0,false,"#20B8FF");
+            UpdatePredownloadArc(0,false,"#FFDD1F");
             btn.ToolTip=PredownloadStore.ErrorMessage(rt.ErrorReason)+"\n"+L.T("点击重试","クリックでリトライ","Click to retry");
             btn.IsEnabled=!closing;
         }else if(isProgress){
@@ -1717,13 +1717,13 @@ namespace YostarDesktop {
                 glyph.Text="\uE895";
                 glyph.Foreground=BrushOf("#3F434C");
                 SetPredownloadIcon("glyph");
-                UpdatePredownloadArc(0,false,"#20B8FF");
+                UpdatePredownloadArc(0,false,"#FFDD1F");
             }else if(isPaused){
                 SetPredownloadIcon("resume");
-                UpdatePredownloadArc(ratio,true,"#9A9FA8");
+                UpdatePredownloadArc(ratio,true,"#A69024");
             }else{
                 SetPredownloadIcon(predownloadBtnHovered?"pause":"cloud");
-                UpdatePredownloadArc(ratio,true,"#20B8FF");
+                UpdatePredownloadArc(ratio,true,"#FFDD1F");
             }
             btn.IsEnabled=!isChecking && !closing;
             btn.ToolTip=null;
@@ -1753,7 +1753,7 @@ namespace YostarDesktop {
         }else{
             circleBg.Fill=BrushOf(predownloadBtnHovered?"#FFE75F":"#FFDD1F");
             SetPredownloadIcon("cloud");
-            UpdatePredownloadArc(0,false,"#20B8FF");
+            UpdatePredownloadArc(0,false,"#FFDD1F");
             btn.ToolTip=L.F("预下载 {0}","事前ダウンロード {0}","Pre-download {0}",target.version);
             btn.IsEnabled=!closing;
         }
