@@ -24,7 +24,7 @@
 
 ## 快速安装
 
-环境要求：**Windows 11 x64**、**Python 3**（在终端运行 `python --version` 可正常输出版本号），以及系统自带的 **.NET Framework 4.x**、**Microsoft Edge WebView2 Runtime** 和 **PowerShell**（Windows PowerShell 5.1 或 PowerShell 7）。
+环境要求：**Windows 11 x64**，以及系统自带的 **.NET Framework 4.x**、**Microsoft Edge WebView2 Runtime** 和 **PowerShell**（Windows PowerShell 5.1 或 PowerShell 7）。**Python 3**（及 Logo 自动识别所需的 OpenCV / NumPy）为可选环境——若未检测到，程序会自动从官方源下载便携版 Python 3.12 与最小化 `opencv-python-headless` / `numpy` 依赖（均经 SHA-256 校验）并解压至 `runtime/python/`，不修改系统环境、注册表或 PATH。
 
 ### 1. 解压并打开启动器
 
@@ -51,7 +51,7 @@ D:\YostarGames\
 
 ### 2. 等待初始化并安装游戏
 
-首次识别到安装完成的官方启动器时，程序会自动运行随包的 `scripts/setup.ps1 -UseBundledLauncher`，生成本机的 `runtime/` 和 `providers/`。请确保 `python --version` 能显示 Python 3 的版本号。
+首次识别到安装完成的官方启动器时，程序会自动运行随包的 `scripts/setup.ps1 -UseBundledLauncher`，生成本机的 `runtime/` 和 `providers/`。若系统未安装 Python 3（或仅有微软商店空占位），会自动从 python.org 下载并校验便携版 Python 3.12 放入 `runtime/python/`（无需管理员权限，也不改动系统 PATH）。
 
 如果初始化文件缺失，点击弹窗中的 **GitHub 链接**或**下载并运行**，程序会从与当前版本对应的仓库提交下载缺失文件，通过 SHA-256 校验后再执行。取消后可点击**安装**重试。
 

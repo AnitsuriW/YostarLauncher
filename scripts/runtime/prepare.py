@@ -5,6 +5,9 @@ import os
 import re
 import shutil
 import sys
+_script_dir = str(Path(__file__).resolve().parent)
+if _script_dir not in sys.path:
+    sys.path.insert(0, _script_dir)
 from seed import Package, ROOT, retired_games
 
 def link(source, target):

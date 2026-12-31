@@ -515,9 +515,15 @@ namespace YostarDesktop {
         string script=Path.Combine(Root,"scripts","runtime","prepare.py");
         string desktopExe=Path.Combine(Root,"runtime","Desktop.exe");
         if(!File.Exists(script) || !File.Exists(desktopExe))return false;
+        string pythonExe=LauncherSetup.FindPython(Root);
+        if(String.IsNullOrEmpty(pythonExe) && Config!=null && Config.online){
+            try{pythonExe=await LauncherSetup.EnsurePythonAsync(Root).ConfigureAwait(false);}
+            catch(Exception){return false;}
+        }
+        if(String.IsNullOrEmpty(pythonExe))return false;
         return await Task.Run(()=>{
             try{
-                var start=new ProcessStartInfo("python","-X utf8 \""+script+"\" "+g.id){
+                var start=new ProcessStartInfo(pythonExe,"-X utf8 \""+script+"\" "+g.id){
                     UseShellExecute=false,
                     CreateNoWindow=true,
                     WindowStyle=ProcessWindowStyle.Hidden,

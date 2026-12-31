@@ -24,7 +24,7 @@ Windows 11 向けのサードパーティ製**非公式**統合ランチャー�
 
 ## セットアップ
 
-動作環境：**Windows 11 x64**、**Python 3**（ターミナルで `python --version` が実行できること）、および Windows 標準搭載の **.NET Framework 4.x**、**Microsoft Edge WebView2 Runtime**、**PowerShell**（Windows PowerShell 5.1 または PowerShell 7）。
+動作環境：**Windows 11 x64**、および Windows 標準搭載の **.NET Framework 4.x**、**Microsoft Edge WebView2 Runtime**、**PowerShell**（Windows PowerShell 5.1 または PowerShell 7）。**Python 3**（およびロゴ自動判定用の OpenCV / NumPy）は任意です。未検出の場合は公式のポータブル版 Python 3.12 と最小限の `opencv-python-headless` / `numpy` を SHA-256 検証付きで `runtime/python/` に自動展開し、システム環境やレジストリ、`PATH` は変更しません。
 
 ### 1. 配布パッケージを展開して起動する
 
@@ -51,7 +51,7 @@ D:\YostarGames\
 
 ### 2. 初期設定の完了を待ってゲームをインストールする
 
-公式ランチャーのインストールを初めて検出すると、同梱の `scripts/setup.ps1 -UseBundledLauncher` が自動で実行され、`runtime/` と `providers/` が作成されます。`python --version` で Python 3 のバージョンが表示されることを確認してください。
+公式ランチャーのインストールを初めて検出すると、同梱の `scripts/setup.ps1 -UseBundledLauncher` が自動で実行され、`runtime/` と `providers/` が作成されます。システムに Python 3 が見つからない場合（Microsoft Store の空スタブのみの場合を含む）、公式のポータブル版 Python 3.12 を自動取得・SHA-256 検証して `runtime/python/` に展開します（システム `PATH` は変更しません）。
 
 初期設定に必要なファイルが不足している場合は、ダイアログ内の **GitHub リンク** または **ダウンロードして実行** をクリックします。使用中のビルドに対応するリビジョンから不足分をダウンロードし、SHA-256 で検証してから初期設定を実行します。キャンセルした場合は **インストール** から再試行できます。
 

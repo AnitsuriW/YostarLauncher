@@ -24,7 +24,7 @@ An **unofficial** all-in-one Windows 11 desktop launcher for the Japanese PC edi
 
 ## Quick start
 
-Prerequisites: **Windows 11 x64**, **Python 3** (`python --version` available in PowerShell), plus **.NET Framework 4.x**, **Microsoft Edge WebView2 Runtime**, and **PowerShell** (Windows PowerShell 5.1 or PowerShell 7), which come pre-installed on Windows 11.
+Prerequisites: **Windows 11 x64**, plus **.NET Framework 4.x**, **Microsoft Edge WebView2 Runtime**, and **PowerShell** (Windows PowerShell 5.1 or PowerShell 7), which come pre-installed on Windows 11. **Python 3** (and OpenCV/NumPy for automatic Logo detection) is optional—if missing, the launcher automatically downloads SHA-256-verified official embeddable Python 3.12 and minimal headless `opencv-python-headless`/`numpy` wheels into `runtime/python/` without modifying your system, registry, or `PATH`.
 
 ### 1. Extract and open the launcher
 
@@ -51,7 +51,7 @@ D:\YostarGames\
 
 ### 2. Wait for setup and install the game
 
-When Yostar Launcher detects the first installed official launcher, it automatically runs the bundled `scripts/setup.ps1 -UseBundledLauncher` to create `runtime/` and `providers/`. Make sure `python --version` reports Python 3.
+When Yostar Launcher detects the first installed official launcher, it automatically runs the bundled `scripts/setup.ps1 -UseBundledLauncher` to create `runtime/` and `providers/`. If no system Python 3 is detected (or only the empty Microsoft Store stub exists), a portable official Python 3.12 package is downloaded, SHA-256 verified, and unpacked into `runtime/python/` without altering your system `PATH`.
 
 If setup files are missing, click the **GitHub link** or **Download and run** in the dialog. The launcher downloads the missing files from the revision matching your build and verifies their SHA-256 hashes before running setup. If you cancel, click **Install** to retry.
 
