@@ -508,9 +508,46 @@ namespace YostarDesktop {
             cts.Dispose();
         }
     }
-    public static async Task<bool> PrepareProviderAsync(Game g){
+    public const int ProviderSchemaVersion=2;
+    static readonly string[] ProviderScriptFiles=new[]{"scripts/runtime/prepare.py","scripts/runtime/feed-main.js","scripts/runtime/install.js"};
+    static readonly DateTime UnixEpochUtc=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc);
+    public static string ComputeProviderScriptHash(string rootDir=null){
+        string root=rootDir??Root;
+        try{
+            using(var ms=new MemoryStream())
+            using(var sha=SHA256.Create()){
+                foreach(string rel in ProviderScriptFiles){
+                    string path=Path.Combine(root,rel.Replace('/',Path.DirectorySeparatorChar));
+                    if(!File.Exists(path))return null;
+                    byte[] nameBytes=System.Text.Encoding.UTF8.GetBytes(rel);
+                    byte[] fileBytes=File.ReadAllBytes(path);
+                    ms.Write(nameBytes,0,nameBytes.Length);
+                    ms.WriteByte(0);
+                    ms.Write(fileBytes,0,fileBytes.Length);
+                    ms.WriteByte(0);
+                }
+                return BitConverter.ToString(sha.ComputeHash(ms.ToArray())).Replace("-","").ToLowerInvariant();
+            }
+        }catch(Exception){return null;}
+    }
+    public static bool IsProviderUpToDate(Game g){
+        if(g==null || !g.HasProvider)return false;
+        return IsProviderUpToDate(g.ProviderPackageFile,g.ProviderDisplayFile,g.LauncherAsar,Root);
+    }
+    public static bool IsProviderUpToDate(string packageJsonPath,string displayJsPath,string launcherAsarPath,string rootDir){
+        if(!File.Exists(packageJsonPath) || !File.Exists(displayJsPath) || !File.Exists(launcherAsarPath))return false;
+        var pkg=Read<ProviderPackage>(packageJsonPath);
+        if(pkg==null || pkg.yostarProvider==null || pkg.yostarProvider.schema!=ProviderSchemaVersion)return false;
+        var asarInfo=new FileInfo(launcherAsarPath);
+        long asarMtime=(long)Math.Floor((asarInfo.LastWriteTimeUtc-UnixEpochUtc).TotalSeconds);
+        if(pkg.yostarProvider.sourceSize!=asarInfo.Length || pkg.yostarProvider.sourceMtime!=asarMtime)return false;
+        string expectedHash=ComputeProviderScriptHash(rootDir);
+        if(expectedHash!=null && !String.Equals(pkg.yostarProvider.scriptHash,expectedHash,StringComparison.OrdinalIgnoreCase))return false;
+        return true;
+    }
+    public static async Task<bool> PrepareProviderAsync(Game g,bool force=false){
         if(g==null)return false;
-        if(g.HasProvider)return true;
+        if(!force && IsProviderUpToDate(g))return true;
         if(!g.HasOfficialLauncher)return false;
         string script=Path.Combine(Root,"scripts","runtime","prepare.py");
         string desktopExe=Path.Combine(Root,"runtime","Desktop.exe");
@@ -525,11 +562,15 @@ namespace YostarDesktop {
                 };
                 using(var proc=Process.Start(start)){
                     if(proc==null)return false;
+                    bool ok=true;
                     if(!proc.WaitForExit(20000)){
+                        ok=false;
                         try{proc.Kill();proc.WaitForExit(2000);}catch{}
+                    }else{
+                        ok=proc.ExitCode==0;
                     }
+                    return ok && g.HasProvider;
                 }
-                return g.HasProvider;
             }catch(Exception){
                 return false;
             }
