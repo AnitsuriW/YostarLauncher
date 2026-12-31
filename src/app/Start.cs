@@ -1593,15 +1593,30 @@ namespace YostarDesktop {
         if(dirty && !check)PredownloadStore.Save();
         if(active==g && !closing)UpdatePredownloadUi();
     }
-    void UpdatePredownloadArc(double ratio){
+    void SetPredownloadIcon(string mode){
+        Show("PredownloadIconCloud",mode=="cloud");
+        Show("PredownloadIconPause",mode=="pause");
+        Show("PredownloadIconResume",mode=="resume");
+        Show("PredownloadIconCheck",mode=="check");
+        Show("PredownloadIconGlyphHost",mode=="glyph");
+    }
+    void UpdatePredownloadArc(double ratio,bool showTrack,string strokeHex){
+        var track=Get<System.Windows.Shapes.Ellipse>("PredownloadProgressTrack");
         var arc=Get<DrawingPath>("PredownloadArc");
+        track.Visibility=showTrack?Visibility.Visible:Visibility.Collapsed;
+        if(!showTrack){
+            arc.Visibility=Visibility.Collapsed;
+            arc.Data=null;
+            return;
+        }
+        arc.Stroke=BrushOf(strokeHex);
         double clamped=Math.Max(0.0,Math.Min(1.0,ratio));
         if(clamped<=0.001){
             arc.Visibility=Visibility.Collapsed;
             arc.Data=null;
             return;
         }
-        const double cx=29.0,cy=29.0,r=27.0;
+        const double cx=29.0,cy=29.0,r=27.5;
         var figure=new PathFigure{StartPoint=new Point(cx,cy-r),IsClosed=false,IsFilled=false};
         if(clamped>=0.999){
             figure.Segments.Add(new ArcSegment(new Point(cx,cy+r),new Size(r,r),0,false,SweepDirection.Clockwise,true));
@@ -1666,8 +1681,8 @@ namespace YostarDesktop {
         }
         var rt=active.Predownload;
         Show("PredownloadBtnHost",true);
-        var ring=Get<Border>("PredownloadRingBorder");
-        var icon=Text("PredownloadBtnIcon");
+        var circleBg=Get<System.Windows.Shapes.Ellipse>("PredownloadCircleBg");
+        var glyph=Text("PredownloadBtnGlyph");
         var btn=Btn("PredownloadBtn");
         string st=rt.Status;
         bool isComplete=st=="completed" && String.Equals(rt.ActiveVersion,target.version,StringComparison.Ordinal);
@@ -1676,19 +1691,17 @@ namespace YostarDesktop {
         bool showCard=isProgress && (predownloadBtnHovered || predownloadCardHovered || predownloadHoverPreview);
 
         if(isComplete){
-            ring.Background=BrushOf(predownloadBtnHovered?"#F51E2823":"#EB1C1E22");
-            ring.BorderBrush=BrushOf("#45D483");
-            icon.Text="\uE73E";
-            icon.Foreground=BrushOf("#45D483");
-            UpdatePredownloadArc(0);
+            circleBg.Fill=BrushOf(predownloadBtnHovered?"#FFE75F":"#FFDD1F");
+            SetPredownloadIcon("check");
+            UpdatePredownloadArc(0,false,"#20B8FF");
             btn.ToolTip=L.F("预下载已完成 {0}","事前ダウンロード完了 {0}","Pre-download complete {0}",target.version);
             btn.IsEnabled=!closing;
         }else if(isFailed){
-            ring.Background=BrushOf(predownloadBtnHovered?"#F52B2123":"#EB1C1E22");
-            ring.BorderBrush=BrushOf("#FF7B73");
-            icon.Text=predownloadBtnHovered?"\uE72C":"\uE7BA";
-            icon.Foreground=BrushOf("#FF7B73");
-            UpdatePredownloadArc(0);
+            circleBg.Fill=BrushOf(predownloadBtnHovered?"#E54842":"#D93832");
+            glyph.Text=predownloadBtnHovered?"\uE72C":"\uE7BA";
+            glyph.Foreground=Brushes.White;
+            SetPredownloadIcon("glyph");
+            UpdatePredownloadArc(0,false,"#20B8FF");
             btn.ToolTip=PredownloadStore.ErrorMessage(rt.ErrorReason)+"\n"+L.T("点击重试","クリックでリトライ","Click to retry");
             btn.IsEnabled=!closing;
         }else if(isProgress){
@@ -1699,20 +1712,18 @@ namespace YostarDesktop {
             long totBytes=t!=null && t.total.HasValue?t.total.Value:(rt.LastTotal>0?rt.LastTotal:target.size);
             int pct=isChecking?0:(t!=null?Math.Min(99,t.percent):(totBytes>0?(int)Math.Min(99,(recBytes*100)/totBytes):0));
             double ratio=isChecking?0.0:(totBytes>0?Math.Max(0.0,Math.Min(1.0,(double)recBytes/totBytes)):(pct/100.0));
-            ring.Background=BrushOf(predownloadBtnHovered?"#F5262A30":"#EB1C1E22");
-            ring.BorderBrush=BrushOf(isChecking?"#664CD4FF":"#33FFFFFF");
+            circleBg.Fill=BrushOf(predownloadBtnHovered?"#FFE75F":"#FFDD1F");
             if(isChecking){
-                icon.Text="\uE895";
-                icon.Foreground=BrushOf("#4CD4FF");
-                UpdatePredownloadArc(0);
+                glyph.Text="\uE895";
+                glyph.Foreground=BrushOf("#3F434C");
+                SetPredownloadIcon("glyph");
+                UpdatePredownloadArc(0,false,"#20B8FF");
             }else if(isPaused){
-                icon.Text=predownloadBtnHovered?"\uE768":"\uE769";
-                icon.Foreground=BrushOf(predownloadBtnHovered?"#FFDE22":"White");
-                UpdatePredownloadArc(ratio);
+                SetPredownloadIcon("resume");
+                UpdatePredownloadArc(ratio,true,"#9A9FA8");
             }else{
-                icon.Text=predownloadBtnHovered?"\uE769":"\uE896";
-                icon.Foreground=BrushOf(predownloadBtnHovered?"White":"#4CD4FF");
-                UpdatePredownloadArc(ratio);
+                SetPredownloadIcon(predownloadBtnHovered?"pause":"cloud");
+                UpdatePredownloadArc(ratio,true,"#20B8FF");
             }
             btn.IsEnabled=!isChecking && !closing;
             btn.ToolTip=null;
@@ -1740,11 +1751,9 @@ namespace YostarDesktop {
                     : L.T("点击圆形按钮暂停 · 预下载期间可正常游玩","丸ボタンをクリックして一時停止 · プレイ可能","Click the round button to pause · Playable while downloading");
             Btn("PredownloadCancelBtn").IsEnabled=!isChecking && !closing;
         }else{
-            ring.Background=BrushOf(predownloadBtnHovered?"#F5262A30":"#EB1C1E22");
-            ring.BorderBrush=BrushOf(predownloadBtnHovered?"#99FFDE22":"#48FFFFFF");
-            icon.Text="\uE896";
-            icon.Foreground=BrushOf("#FFDE22");
-            UpdatePredownloadArc(0);
+            circleBg.Fill=BrushOf(predownloadBtnHovered?"#FFE75F":"#FFDD1F");
+            SetPredownloadIcon("cloud");
+            UpdatePredownloadArc(0,false,"#20B8FF");
             btn.ToolTip=L.F("预下载 {0}","事前ダウンロード {0}","Pre-download {0}",target.version);
             btn.IsEnabled=!closing;
         }
@@ -2381,7 +2390,16 @@ namespace YostarDesktop {
             string cardTitle=Text("PredownloadCardTitle").Text;
             if(Get<DrawingPath>("PredownloadArc").Data==null || pdCard.Visibility!=Visibility.Visible || Get<Border>("PredownloadFill").Width<=0 || !cardTitle.Contains("1.1.0") || cardTitle.Contains("v1.1.0"))
                 throw new Exception("PredownloadHoverCard self-test failed: title="+cardTitle);
+            if(!Btn("Play").IsEnabled)
+                throw new Exception("Play button must stay enabled during pre-download");
             Snapshot("predownload-progress.png",1392,758);
+            Rect pdRectNow=pdHost.TransformToAncestor(stageEl).TransformBounds(new Rect(pdHost.RenderSize));
+            Rect playRectNow=Btn("Play").TransformToAncestor(stageEl).TransformBounds(new Rect(Btn("Play").RenderSize));
+            Rect pdCardRect=pdCard.TransformToAncestor(stageEl).TransformBounds(new Rect(pdCard.RenderSize));
+            double pdCenterX=(pdRectNow.Left+pdRectNow.Right)/2.0;
+            double pdCardCenterX=(pdCardRect.Left+pdCardRect.Right)/2.0;
+            if(Math.Abs(pdCardCenterX-pdCenterX)>4.0 || pdCardRect.Bottom>playRectNow.Top+1.0)
+                throw new Exception("PredownloadHoverCard placement invalid: card="+pdCardRect+" pd="+pdRectNow+" play="+playRectNow);
 
             predownloadHoverPreview=false;
             active.Predownload.Transfer=null;
@@ -2394,14 +2412,14 @@ namespace YostarDesktop {
             UpdatePredownloadUi();
             window.UpdateLayout();
             string compTip=Convert.ToString(pdBtn.ToolTip)??"";
-            if(Text("PredownloadBtnIcon").Text!="\uE73E" || !compTip.Contains("1.1.0") || compTip.Contains("v1.1.0"))
+            if(Get<DrawingPath>("PredownloadIconCheck").Visibility!=Visibility.Visible || !compTip.Contains("1.1.0") || compTip.Contains("v1.1.0"))
                 throw new Exception("Predownload completed button self-test failed");
             Snapshot("predownload-complete.png",1392,758);
 
             active.Predownload.Status="failed";
             active.Predownload.ErrorReason="network";
             UpdatePredownloadUi();
-            if(Text("PredownloadBtnIcon").Text!="\uE7BA")
+            if(Get<Grid>("PredownloadIconGlyphHost").Visibility!=Visibility.Visible || Text("PredownloadBtnGlyph").Text!="\uE7BA")
                 throw new Exception("Predownload failed button self-test failed");
 
             OpenPredownloadDialogAsync(active);

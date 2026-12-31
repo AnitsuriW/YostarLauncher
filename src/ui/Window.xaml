@@ -305,10 +305,26 @@
         </ControlTemplate>
        </Button.Template>
        <Grid Width="58" Height="58">
-        <Border Name="PredownloadRingBorder" CornerRadius="29" Background="#EB1C1E22" BorderBrush="#48FFFFFF" BorderThickness="1.5" Effect="{StaticResource Lift}"/>
-        <Path Name="PredownloadArc" Stroke="#20B8FF" StrokeThickness="2.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
-        <TextBlock Name="PredownloadBtnIcon" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="#FFDE22" Text="&#xE896;"
-                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Ellipse Name="PredownloadProgressTrack" Width="55" Height="55" Stroke="#6616181C" StrokeThickness="3" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Path Name="PredownloadArc" Stroke="#20B8FF" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Viewbox Width="48" Height="48" Effect="{StaticResource Lift}">
+         <Canvas Width="48" Height="48">
+          <Ellipse Name="PredownloadCircleBg" Width="48" Height="48" Fill="#FFDD1F"/>
+          <Canvas Name="PredownloadIconCloud" Width="48" Height="48">
+           <Path Fill="#3F434C" Data="M32.8742 18.1484C32.0779 14.0615 28.3746 11 24.0001 11C19.6288 11 15.9287 14.0566 15.1259 18.1467C12.5259 19.1494 10.8441 21.6584 11.0114 24.4745C11.2113 27.8529 14.1623 30.5 17.7292 30.5C18.6267 30.5 19.3542 29.7725 19.3542 28.875C19.3542 27.9775 18.6267 27.25 17.7292 27.25C15.9108 27.25 14.3524 25.9191 14.2549 24.2811C14.1623 22.7195 15.2576 21.3464 16.8614 21.0149L18.1484 20.6801L18.2281 19.4467C18.4166 16.5315 20.9532 14.25 24.0001 14.25C27.0469 14.25 29.5836 16.5315 29.7721 19.4338L29.9183 20.763L31.1403 21.0149C32.7426 21.3464 33.8378 22.7195 33.7452 24.2828C33.6477 25.9191 32.0893 27.25 30.271 27.25C29.3735 27.25 28.646 27.9775 28.646 28.875C28.646 29.7725 29.3735 30.5 30.271 30.5C33.8378 30.5 36.7888 27.8529 36.9887 24.4745C37.1561 21.66 35.4742 19.151 32.8742 18.1484Z"/>
+           <Path Fill="#3F434C" Data="M25.9891 31.2507L25.6251 31.6147V22.375C25.6251 21.4775 24.8975 20.75 24.0001 20.75C23.1026 20.75 22.3751 21.4775 22.3751 22.375V31.6147L22.0111 31.2507C21.6006 30.8403 21.0024 30.68 20.4417 30.8302C19.881 30.9805 19.443 31.4184 19.2928 31.9791C19.1426 32.5398 19.3029 33.138 19.7133 33.5485L22.5733 36.4085C22.9016 36.7368 23.3192 36.8944 23.7466 36.948C23.8327 36.9626 23.9107 37 24.0001 37C24.1138 37 24.2129 36.9578 24.3186 36.935C24.7216 36.87 25.1148 36.7189 25.4268 36.4085L28.2868 33.5485C28.6973 33.138 28.8576 32.5398 28.7073 31.9791C28.5571 31.4184 28.1192 30.9805 27.5585 30.8302C26.9978 30.68 26.3995 30.8403 25.9891 31.2507Z"/>
+          </Canvas>
+          <Canvas Name="PredownloadIconPause" Width="48" Height="48" Visibility="Collapsed">
+           <Path Fill="#3F434C" Data="M19 15H18C16.8954 15 16 15.8954 16 17V31C16 32.1046 16.8954 33 18 33H19C20.1046 33 21 32.1046 21 31V17C21 15.8954 20.1046 15 19 15Z"/>
+           <Path Fill="#3F434C" Data="M30 15H29C27.8954 15 27 15.8954 27 17V31C27 32.1046 27.8954 33 29 33H30C31.1046 33 32 32.1046 32 31V17C32 15.8954 31.1046 15 30 15Z"/>
+          </Canvas>
+          <Path Name="PredownloadIconResume" Fill="#3F434C" Visibility="Collapsed" Data="M32.5038 25.6641L20.1094 33.9271C19.1903 34.5398 17.9486 34.2914 17.3359 33.3724C17.1169 33.0438 17 32.6578 17 32.263L17 15.737C17 14.6325 17.8954 13.737 19 13.737C19.3948 13.737 19.7809 13.8539 20.1094 14.0729L32.5038 22.3359C33.4229 22.9486 33.6713 24.1903 33.0585 25.1094C32.9121 25.3291 32.7236 25.5176 32.5038 25.6641Z"/>
+          <Path Name="PredownloadIconCheck" Fill="#3F434C" Visibility="Collapsed" Data="M14.1862 24.0637C15.1381 23.1118 16.5777 22.9824 17.529 23.7192L17.7394 23.9046L21.1308 27.2985L30.4143 18.018C31.3662 17.0661 32.8058 16.9367 33.7571 17.6735L33.9675 17.8589C34.8378 18.7292 34.8385 20.163 34.0134 21.1842L33.8084 21.4121L22.6714 32.549C21.7195 33.5009 20.2799 33.6303 19.3286 32.8935L19.1182 32.7081L14.0271 27.617C13.0898 26.6797 13.161 25.0889 14.1862 24.0637Z"/>
+          <Grid Name="PredownloadIconGlyphHost" Width="48" Height="48" Visibility="Collapsed">
+           <TextBlock Name="PredownloadBtnGlyph" FontFamily="Segoe MDL2 Assets" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Grid>
+         </Canvas>
+        </Viewbox>
        </Grid>
       </Button>
      </Grid>
@@ -399,7 +415,7 @@
      </StackPanel>
     </StackPanel>
    </Border>
-   <Border Name="PredownloadHoverCard" Width="312" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,30,108"
+   <Border Name="PredownloadHoverCard" Width="312" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,181,112"
            Background="#EB1C1E22" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="12"
            Effect="{StaticResource Lift}" Visibility="Collapsed">
     <StackPanel>
