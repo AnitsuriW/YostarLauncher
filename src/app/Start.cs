@@ -423,6 +423,7 @@ namespace YostarDesktop {
         });
         Bind("UpdateNow",()=>StartAppUpdateAsync());
         window.Closed+=(s,e)=>{
+            closing=true;
             CloseAppDialog(false);
             CloseInstallDialog(false);
             if(appUpdateCts!=null)appUpdateCts.Cancel();
@@ -457,6 +458,11 @@ namespace YostarDesktop {
             }
         };
         window.Closing+=(s,e)=>{
+            if(setupExecuting){
+                e.Cancel=true;
+                Warn(L.T("请等待初始化完成后再退出。","初期設定が完了してから終了してください。","Wait for setup to finish before closing."));
+                return;
+            }
             if(games.Any(g=>g.Uninstalling)){
                 e.Cancel=true;
                 Warn(L.T("正在卸载游戏，请等待卸载完成后再退出。","ゲームをアンインストール中です。完了後に終了してください。","A game is being uninstalled. Please wait until it finishes before exiting."));
@@ -587,10 +593,11 @@ namespace YostarDesktop {
     }
     void Status() {
         var config=active.Inspect(active.Folder);
+        string setup=SetupStatus(active);
         bool busyRun=!check && ((started.ContainsKey(active.id) && DateTime.UtcNow-started[active.id]<TimeSpan.FromSeconds(8)) || active.Running());
-        Btn("Refresh").IsEnabled=Store.Config.online&&!active.Busy&&!active.Installing&&!active.Uninstalling;
+        Btn("Refresh").IsEnabled=setup==null&&Store.Config.online&&!active.Busy&&!active.Installing&&!active.Uninstalling;
         Btn("Locate").IsEnabled=!active.Installing&&!active.Uninstalling;
-        Text("Status").Text=!Store.Config.online
+        Text("Status").Text=setup!=null?setup:!Store.Config.online
             ? L.T("离线模式 · 本地缓存","オフライン · ローカルキャッシュ","Offline · Local cache")
             : active.Uninstalling
                 ? L.T("正在卸载游戏…","ゲームをアンインストール中…","Uninstalling game…")
@@ -617,9 +624,9 @@ namespace YostarDesktop {
             : !active.HasOfficialLauncher
                 ? (active.PendingLauncher?L.T("继续下载","ダウンロード再開","Resume"):L.T("下载启动器","ランチャー取得","Get Launcher"))
                 : L.T("打开原版更新","公式ランチャーを開く","Open Official Updater");
-        Btn("UpdateLauncher").IsEnabled=!closing && !active.Uninstalling && (launcherTransfer?active.Transfer.CanPause:!active.Busy);
+        Btn("UpdateLauncher").IsEnabled=setup==null && !closing && !active.Uninstalling && (launcherTransfer?active.Transfer.CanPause:!active.Busy);
         Btn("UninstallGame").IsEnabled=!closing && !busyRun && !active.Installing && !active.Busy && !active.Uninstalling && config!=null;
-        Btn("UninstallLauncher").IsEnabled=!closing && !active.Installing && !active.Busy && !active.Uninstalling && active.HasOfficialLauncher;
+        Btn("UninstallLauncher").IsEnabled=setup==null && !closing && !active.Installing && !active.Busy && !active.Uninstalling && active.HasOfficialLauncher;
         Text("UninstallHint").Text=active.Uninstalling
             ? L.T("正在删除游戏文件…","ゲームファイルを削除中…","Deleting game files…")
             : (config==null && !active.HasOfficialLauncher?L.T("均未安装","未インストール","Not installed"):"");
@@ -663,7 +670,7 @@ namespace YostarDesktop {
             pendingAppUpdate=result.release;
             Show("SettingsDot",true);
             RefreshAboutUpdateState(L.F("发现新版本 {0}","新バージョン {0}","Update {0} available",pendingAppUpdate.version),true);
-            bool busyUi=Get<Grid>("AppDialog").Visibility==Visibility.Visible ||
+            bool busyUi=launcherSetup.Busy || launcherInstallers.Count>0 || Get<Grid>("AppDialog").Visibility==Visibility.Visible ||
                         Get<Border>("AccountShade").Visibility==Visibility.Visible ||
                         Get<Grid>("Panel").Visibility==Visibility.Visible ||
                         games.Any(item=>item.Installing);
@@ -720,6 +727,10 @@ namespace YostarDesktop {
     }
     async void StartAppUpdateAsync(){
         if(pendingAppUpdate==null || appUpdateApplying || closing)return;
+        if(launcherSetup.Busy || launcherInstallers.Count>0){
+            Warn(L.T("请等待官方启动器安装和初始化完成后再更新。","公式ランチャーのインストールと初期設定の完了後に更新してください。","Wait for launcher installation and setup to finish before updating."));
+            return;
+        }
         if(games.Any(g=>g.Installing)){
             await ShowAppDialogAsync(
                 L.AppName,
@@ -766,7 +777,8 @@ namespace YostarDesktop {
         var launcher=Store.CheckLauncher(g);
         if(active==g){Status();PlayState();}
         try{
-            if(!g.HasProvider && g.HasOfficialLauncher)await Store.PrepareProviderAsync(g);
+            if(!g.HasProvider && g.HasOfficialLauncher && await EnsureRuntimeAsync(g,false))
+                await Store.PrepareProviderAsync(g);
             await Store.Refresh(g,versionsOnly,()=>{if(active==g&&!closing)PlayState();});
         }
         catch(Exception){g.GameChecked=false;g.Status=L.T("官方内容暂不可用 · 显示缓存","公式コンテンツは一時利用不可 · キャッシュを表示","Official content temporarily unavailable · Showing cache");}
@@ -1061,16 +1073,18 @@ namespace YostarDesktop {
         bool play=!busy && !pending && !required && config!=null && !active.Installing && !active.Uninstalling;
         string install=pending?L.T("继续下载","ダウンロード再開","Resume"):needLauncher?L.T("下载启动器","ランチャー取得","Get Launcher"):config==null?L.T("安装","インストール","Install"):L.T("更新游戏","アップデート","Update");
         string action=active.Uninstalling?L.T("卸载中…","削除中…","Uninstalling…"):active.Installing?active.Transfer.Label:busy?L.T("游戏运行中","起動中","Running"):play?L.T("启动游戏","ゲーム起動","Launch"):install;
+        string setup=SetupStatus(active);
+        if(setup!=null && !play && !active.Installing)action=setup;
         isPlayReady=play;
         Text("PlayLabel").Text=action;
         UpdatePlayFace(Btn("Play").IsMouseOver);
         bool hasCard=active.Installing || (pending && active.LastTransfer!=null);
         Btn("Play").ToolTip=hasCard?null:(action+" · "+active.DisplayName);
         System.Windows.Automation.AutomationProperties.SetName(Btn("Play"),action+" · "+active.DisplayName);
-        Btn("Play").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:play||Store.Config.online);
+        Btn("Play").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:play||(setup==null && Store.Config.online));
         Show("UpdateGame",(active.Installing && !active.Transfer.IsLauncherInstaller) || (!needLauncher && (active.Pending||newer||required||config==null)));
         Btn("UpdateGame").Content=active.Installing?L.T("暂停","一時停止","Pause"):install;
-        Btn("UpdateGame").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:Store.Config.online);
+        Btn("UpdateGame").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:setup==null && Store.Config.online);
         if(busy)running.Start();else running.Stop();
         string label=L.T("日服","","JP");
         if(config!=null){
@@ -1207,8 +1221,8 @@ namespace YostarDesktop {
                 g.Status=L.F("已下载官方启动器 {0}，正在启动安装程序…","公式ランチャー {0} をダウンロードしました。インストーラーを起動しています…","Downloaded official launcher {0}. Starting installer…",result.version);
                 if(active==g)Status();
                 try{
-                    Process.Start(new ProcessStartInfo(result.filePath){UseShellExecute=true});
-                    g.Status=L.F("已启动官方启动器安装程序 ({0})，安装完成后将自动识别","公式ランチャーインストーラー ({0}) を起動しました。完了後に自動検出します","Launched official launcher installer ({0}). It will be detected once installed.",result.version);
+                    var installer=Process.Start(new ProcessStartInfo(result.filePath){UseShellExecute=true});
+                    await WatchOfficialInstallAsync(g,installer);
                 }catch(System.ComponentModel.Win32Exception e){
                     if(e.NativeErrorCode==1223){
                         Warn(L.F("已取消启动安装程序。校验通过的安装包已保存在：\n{0}\n再次点击下载即可直接运行。","インストーラーの起動がキャンセルされました。検証済みのファイルは以下に保存されています：\n{0}\nもう一度クリックすると直接起動できます。","Installer launch was cancelled. The verified package is saved at:\n{0}\nClick Download again to launch it.",result.filePath));
@@ -1230,6 +1244,7 @@ namespace YostarDesktop {
         if(check||closing||!Store.Config.online||g.Running())return;
         if(!g.HasOfficialLauncher){DownloadOfficialLauncherFlow(g);return;}
         try {
+            if(!await EnsureRuntimeAsync(g,true) || active!=g || !Store.Config.online)return;
             if(!g.HasProvider){
                 bool prepared=await Store.PrepareProviderAsync(g);
                 if(!prepared){
