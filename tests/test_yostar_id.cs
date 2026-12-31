@@ -879,12 +879,27 @@ namespace YostarDesktop {
             if(!Store.IsSafeGameUninstallFolder(fakeGameDir,fakeGame))
                 throw new Exception("IsSafeGameUninstallFolder rejected valid fake game folder");
 
+            File.SetAttributes(fakeGameDir,FileAttributes.ReadOnly|FileAttributes.Directory);
             await Store.UninstallGameAsync(fakeGame);
             if(Directory.Exists(fakeGameDir))
-                throw new Exception("UninstallGameAsync failed to delete fake game directory");
+                throw new Exception("UninstallGameAsync failed to delete read-only fake game directory");
+
+            var gamesCfg=Store.Read<Game[]>(Path.Combine(Store.Root,"config","games.json"));
+            foreach(var g in gamesCfg){
+                if(!g.HasOfficialLauncher)continue;
+                var psi=Store.ResolveOfficialUninstaller(g);
+                if(psi!=null && String.Equals(psi.WorkingDirectory.TrimEnd('\\','/'),g.LauncherFolder.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Official uninstaller WorkingDirectory still points at LauncherFolder: "+g.id);
+            }
 
             string fakeUninst=Path.Combine(fakeLauncherDir,"Uninstall FakeGame_JP_Gamelauncher.exe");
             File.WriteAllText(fakeUninst,"stub");
+            if(Store.TryDeleteEmptyLauncherFolder(fakeLauncherDir) || !File.Exists(fakeUninst))
+                throw new Exception("TryDeleteEmptyLauncherFolder deleted a non-empty folder");
+            File.Delete(fakeUninst);
+            Directory.CreateDirectory(Path.Combine(fakeLauncherDir,"resources"));
+            if(!Store.TryDeleteEmptyLauncherFolder(fakeLauncherDir) || Directory.Exists(fakeLauncherDir))
+                throw new Exception("TryDeleteEmptyLauncherFolder failed to remove empty launcher shell");
             string providerId=Path.GetFileName(fakeProviderDir);
             Store.CleanupProvider(new Game{id=providerId});
             if(Directory.Exists(fakeProviderDir))

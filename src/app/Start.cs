@@ -1336,8 +1336,9 @@ namespace YostarDesktop {
             L.T("卸载启动器","ランチャーを削除","Uninstall Launcher"),
             L.Cancel,true);
         if(!ok || closing || g.Installing || g.Busy || g.Uninstalling || !g.HasOfficialLauncher)return;
+        Process uninstProc=null;
         try{
-            Process.Start(psi);
+            uninstProc=Process.Start(psi);
         }catch(System.ComponentModel.Win32Exception e){
             if(e.NativeErrorCode!=1223)Warn(e.Message);
             return;
@@ -1347,20 +1348,30 @@ namespace YostarDesktop {
         }
         g.Status=L.T("已启动官方启动器卸载程序，完成后将自动更新状态","公式ランチャーのアンインストーラーを起動しました。完了後に自動更新します","Launched official launcher uninstaller. Status will update automatically.");
         if(active==g)Status();
-        WatchLauncherUninstallAsync(g);
+        WatchLauncherUninstallAsync(g,uninstProc);
     }
-    async void WatchLauncherUninstallAsync(Game g){
-        for(int i=0;i<150;i++){
-            await Task.Delay(1200);
-            if(closing)return;
-            if(!g.HasOfficialLauncher){
-                Store.CleanupProvider(g);
-                g.LauncherLatest=null;
-                g.LauncherStatus=L.T("未安装","未インストール","Not Installed");
-                g.Status=L.T("已卸载官方启动器","公式ランチャーをアンインストールしました","Official launcher uninstalled");
-                if(active==g && !closing)Paint();
-                return;
+    async void WatchLauncherUninstallAsync(Game g,Process proc){
+        try{
+            for(int i=0;i<150;i++){
+                await Task.Delay(1200);
+                if(closing)return;
+                if(!g.HasOfficialLauncher){
+                    for(int w=0;w<16 && !closing && proc!=null;w++){
+                        try{if(proc.HasExited)break;}catch{break;}
+                        await Task.Delay(300);
+                    }
+                    if(closing)return;
+                    Store.CleanupProvider(g);
+                    await Task.Run(()=>Store.TryDeleteEmptyLauncherFolder(g.LauncherFolder));
+                    g.LauncherLatest=null;
+                    g.LauncherStatus=L.T("未安装","未インストール","Not Installed");
+                    g.Status=L.T("已卸载官方启动器","公式ランチャーをアンインストールしました","Official launcher uninstalled");
+                    if(active==g && !closing)Paint();
+                    return;
+                }
             }
+        }finally{
+            if(proc!=null){try{proc.Dispose();}catch{}}
         }
     }
     ContextMenu OptionsMenu(){
