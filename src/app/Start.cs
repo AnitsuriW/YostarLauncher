@@ -68,7 +68,7 @@ namespace YostarDesktop {
             Margin=new Thickness(24,15,24,17),
             NormalColor="#264278",HoverColor="#FFFFFF",
             Ja=new ActionFont(31,FontWeights.Bold,"Noto Sans JP","Meiryo","Yu Gothic"){OffsetY=-2.5},
-            Zh=new ActionFont(31,FontWeights.Medium,"Noto Sans SC","Microsoft YaHei UI","DengXian"){OffsetY=-2.0},
+            Zh=new ActionFont(34,FontWeights.Bold,"Noto Sans SC","Microsoft YaHei UI","DengXian"){OffsetY=-2.0},
             En=new ActionFont(24,FontWeights.ExtraBold,"@action_en","Segoe UI","Century Gothic","Arial"){Uppercase=true}}},
         {"BlueArchive_JP",new ActionButtonStyle{
             Margin=new Thickness(28,18,28,18),
@@ -83,8 +83,8 @@ namespace YostarDesktop {
             HoverBrush=VerticalGradient("#2B1C14","#642214",0.6,"#892616"),
             ShadowColor="#FFFBF0",ShadowBlur=5,ShadowOpacity=1.0,
             Ja=new ActionFont(28,FontWeights.Bold,"@date","UD Digi Kyokasho N","Yu Mincho","Meiryo"){BundledWeight=FontWeights.Normal,OffsetY=0.5},
-            Zh=new ActionFont(30,FontWeights.Bold,"STXinwei","STXingkai","Noto Serif SC","STZhongsong","KaiTi"){OffsetY=1.0},
-            En=new ActionFont(28,FontWeights.Bold,"@date","Georgia","Cambria"){Uppercase=true}}}
+            Zh=new ActionFont(31,FontWeights.Black,"STXinwei","STXingkai","Noto Serif SC","STZhongsong","KaiTi"){ExtraStroke=1.0,OffsetY=-1.5,StrokeOffsetY=0.0},
+            En=new ActionFont(28,FontWeights.Bold,"@date","Georgia","Cambria"){Uppercase=true,ExtraStroke=1.3}}}
     };
     BitmapSource startArt,hoverArt,actionArt,actionHoverArt;
     Game active,installDialogGame;
@@ -951,16 +951,27 @@ namespace YostarDesktop {
         msg.Padding=new Thickness(0);
         msg.Margin=style.Margin;
         StyleActionLabel(lbl,style);
-        lbl.Foreground=hovered?(style.HoverBrush??BrushOf(style.HoverColor)):(style.NormalBrush??BrushOf(style.NormalColor));
+        Brush fg=hovered?(style.HoverBrush??BrushOf(style.HoverColor)):(style.NormalBrush??BrushOf(style.NormalColor));
         string sc=(hovered && style.HoverShadowColor!=null)?style.HoverShadowColor:style.ShadowColor;
         double sb=(hovered && style.HoverShadowColor!=null)?style.HoverShadowBlur:style.ShadowBlur;
         double so=(hovered && style.HoverShadowColor!=null)?style.HoverShadowOpacity:style.ShadowOpacity;
-        lbl.Effect=sc!=null
+        System.Windows.Media.Effects.Effect fx=sc!=null
             ? new System.Windows.Media.Effects.DropShadowEffect{
                 Color=(Color)ColorConverter.ConvertFromString(sc),
                 BlurRadius=sb,ShadowDepth=0,Opacity=so
               }
             : null;
+        var stroke=Get<DrawingPath>("PlayLabelStroke");
+        if(stroke.Visibility==Visibility.Visible){
+            stroke.Fill=fg;
+            stroke.Stroke=fg;
+            stroke.Effect=fx;
+            lbl.Effect=null;
+        }else{
+            lbl.Foreground=fg;
+            lbl.Effect=fx;
+            stroke.Effect=null;
+        }
     }
     static Brush CreateMarqueeMask(){
         var brush=new LinearGradientBrush{StartPoint=new Point(0,0.5),EndPoint=new Point(1,0.5)};
