@@ -552,9 +552,15 @@ namespace YostarDesktop {
         string script=Path.Combine(Root,"scripts","runtime","prepare.py");
         string desktopExe=Path.Combine(Root,"runtime","Desktop.exe");
         if(!File.Exists(script) || !File.Exists(desktopExe))return false;
+        string pythonExe=LauncherSetup.FindPython(Root);
+        if(String.IsNullOrEmpty(pythonExe) && Config!=null && Config.online){
+            try{pythonExe=await LauncherSetup.EnsurePythonAsync(Root).ConfigureAwait(false);}
+            catch(Exception){return false;}
+        }
+        if(String.IsNullOrEmpty(pythonExe))return false;
         return await Task.Run(()=>{
             try{
-                var start=new ProcessStartInfo("python","-X utf8 \""+script+"\" "+g.id){
+                var start=new ProcessStartInfo(pythonExe,"-X utf8 \""+script+"\" "+g.id){
                     UseShellExecute=false,
                     CreateNoWindow=true,
                     WindowStyle=ProcessWindowStyle.Hidden,
@@ -737,7 +743,7 @@ namespace YostarDesktop {
                             try{fullExe=Path.GetFullPath(exe);}catch(Exception){continue;}
                             if(IsStrictlyInside(launcherDir,fullExe) && File.Exists(fullExe))
                                 return new ProcessStartInfo(fullExe,StripSilentFlag(args)){
-                                    WorkingDirectory=g.LauncherFolder,
+                                    WorkingDirectory=Path.GetTempPath(),
                                     UseShellExecute=true
                                 };
                         }
@@ -747,8 +753,16 @@ namespace YostarDesktop {
         }
         string fallback=g.LauncherUninstaller;
         if(!String.IsNullOrEmpty(fallback) && IsStrictlyInside(launcherDir,fallback) && File.Exists(fallback))
-            return new ProcessStartInfo(fallback,""){WorkingDirectory=g.LauncherFolder,UseShellExecute=true};
+            return new ProcessStartInfo(fallback,""){WorkingDirectory=Path.GetTempPath(),UseShellExecute=true};
         return null;
+    }
+    static void RetryIo(Action op,int attempts=8,int delayMs=200){
+        for(int i=1;;i++){
+            try{op();return;}
+            catch(IOException){if(i>=attempts)throw;}
+            catch(UnauthorizedAccessException){if(i>=attempts)throw;}
+            Thread.Sleep(delayMs);
+        }
     }
     static void DeleteDirectorySafe(string root){
         if(!Directory.Exists(root))return;
@@ -758,27 +772,95 @@ namespace YostarDesktop {
         while(dirs.Count>0){
             string cur=dirs.Pop();
             if((File.GetAttributes(cur) & FileAttributes.ReparsePoint)!=0){
-                Directory.Delete(cur,false);
+                RetryIo(()=>Directory.Delete(cur,false));
                 continue;
             }
             foreach(string file in Directory.GetFiles(cur)){
-                File.SetAttributes(file,FileAttributes.Normal);
-                File.Delete(file);
+                string targetFile=file;
+                RetryIo(()=>{
+                    if(!File.Exists(targetFile))return;
+                    File.SetAttributes(targetFile,FileAttributes.Normal);
+                    File.Delete(targetFile);
+                });
             }
             foreach(string sub in Directory.GetDirectories(cur)){
-                if((File.GetAttributes(sub) & FileAttributes.ReparsePoint)!=0)
-                    Directory.Delete(sub,false);
-                else
+                if((File.GetAttributes(sub) & FileAttributes.ReparsePoint)!=0){
+                    string linkDir=sub;
+                    RetryIo(()=>Directory.Delete(linkDir,false));
+                }else{
                     dirs.Push(sub);
+                }
             }
             order.Add(cur);
         }
         for(int i=order.Count-1;i>=0;i--){
             string dir=order[i];
             if(!Directory.Exists(dir))continue;
-            File.SetAttributes(dir,FileAttributes.Normal);
-            Directory.Delete(dir,false);
+            try{
+                RetryIo(()=>{
+                    if(!Directory.Exists(dir))return;
+                    File.SetAttributes(dir,FileAttributes.Normal);
+                    Directory.Delete(dir,false);
+                });
+            }catch(Exception ex){
+                if(i==0 && (ex is IOException || ex is UnauthorizedAccessException))
+                    throw new IOException(L.T(
+                        "游戏文件已清理，但文件夹正被资源管理器或其他程序占用，请关闭后重试。",
+                        "ゲームファイルは削除されましたが、フォルダーがエクスプローラーまたは別のプロセスで使用中のため削除できませんでした。",
+                        "Game files were removed, but the folder is open in File Explorer or another program. Close it and retry."),ex);
+                throw;
+            }
         }
+    }
+    public static bool TryDeleteEmptyLauncherFolder(string launcherDir){
+        if(String.IsNullOrWhiteSpace(launcherDir) || !Path.IsPathRooted(launcherDir))return false;
+        try{
+            string full=NormalizePathKey(launcherDir);
+            string driveRoot=NormalizePathKey(Path.GetPathRoot(full));
+            if(String.Equals(full,driveRoot,StringComparison.OrdinalIgnoreCase))return false;
+            if(IsSameOrAncestor(full,Root) || IsSameOrAncestor(Root,full))return false;
+            var parent=Directory.GetParent(Root);
+            if(parent!=null && String.Equals(full,NormalizePathKey(parent.FullName),StringComparison.OrdinalIgnoreCase))return false;
+            foreach(var sf in ProtectedFolders){
+                string p=Environment.GetFolderPath(sf);
+                if(!String.IsNullOrWhiteSpace(p) && IsSameOrAncestor(full,p))return false;
+            }
+            for(int attempt=0;attempt<10;attempt++){
+                if(!Directory.Exists(full))return true;
+                if((File.GetAttributes(full) & FileAttributes.ReparsePoint)!=0)return false;
+                bool hasFile=false;
+                bool hasReparse=false;
+                var stack=new Stack<string>();
+                stack.Push(full);
+                var dirs=new List<string>();
+                while(stack.Count>0){
+                    string cur=stack.Pop();
+                    if((File.GetAttributes(cur) & FileAttributes.ReparsePoint)!=0){hasReparse=true;break;}
+                    if(Directory.EnumerateFiles(cur).Any()){hasFile=true;break;}
+                    foreach(string sub in Directory.GetDirectories(cur)){
+                        if((File.GetAttributes(sub) & FileAttributes.ReparsePoint)!=0){hasReparse=true;break;}
+                        stack.Push(sub);
+                    }
+                    if(hasReparse)break;
+                    dirs.Add(cur);
+                }
+                if(hasReparse)return false;
+                if(!hasFile){
+                    try{
+                        for(int i=dirs.Count-1;i>=0;i--){
+                            string d=dirs[i];
+                            if(!Directory.Exists(d))continue;
+                            File.SetAttributes(d,FileAttributes.Normal);
+                            Directory.Delete(d,false);
+                        }
+                        if(!Directory.Exists(full))return true;
+                    }catch(IOException){}
+                    catch(UnauthorizedAccessException){}
+                }
+                Thread.Sleep(350);
+            }
+            return !Directory.Exists(full);
+        }catch(Exception){return false;}
     }
     public static void CleanupProvider(Game g){
         if(g==null || String.IsNullOrWhiteSpace(g.id))return;
@@ -816,6 +898,7 @@ namespace YostarDesktop {
                             try{proc.Kill();proc.WaitForExit(2000);}catch{}
                         }
                     }
+                    Thread.Sleep(250);
                 }catch(Exception){}
             }
             DeleteDirectorySafe(folder);

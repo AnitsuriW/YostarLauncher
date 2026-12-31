@@ -88,7 +88,8 @@ namespace YostarDesktop {
     public string ProviderExe {get{return Path.Combine(Store.Root,"providers",id,"Content.exe");}}
     public string ProviderPackageFile {get{return Path.Combine(Store.Root,"providers",id,"resources","app","package.json");}}
     public string ProviderDisplayFile {get{return Path.Combine(Store.Root,"providers",id,"resources","app","out","main","display.js");}}
-    public bool HasProvider {get{return HasOfficialLauncher && File.Exists(ProviderExe);}}
+    // prepare.py links Content.exe first and writes package.json last.
+    public bool HasProvider {get{return HasOfficialLauncher && File.Exists(ProviderExe) && File.Exists(ProviderPackageFile);}}
     public bool PendingLauncher {get{return LastTransfer!=null && LastTransfer.IsLauncherInstaller && LastTransfer.state=="paused";}}
     public bool Busy,Uninstalling;
     public DateTime Checked;

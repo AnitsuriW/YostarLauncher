@@ -185,6 +185,7 @@ namespace YostarDesktop {
         await CheckGameSunset();
         await CheckSelfUpdater();
         await CheckOfficialLauncherDownload();
+        await CheckLauncherSetup();
         CheckInstallDialogAndButtons();
         await CheckUninstallSafetyAndFlow();
         CheckProviderFreshness();
@@ -640,6 +641,194 @@ namespace YostarDesktop {
         }
     }
 
+    static async Task CheckLauncherSetup(){
+        var setup=new LauncherSetup();
+        var pending=new TaskCompletionSource<bool>();
+        int starts=0;
+        Func<Task<bool>> start=()=>{starts++;return pending.Task;};
+        var first=setup.EnsureAsync(false,start);
+        if(!setup.Busy || first!=setup.EnsureAsync(true,start) || starts!=1)
+            throw new Exception("Concurrent setup was not coalesced");
+        pending.SetResult(false);
+        if(await setup.EnsureAsync(false,start) || setup.Busy || starts!=1)
+            throw new Exception("A cancelled setup was retried automatically");
+        if(!await setup.EnsureAsync(true,()=>Task.FromResult(true)))
+            throw new Exception("Explicit setup retry was blocked");
+
+        string root=Path.Combine(Store.Root,"work","yostar-id-tests","setup-"+Guid.NewGuid().ToString("N"));
+        string script=Path.Combine(root,"scripts","setup.ps1");
+        string url=LauncherSetup.DownloadUrl("setup.ps1");
+        if(!url.StartsWith("https://raw.githubusercontent.com/AnitsuriW/YostarLauncher/") ||
+           !url.EndsWith("/scripts/setup.ps1"))throw new Exception("Unexpected setup URL");
+        Func<string,Task<bool>> consent=link=>Task.FromResult(link==url);
+        Func<string,Task<byte[]>> fetch=link=>{
+            var file=link.Substring(link.IndexOf("/scripts/",StringComparison.Ordinal)+1);
+            return Task.FromResult(Encoding.UTF8.GetBytes(File.ReadAllText(Path.Combine(Store.Root,file)).Replace("\r\n","\n")));
+        };
+        try{
+            if(await LauncherSetup.EnsureScriptsAsync(root,l=>Task.FromResult(false),l=>{throw new Exception("Unapproved download");}) ||
+               Directory.Exists(root))throw new Exception("Cancellation changed files");
+            try{
+                await LauncherSetup.EnsureScriptsAsync(root,consent,l=>Task.FromResult(Encoding.UTF8.GetBytes("wrong")));
+                throw new Exception("Accepted a mismatched download");
+            }catch(InvalidDataException){}
+            if(File.Exists(script))throw new Exception("Invalid script was saved");
+            if(!await LauncherSetup.EnsureScriptsAsync(root,consent,fetch) || !File.Exists(script))
+                throw new Exception("Could not restore missing setup files");
+            Func<string,Task<bool>> noPrompt=l=>{throw new Exception("Unnecessary download prompt");};
+            if(!await LauncherSetup.EnsureScriptsAsync(root,noPrompt,fetch))
+                throw new Exception("Bundled setup files not recognized");
+            File.WriteAllText(script,"edited");
+            try{
+                await LauncherSetup.EnsureScriptsAsync(root,noPrompt,fetch);
+                throw new Exception("Accepted an altered local script");
+            }catch(InvalidDataException){}
+            if(File.ReadAllText(script)!="edited")throw new Exception("Overwrote a local change");
+
+            // Portable Python detection & fallback tests
+            string pyRoot=Path.Combine(root,"py-test");
+            string fakeSysPy=Path.Combine(pyRoot,"sys","python.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(fakeSysPy));
+            File.WriteAllText(fakeSysPy,"fake");
+            string foundSys=await LauncherSetup.EnsurePythonAsync(
+                pyRoot,
+                u=>{throw new Exception("Should not download when system Python exists");},
+                ()=>fakeSysPy,
+                null,
+                p=>String.Equals(p,fakeSysPy,StringComparison.OrdinalIgnoreCase));
+            if(foundSys!=fakeSysPy)throw new Exception("Did not prefer system Python");
+
+            // Build synthetic zip with python.exe and zip-slip zip
+            byte[] validZip;
+            using(var ms=new MemoryStream()){
+                using(var zip=new ZipArchive(ms,ZipArchiveMode.Create,true)){
+                    var entry=zip.CreateEntry("python.exe");
+                    using(var s=entry.Open()){
+                        var data=Encoding.UTF8.GetBytes("portable");
+                        s.Write(data,0,data.Length);
+                    }
+                }
+                validZip=ms.ToArray();
+            }
+            string validSha;
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                validSha=BitConverter.ToString(sha.ComputeHash(validZip)).Replace("-","").ToLowerInvariant();
+
+            byte[] slipZip;
+            using(var ms=new MemoryStream()){
+                using(var zip=new ZipArchive(ms,ZipArchiveMode.Create,true)){
+                    var entry=zip.CreateEntry("../escape.txt");
+                    using(var s=entry.Open()){
+                        var data=Encoding.UTF8.GetBytes("bad");
+                        s.Write(data,0,data.Length);
+                    }
+                }
+                slipZip=ms.ToArray();
+            }
+            string slipSha;
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                slipSha=BitConverter.ToString(sha.ComputeHash(slipZip)).Replace("-","").ToLowerInvariant();
+
+            Func<string,bool> portableCheck=p=>File.Exists(p) && File.ReadAllText(p)=="portable";
+            try{
+                await LauncherSetup.EnsurePythonAsync(pyRoot,u=>Task.FromResult(Encoding.UTF8.GetBytes("bad")),()=>null,validSha,portableCheck);
+                throw new Exception("Accepted mismatched Python SHA-256");
+            }catch(InvalidDataException){}
+            if(Directory.Exists(LauncherSetup.PortablePythonDir(pyRoot)))
+                throw new Exception("Created portable Python dir on bad checksum");
+
+            try{
+                await LauncherSetup.EnsurePythonAsync(pyRoot,u=>Task.FromResult(slipZip),()=>null,slipSha,portableCheck);
+                throw new Exception("Accepted zip-slip archive");
+            }catch(InvalidDataException){}
+            if(File.Exists(Path.Combine(pyRoot,"runtime","escape.txt")))
+                throw new Exception("Zip-slip wrote outside target directory");
+
+            int downloads=0;
+            string installed=await LauncherSetup.EnsurePythonAsync(
+                pyRoot,
+                u=>{downloads++;return Task.FromResult(validZip);},
+                ()=>null,
+                validSha,
+                portableCheck);
+            string expectedExe=LauncherSetup.PortablePythonExe(pyRoot);
+            if(downloads!=1 || !String.Equals(installed,expectedExe,StringComparison.OrdinalIgnoreCase) || !File.Exists(expectedExe))
+                throw new Exception("Did not extract portable Python cleanly");
+
+            string reused=await LauncherSetup.EnsurePythonAsync(
+                pyRoot,
+                u=>{downloads++;return Task.FromResult(validZip);},
+                ()=>null,
+                validSha,
+                portableCheck);
+            if(downloads!=1 || !String.Equals(reused,expectedExe,StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Did not reuse existing portable Python");
+
+            // Minimal portable OpenCV + NumPy wheel tests
+            string cvRoot=Path.Combine(root,"cv-test");
+            string existingCv=await LauncherSetup.EnsureOpenCvPythonAsync(
+                cvRoot,
+                u=>{throw new Exception("Should not download when OpenCV Python exists");},
+                ()=>fakeSysPy,
+                portableCheck,
+                p=>String.Equals(p,fakeSysPy,StringComparison.OrdinalIgnoreCase));
+            if(existingCv!=fakeSysPy)throw new Exception("Did not reuse existing OpenCV Python");
+
+            Func<Dictionary<string,string>,byte[]> makeZip=entries=>{
+                using(var ms=new MemoryStream()){
+                    using(var zip=new ZipArchive(ms,ZipArchiveMode.Create,true)){
+                        foreach(var kv in entries){
+                            var e=zip.CreateEntry(kv.Key);
+                            using(var s=e.Open()){
+                                var data=Encoding.UTF8.GetBytes(kv.Value);
+                                s.Write(data,0,data.Length);
+                            }
+                        }
+                    }
+                    return ms.ToArray();
+                }
+            };
+            Func<byte[],string> shaHex=bytes=>{
+                using(var sha=System.Security.Cryptography.SHA256.Create())
+                    return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+            };
+            var cvPyZip=makeZip(new Dictionary<string,string>{{"python.exe","portable"},{"python312._pth","python312.zip\n.\n"}});
+            var numpyWhl=makeZip(new Dictionary<string,string>{{"numpy/__init__.py",""},{"numpy-2.2.6.dist-info/METADATA","x"}});
+            var openCvWhl=makeZip(new Dictionary<string,string>{{"cv2/__init__.py",""},{"opencv_python_headless-4.12.0.88.dist-info/METADATA","y"}});
+            string cvPySha=shaHex(cvPyZip),npSha=shaHex(numpyWhl),cvSha=shaHex(openCvWhl);
+            string cvPyDir=LauncherSetup.PortablePythonDir(cvRoot);
+            string cvSite=Path.Combine(cvPyDir,"site-packages");
+            Func<string,bool> cvCheck=p=>File.Exists(p) && File.Exists(Path.Combine(cvSite,"numpy","__init__.py")) && File.Exists(Path.Combine(cvSite,"cv2","__init__.py"));
+            try{
+                await LauncherSetup.EnsureOpenCvPythonAsync(
+                    cvRoot,
+                    u=>Task.FromResult(u==LauncherSetup.PortablePythonUrl?cvPyZip:Encoding.UTF8.GetBytes("bad")),
+                    ()=>null,portableCheck,cvCheck,cvPySha,npSha,cvSha);
+                throw new Exception("Accepted mismatched wheel SHA-256");
+            }catch(InvalidDataException){}
+            if(Directory.Exists(cvSite))throw new Exception("Created site-packages on bad wheel checksum");
+
+            int cvDownloads=0;
+            Func<string,Task<byte[]>> cvFetch=u=>{
+                cvDownloads++;
+                if(u==LauncherSetup.PortablePythonUrl)return Task.FromResult(cvPyZip);
+                if(u==LauncherSetup.NumpyWheelUrl)return Task.FromResult(numpyWhl);
+                return Task.FromResult(openCvWhl);
+            };
+            string cvExe=await LauncherSetup.EnsureOpenCvPythonAsync(cvRoot,cvFetch,()=>null,portableCheck,cvCheck,cvPySha,npSha,cvSha);
+            string expectedCvExe=LauncherSetup.PortablePythonExe(cvRoot);
+            if(!String.Equals(cvExe,expectedCvExe,StringComparison.OrdinalIgnoreCase) || cvDownloads!=2)
+                throw new Exception("Did not install portable OpenCV wheels cleanly");
+            if(Directory.GetDirectories(cvSite,"*.dist-info").Length!=0)
+                throw new Exception("Did not strip .dist-info metadata from minimal site-packages");
+            if(!File.ReadAllText(Path.Combine(cvPyDir,"python312._pth")).Contains("site-packages"))
+                throw new Exception("Did not enable site-packages in python312._pth");
+            string cvReused=await LauncherSetup.EnsureOpenCvPythonAsync(cvRoot,cvFetch,()=>null,portableCheck,cvCheck,cvPySha,npSha,cvSha);
+            if(cvReused!=expectedCvExe || cvDownloads!=2)
+                throw new Exception("Did not reuse installed portable OpenCV");
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
+
     static void CheckInstallDialogAndButtons(){
         string arkDict=Path.Combine(Store.Root,"dicts","arknights-i18n.json");
         if(!File.Exists(arkDict) || OperatorName.Load(arkDict).Count<400)
@@ -740,12 +929,27 @@ namespace YostarDesktop {
             if(!Store.IsSafeGameUninstallFolder(fakeGameDir,fakeGame))
                 throw new Exception("IsSafeGameUninstallFolder rejected valid fake game folder");
 
+            File.SetAttributes(fakeGameDir,FileAttributes.ReadOnly|FileAttributes.Directory);
             await Store.UninstallGameAsync(fakeGame);
             if(Directory.Exists(fakeGameDir))
-                throw new Exception("UninstallGameAsync failed to delete fake game directory");
+                throw new Exception("UninstallGameAsync failed to delete read-only fake game directory");
+
+            var gamesCfg=Store.Read<Game[]>(Path.Combine(Store.Root,"config","games.json"));
+            foreach(var g in gamesCfg){
+                if(!g.HasOfficialLauncher)continue;
+                var psi=Store.ResolveOfficialUninstaller(g);
+                if(psi!=null && String.Equals(psi.WorkingDirectory.TrimEnd('\\','/'),g.LauncherFolder.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Official uninstaller WorkingDirectory still points at LauncherFolder: "+g.id);
+            }
 
             string fakeUninst=Path.Combine(fakeLauncherDir,"Uninstall FakeGame_JP_Gamelauncher.exe");
             File.WriteAllText(fakeUninst,"stub");
+            if(Store.TryDeleteEmptyLauncherFolder(fakeLauncherDir) || !File.Exists(fakeUninst))
+                throw new Exception("TryDeleteEmptyLauncherFolder deleted a non-empty folder");
+            File.Delete(fakeUninst);
+            Directory.CreateDirectory(Path.Combine(fakeLauncherDir,"resources"));
+            if(!Store.TryDeleteEmptyLauncherFolder(fakeLauncherDir) || Directory.Exists(fakeLauncherDir))
+                throw new Exception("TryDeleteEmptyLauncherFolder failed to remove empty launcher shell");
             string providerId=Path.GetFileName(fakeProviderDir);
             Store.CleanupProvider(new Game{id=providerId});
             if(Directory.Exists(fakeProviderDir))

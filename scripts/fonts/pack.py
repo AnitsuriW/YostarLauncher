@@ -51,15 +51,16 @@ def local(game,alias,weight=400):
  return face(weight,embed(path,weight))
 def face(weight,asset=None,system=None):
  return dict(weight=weight,sources=[asset] if asset else [],system=system,matched=True)
-def roles(tab,title,date):
- return {k:v for k,v in zip(('tab','title','date'),(tab,title,date)) if v is not None}
+def roles(tab,title,date,**extra):
+ items=[('tab',tab),('title',title),('date',date)]+list(extra.items())
+ return {k:v for k,v in items if v is not None}
 noto=face(400,embed(Path(os.environ['WINDIR'])/'Fonts/NotoSansJP-VF.ttf',400))
 greco=local('MajSoul','GrecoStd-B')
 yu=face(700,system='Yu Gothic')
 report={
  'Arknights_JP':roles(local('Arknights','SourceHanSansJP-Bold'),local('Arknights','SourceHanSansJP-Medium'),local('Arknights','Bender')),
  'BlueArchive_JP':roles(None,noto,noto),
- 'StellaSora_JP':roles(None,None,local('StellaSora','Outfit-Medium',500)),
+ 'StellaSora_JP':roles(None,None,local('StellaSora','Outfit-Medium',500),action_en=local('StellaSora','gilE',800)),
  'MajSoul_JP':roles(greco,greco,local('MajSoul','Kswkaisho')),
  'AZUPRO_JP':roles(yu,yu,face(400,system='Yu Gothic'))
 }

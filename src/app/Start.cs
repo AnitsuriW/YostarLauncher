@@ -33,18 +33,58 @@ namespace YostarDesktop {
     readonly Brush selectedBrush=BrushOf("#F2F2F2");
     readonly FontFamily japanese=new FontFamily("Noto Sans JP, Meiryo, Yu Gothic Medium, Yu Gothic");
     readonly XmlLanguage japan=XmlLanguage.GetLanguage("ja-JP");
+    static Brush VerticalGradient(string top,string mid,double midOffset,string bottom){
+        var b=new LinearGradientBrush{StartPoint=new Point(0,0),EndPoint=new Point(0,1)};
+        b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(top),0.0));
+        b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(mid),midOffset));
+        b.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(bottom),1.0));
+        b.Freeze();
+        return b;
+    }
     sealed class ActionButtonStyle {
         public Thickness Margin;
-        public double FontSize=18.5,JaFontSize;
-        public string NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor;
-        public double ShadowBlur=6,ShadowOpacity=0.85;
+        public HorizontalAlignment Align=HorizontalAlignment.Center;
+        public ActionFont Ja,Zh,En;
+        public string NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor,HoverShadowColor;
+        public Brush NormalBrush,HoverBrush;
+        public double ShadowBlur=6,ShadowOpacity=0.85,HoverShadowBlur,HoverShadowOpacity;
     }
     static readonly Dictionary<string,ActionButtonStyle> ActionStyles=new Dictionary<string,ActionButtonStyle>{
-        {"AZUPRO_JP",new ActionButtonStyle{Margin=new Thickness(110,27,38,25),FontSize=16,JaFontSize=14.5,NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor="#0A1A36",ShadowBlur=6,ShadowOpacity=0.85}},
-        {"Arknights_JP",new ActionButtonStyle{Margin=new Thickness(20,15,76,25),FontSize=25,JaFontSize=22.5,NormalColor="#070B0E",HoverColor="#00B8FF"}},
-        {"StellaSora_JP",new ActionButtonStyle{Margin=new Thickness(52,18,52,18),FontSize=28,JaFontSize=24.5,NormalColor="#233A68",HoverColor="#FFFFFF"}},
-        {"BlueArchive_JP",new ActionButtonStyle{Margin=new Thickness(34,20,34,20),FontSize=24,JaFontSize=22,NormalColor="#3B2314",HoverColor="#243F5E"}},
-        {"MajSoul_JP",new ActionButtonStyle{Margin=new Thickness(44,22,44,22),FontSize=25,JaFontSize=22.5,NormalColor="#6B2414",HoverColor="#6B2414",ShadowColor="#FFF9EC",ShadowBlur=5,ShadowOpacity=0.95}}
+        {"AZUPRO_JP",new ActionButtonStyle{
+            Margin=new Thickness(110,20,34,20),
+            NormalColor="#FFFFFF",HoverColor="#FFFFFF",
+            ShadowColor="#1D4CA3",ShadowBlur=6,ShadowOpacity=0.85,
+            HoverShadowColor="#4C9AFF",HoverShadowBlur=10,HoverShadowOpacity=1.0,
+            Ja=new ActionFont(22,FontWeights.Black,"Noto Serif JP","Yu Mincho","BIZ UDPMincho"){OffsetY=-1.0,WrapOnSpace=true,WrapSize=15,WrapLineHeight=14.5,WrapOffsetY=0.5},
+            Zh=new ActionFont(20,FontWeights.Black,"Noto Serif SC","STZhongsong","SimSun"){OffsetY=-1.0,WrapOnSpace=true,WrapSize=15.5,WrapLineHeight=15,WrapOffsetY=0.5},
+            En=new ActionFont(22,FontWeights.Bold,"Georgia","Cambria","Times New Roman"){OffsetY=-0.5,WrapOnSpace=true,WrapSize=16.5,WrapLineHeight=15.5,WrapOffsetY=0.5}}},
+        {"Arknights_JP",new ActionButtonStyle{
+            Margin=new Thickness(35,16,70,27),Align=HorizontalAlignment.Left,
+            NormalColor="#000000",HoverColor="#00B4FF",
+            Ja=new ActionFont(27,FontWeights.Black,"Noto Sans JP","@tab","Meiryo","Yu Gothic"){BundledWeight=FontWeights.Bold,OffsetY=-1.5},
+            Zh=new ActionFont(27,FontWeights.Black,"Noto Sans SC","Microsoft YaHei UI","SimHei"){OffsetY=-1.5},
+            En=new ActionFont(24,FontWeights.Black,"Noto Sans JP","Noto Sans SC","Segoe UI","Bahnschrift","Arial"){Uppercase=true,OffsetY=0.5}}},
+        {"StellaSora_JP",new ActionButtonStyle{
+            Margin=new Thickness(24,15,24,17),
+            NormalColor="#264278",HoverColor="#FFFFFF",
+            Ja=new ActionFont(31,FontWeights.Bold,"Noto Sans JP","Meiryo","Yu Gothic"){OffsetY=-2.5},
+            Zh=new ActionFont(34,FontWeights.Bold,"Noto Sans SC","Microsoft YaHei UI","DengXian"){OffsetY=-2.0},
+            En=new ActionFont(24,FontWeights.ExtraBold,"@action_en","Segoe UI","Century Gothic","Arial"){Uppercase=true}}},
+        {"BlueArchive_JP",new ActionButtonStyle{
+            Margin=new Thickness(28,18,28,18),
+            NormalColor="#4B2116",HoverColor="#2D4664",
+            Ja=new ActionFont(24,FontWeights.Black,"Noto Sans JP","Meiryo","Yu Gothic"){OffsetY=-2.0},
+            Zh=new ActionFont(25,FontWeights.Black,"Noto Sans SC","Microsoft YaHei UI","SimHei"){OffsetY=-2.0},
+            En=new ActionFont(25,FontWeights.Black,"Segoe UI","Noto Sans JP","Arial"){OffsetY=-1.5}}},
+        {"MajSoul_JP",new ActionButtonStyle{
+            Margin=new Thickness(34,20,34,20),
+            NormalColor="#6B2414",HoverColor="#6B2414",
+            NormalBrush=VerticalGradient("#2B1C14","#642214",0.6,"#892616"),
+            HoverBrush=VerticalGradient("#2B1C14","#642214",0.6,"#892616"),
+            ShadowColor="#FFFBF0",ShadowBlur=5,ShadowOpacity=1.0,
+            Ja=new ActionFont(28,FontWeights.Bold,"@date","UD Digi Kyokasho N","Yu Mincho","Meiryo"){BundledWeight=FontWeights.Normal,OffsetY=0.5},
+            Zh=new ActionFont(31,FontWeights.Black,"STXinwei","STXingkai","Noto Serif SC","STZhongsong","KaiTi"){ExtraStroke=1.0,OffsetY=-1.5,StrokeOffsetY=0.0},
+            En=new ActionFont(28,FontWeights.Bold,"@date","Georgia","Cambria"){Uppercase=true,ExtraStroke=1.3}}}
     };
     BitmapSource startArt,hoverArt,actionArt,actionHoverArt;
     Game active,installDialogGame;
@@ -383,6 +423,7 @@ namespace YostarDesktop {
         });
         Bind("UpdateNow",()=>StartAppUpdateAsync());
         window.Closed+=(s,e)=>{
+            closing=true;
             CloseAppDialog(false);
             CloseInstallDialog(false);
             if(appUpdateCts!=null)appUpdateCts.Cancel();
@@ -417,6 +458,11 @@ namespace YostarDesktop {
             }
         };
         window.Closing+=(s,e)=>{
+            if(setupExecuting){
+                e.Cancel=true;
+                Warn(L.T("请等待初始化完成后再退出。","初期設定が完了してから終了してください。","Wait for setup to finish before closing."));
+                return;
+            }
             if(games.Any(g=>g.Uninstalling)){
                 e.Cancel=true;
                 Warn(L.T("正在卸载游戏，请等待卸载完成后再退出。","ゲームをアンインストール中です。完了後に終了してください。","A game is being uninstalled. Please wait until it finishes before exiting."));
@@ -547,10 +593,11 @@ namespace YostarDesktop {
     }
     void Status() {
         var config=active.Inspect(active.Folder);
+        string setup=SetupStatus(active);
         bool busyRun=!check && ((started.ContainsKey(active.id) && DateTime.UtcNow-started[active.id]<TimeSpan.FromSeconds(8)) || active.Running());
-        Btn("Refresh").IsEnabled=Store.Config.online&&!active.Busy&&!active.Installing&&!active.Uninstalling;
+        Btn("Refresh").IsEnabled=setup==null&&Store.Config.online&&!active.Busy&&!active.Installing&&!active.Uninstalling;
         Btn("Locate").IsEnabled=!active.Installing&&!active.Uninstalling;
-        Text("Status").Text=!Store.Config.online
+        Text("Status").Text=setup!=null?setup:!Store.Config.online
             ? L.T("离线模式 · 本地缓存","オフライン · ローカルキャッシュ","Offline · Local cache")
             : active.Uninstalling
                 ? L.T("正在卸载游戏…","ゲームをアンインストール中…","Uninstalling game…")
@@ -577,9 +624,9 @@ namespace YostarDesktop {
             : !active.HasOfficialLauncher
                 ? (active.PendingLauncher?L.T("继续下载","ダウンロード再開","Resume"):L.T("下载启动器","ランチャー取得","Get Launcher"))
                 : L.T("打开原版更新","公式ランチャーを開く","Open Official Updater");
-        Btn("UpdateLauncher").IsEnabled=!closing && !active.Uninstalling && (launcherTransfer?active.Transfer.CanPause:!active.Busy);
+        Btn("UpdateLauncher").IsEnabled=setup==null && !closing && !active.Uninstalling && (launcherTransfer?active.Transfer.CanPause:!active.Busy);
         Btn("UninstallGame").IsEnabled=!closing && !busyRun && !active.Installing && !active.Busy && !active.Uninstalling && config!=null;
-        Btn("UninstallLauncher").IsEnabled=!closing && !active.Installing && !active.Busy && !active.Uninstalling && active.HasOfficialLauncher;
+        Btn("UninstallLauncher").IsEnabled=setup==null && !closing && !active.Installing && !active.Busy && !active.Uninstalling && active.HasOfficialLauncher;
         Text("UninstallHint").Text=active.Uninstalling
             ? L.T("正在删除游戏文件…","ゲームファイルを削除中…","Deleting game files…")
             : (config==null && !active.HasOfficialLauncher?L.T("均未安装","未インストール","Not installed"):"");
@@ -623,7 +670,7 @@ namespace YostarDesktop {
             pendingAppUpdate=result.release;
             Show("SettingsDot",true);
             RefreshAboutUpdateState(L.F("发现新版本 {0}","新バージョン {0}","Update {0} available",pendingAppUpdate.version),true);
-            bool busyUi=Get<Grid>("AppDialog").Visibility==Visibility.Visible ||
+            bool busyUi=launcherSetup.Busy || launcherInstallers.Count>0 || Get<Grid>("AppDialog").Visibility==Visibility.Visible ||
                         Get<Border>("AccountShade").Visibility==Visibility.Visible ||
                         Get<Grid>("Panel").Visibility==Visibility.Visible ||
                         games.Any(item=>item.Installing);
@@ -680,6 +727,10 @@ namespace YostarDesktop {
     }
     async void StartAppUpdateAsync(){
         if(pendingAppUpdate==null || appUpdateApplying || closing)return;
+        if(launcherSetup.Busy || launcherInstallers.Count>0){
+            Warn(L.T("请等待官方启动器安装和初始化完成后再更新。","公式ランチャーのインストールと初期設定の完了後に更新してください。","Wait for launcher installation and setup to finish before updating."));
+            return;
+        }
         if(games.Any(g=>g.Installing)){
             await ShowAppDialogAsync(
                 L.AppName,
@@ -726,7 +777,8 @@ namespace YostarDesktop {
         var launcher=Store.CheckLauncher(g);
         if(active==g){Status();PlayState();}
         try{
-            if(g.HasOfficialLauncher && !Store.IsProviderUpToDate(g))await Store.PrepareProviderAsync(g,true);
+            if(g.HasOfficialLauncher && !Store.IsProviderUpToDate(g) && await EnsureRuntimeAsync(g,false))
+                await Store.PrepareProviderAsync(g,true);
             await Store.Refresh(g,versionsOnly,()=>{if(active==g&&!closing)PlayState();});
         }
         catch(Exception){g.GameChecked=false;g.Status=L.T("官方内容暂不可用 · 显示缓存","公式コンテンツは一時利用不可 · キャッシュを表示","Official content temporarily unavailable · Showing cache");}
@@ -880,6 +932,7 @@ namespace YostarDesktop {
                 msg.Width=244;
                 msg.Padding=new Thickness(18,14,18,14);
                 msg.Margin=new Thickness(0);
+                ResetActionLabel(lbl);
                 lbl.Foreground=BrushOf("#0D1C29");
                 lbl.FontSize=18;
                 lbl.Effect=null;
@@ -891,20 +944,34 @@ namespace YostarDesktop {
         art.Source=hovered?actionHoverArt:actionArt;
         ActionButtonStyle style;
         if(!ActionStyles.TryGetValue(active.id,out style))
-            style=new ActionButtonStyle{Margin=new Thickness(36,18,36,18),FontSize=20,NormalColor="#FFFFFF",HoverColor="#FFFFFF",ShadowColor="#000000",ShadowBlur=5,ShadowOpacity=0.65};
+            style=new ActionButtonStyle{Margin=new Thickness(36,18,36,18),ShadowColor="#000000",ShadowBlur=5,ShadowOpacity=0.65};
         msg.Background=Brushes.Transparent;
         msg.CornerRadius=new CornerRadius(0);
         msg.Width=Double.NaN;
         msg.Padding=new Thickness(0);
         msg.Margin=style.Margin;
-        lbl.FontSize=(L.IsJa && style.JaFontSize>0)?style.JaFontSize:style.FontSize;
-        lbl.Foreground=BrushOf(hovered?style.HoverColor:style.NormalColor);
-        lbl.Effect=style.ShadowColor!=null
+        StyleActionLabel(lbl,style);
+        Brush fg=hovered?(style.HoverBrush??BrushOf(style.HoverColor)):(style.NormalBrush??BrushOf(style.NormalColor));
+        string sc=(hovered && style.HoverShadowColor!=null)?style.HoverShadowColor:style.ShadowColor;
+        double sb=(hovered && style.HoverShadowColor!=null)?style.HoverShadowBlur:style.ShadowBlur;
+        double so=(hovered && style.HoverShadowColor!=null)?style.HoverShadowOpacity:style.ShadowOpacity;
+        System.Windows.Media.Effects.Effect fx=sc!=null
             ? new System.Windows.Media.Effects.DropShadowEffect{
-                Color=(Color)ColorConverter.ConvertFromString(style.ShadowColor),
-                BlurRadius=style.ShadowBlur,ShadowDepth=0,Opacity=style.ShadowOpacity
+                Color=(Color)ColorConverter.ConvertFromString(sc),
+                BlurRadius=sb,ShadowDepth=0,Opacity=so
               }
             : null;
+        var stroke=Get<DrawingPath>("PlayLabelStroke");
+        if(stroke.Visibility==Visibility.Visible){
+            stroke.Fill=fg;
+            stroke.Stroke=fg;
+            stroke.Effect=fx;
+            lbl.Effect=null;
+        }else{
+            lbl.Foreground=fg;
+            lbl.Effect=fx;
+            stroke.Effect=null;
+        }
     }
     static Brush CreateMarqueeMask(){
         var brush=new LinearGradientBrush{StartPoint=new Point(0,0.5),EndPoint=new Point(1,0.5)};
@@ -1006,16 +1073,18 @@ namespace YostarDesktop {
         bool play=!busy && !pending && !required && config!=null && !active.Installing && !active.Uninstalling;
         string install=pending?L.T("继续下载","ダウンロード再開","Resume"):needLauncher?L.T("下载启动器","ランチャー取得","Get Launcher"):config==null?L.T("安装","インストール","Install"):L.T("更新游戏","アップデート","Update");
         string action=active.Uninstalling?L.T("卸载中…","削除中…","Uninstalling…"):active.Installing?active.Transfer.Label:busy?L.T("游戏运行中","起動中","Running"):play?L.T("启动游戏","ゲーム起動","Launch"):install;
+        string setup=SetupStatus(active);
+        if(setup!=null && !play && !active.Installing)action=setup;
         isPlayReady=play;
         Text("PlayLabel").Text=action;
         UpdatePlayFace(Btn("Play").IsMouseOver);
         bool hasCard=active.Installing || (pending && active.LastTransfer!=null);
         Btn("Play").ToolTip=hasCard?null:(action+" · "+active.DisplayName);
         System.Windows.Automation.AutomationProperties.SetName(Btn("Play"),action+" · "+active.DisplayName);
-        Btn("Play").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:play||Store.Config.online);
+        Btn("Play").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:play||(setup==null && Store.Config.online));
         Show("UpdateGame",(active.Installing && !active.Transfer.IsLauncherInstaller) || (!needLauncher && (active.Pending||newer||required||config==null)));
         Btn("UpdateGame").Content=active.Installing?L.T("暂停","一時停止","Pause"):install;
-        Btn("UpdateGame").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:Store.Config.online);
+        Btn("UpdateGame").IsEnabled=!busy && !closing && !active.Uninstalling && (active.Installing?active.Transfer.CanPause:setup==null && Store.Config.online);
         if(busy)running.Start();else running.Stop();
         string label=L.T("日服","","JP");
         if(config!=null){
@@ -1152,8 +1221,8 @@ namespace YostarDesktop {
                 g.Status=L.F("已下载官方启动器 {0}，正在启动安装程序…","公式ランチャー {0} をダウンロードしました。インストーラーを起動しています…","Downloaded official launcher {0}. Starting installer…",result.version);
                 if(active==g)Status();
                 try{
-                    Process.Start(new ProcessStartInfo(result.filePath){UseShellExecute=true});
-                    g.Status=L.F("已启动官方启动器安装程序 ({0})，安装完成后将自动识别","公式ランチャーインストーラー ({0}) を起動しました。完了後に自動検出します","Launched official launcher installer ({0}). It will be detected once installed.",result.version);
+                    var installer=Process.Start(new ProcessStartInfo(result.filePath){UseShellExecute=true});
+                    await WatchOfficialInstallAsync(g,installer);
                 }catch(System.ComponentModel.Win32Exception e){
                     if(e.NativeErrorCode==1223){
                         Warn(L.F("已取消启动安装程序。校验通过的安装包已保存在：\n{0}\n再次点击下载即可直接运行。","インストーラーの起動がキャンセルされました。検証済みのファイルは以下に保存されています：\n{0}\nもう一度クリックすると直接起動できます。","Installer launch was cancelled. The verified package is saved at:\n{0}\nClick Download again to launch it.",result.filePath));
@@ -1175,6 +1244,7 @@ namespace YostarDesktop {
         if(check||closing||!Store.Config.online||g.Running())return;
         if(!g.HasOfficialLauncher){DownloadOfficialLauncherFlow(g);return;}
         try {
+            if(!await EnsureRuntimeAsync(g,true) || active!=g || !Store.Config.online)return;
             if(!Store.IsProviderUpToDate(g)){
                 bool prepared=await Store.PrepareProviderAsync(g,true);
                 if(!prepared && !g.HasProvider){
@@ -1266,8 +1336,9 @@ namespace YostarDesktop {
             L.T("卸载启动器","ランチャーを削除","Uninstall Launcher"),
             L.Cancel,true);
         if(!ok || closing || g.Installing || g.Busy || g.Uninstalling || !g.HasOfficialLauncher)return;
+        Process uninstProc=null;
         try{
-            Process.Start(psi);
+            uninstProc=Process.Start(psi);
         }catch(System.ComponentModel.Win32Exception e){
             if(e.NativeErrorCode!=1223)Warn(e.Message);
             return;
@@ -1277,20 +1348,30 @@ namespace YostarDesktop {
         }
         g.Status=L.T("已启动官方启动器卸载程序，完成后将自动更新状态","公式ランチャーのアンインストーラーを起動しました。完了後に自動更新します","Launched official launcher uninstaller. Status will update automatically.");
         if(active==g)Status();
-        WatchLauncherUninstallAsync(g);
+        WatchLauncherUninstallAsync(g,uninstProc);
     }
-    async void WatchLauncherUninstallAsync(Game g){
-        for(int i=0;i<150;i++){
-            await Task.Delay(1200);
-            if(closing)return;
-            if(!g.HasOfficialLauncher){
-                Store.CleanupProvider(g);
-                g.LauncherLatest=null;
-                g.LauncherStatus=L.T("未安装","未インストール","Not Installed");
-                g.Status=L.T("已卸载官方启动器","公式ランチャーをアンインストールしました","Official launcher uninstalled");
-                if(active==g && !closing)Paint();
-                return;
+    async void WatchLauncherUninstallAsync(Game g,Process proc){
+        try{
+            for(int i=0;i<150;i++){
+                await Task.Delay(1200);
+                if(closing)return;
+                if(!g.HasOfficialLauncher){
+                    for(int w=0;w<16 && !closing && proc!=null;w++){
+                        try{if(proc.HasExited)break;}catch{break;}
+                        await Task.Delay(300);
+                    }
+                    if(closing)return;
+                    Store.CleanupProvider(g);
+                    await Task.Run(()=>Store.TryDeleteEmptyLauncherFolder(g.LauncherFolder));
+                    g.LauncherLatest=null;
+                    g.LauncherStatus=L.T("未安装","未インストール","Not Installed");
+                    g.Status=L.T("已卸载官方启动器","公式ランチャーをアンインストールしました","Official launcher uninstalled");
+                    if(active==g && !closing)Paint();
+                    return;
+                }
             }
+        }finally{
+            if(proc!=null){try{proc.Dispose();}catch{}}
         }
     }
     ContextMenu OptionsMenu(){

@@ -24,14 +24,14 @@ An **unofficial** all-in-one Windows 11 desktop launcher for the Japanese PC edi
 
 ## Quick start
 
-Prerequisites: **Windows 11 x64**, **Python 3** (`python --version` available in PowerShell), plus **.NET Framework 4.x**, **Microsoft Edge WebView2 Runtime**, and **PowerShell** (Windows PowerShell 5.1 or PowerShell 7), which come pre-installed on Windows 11.
+Prerequisites: **Windows 11 x64**, plus **.NET Framework 4.x**, **Microsoft Edge WebView2 Runtime**, and **PowerShell** (Windows PowerShell 5.1 or PowerShell 7), which come pre-installed on Windows 11. **Python 3** (and OpenCV/NumPy for automatic Logo detection) is optional—if missing, the launcher automatically downloads SHA-256-verified official embeddable Python 3.12 and minimal headless `opencv-python-headless`/`numpy` wheels into `runtime/python/` without modifying your system, registry, or `PATH`.
 
-### 1. Place the official launchers and release archive side by side
+### 1. Extract and open the launcher
 
-1. Install the official Japanese PC launcher for at least one supported game.
-2. On [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases), download `YostarLauncher-v<version>.zip` under **Assets** (which contains `Yostar Launcher.exe`) and extract it into a writable folder named `YostarLauncher`.
+1. On [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases), download `YostarLauncher-v<version>.zip` under **Assets** and extract it into a writable folder named `YostarLauncher`.
    > If you downloaded GitHub's auto-generated `Source code` archive instead, follow [Build from source](#build-from-source).
-3. Place `YostarLauncher` under the **same parent folder** as your official `*_JP_Gamelauncher` directories, and keep the official launcher folders installed (example for *Arknights*):
+2. Keep the bundled DLLs and subfolders in place. Double-click **Yostar Launcher.exe**. You can open it even if you have no official launchers installed. Select a game and click **Get Launcher**. Follow the installation prompts after the SHA-512 check.
+3. Install the official launcher under the **same parent folder** as `YostarLauncher`. You can reuse an existing installation. Keep the official launcher folder in place, as shown below for *Arknights*.
 
 ```text
 D:\YostarGames\
@@ -49,20 +49,20 @@ D:\YostarGames\
 | Mahjong Soul | 雀魂 -じゃんたま- | `MajSoul_JP_Gamelauncher` | — |
 | Azur Promilia | アズールプロミリア | `AZUPRO_JP_Gamelauncher` | Read-only window OCR / screenshot import |
 
-### 2. Run setup and launch
+### 2. Wait for setup and install the game
 
-Open a PowerShell terminal inside the extracted `YostarLauncher` folder and run:
+When Yostar Launcher detects the first installed official launcher, it automatically runs the bundled `scripts/setup.ps1 -UseBundledLauncher` to create `runtime/` and `providers/`. If no system Python 3 is detected (or only the empty Microsoft Store stub exists), a portable official Python 3.12 package is downloaded, SHA-256 verified, and unpacked into `runtime/python/` without altering your system `PATH`.
+
+If setup files are missing, click the **GitHub link** or **Download and run** in the dialog. The launcher downloads the missing files from the revision matching your build and verifies their SHA-256 hashes before running setup. If you cancel, click **Install** to retry.
+
+- To download a game, click **Install** and confirm the folder and free disk space. Hover over the button for speed and ETA or click to pause and resume.
+- For an installed game, open the bottom-left grid menu → **Select Game Folder** and choose the folder containing both the game executable and `game-launcher-config.json`.
+
+If you move the folders and need to rebuild the components, close the launcher, open PowerShell in `YostarLauncher` and run the following command.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -UseBundledLauncher
 ```
-
-The setup script inspects the sibling official launchers to build local `runtime/` and `providers/` directories, automatically skipping uninstalled or retired titles. **Run this command once on first install, after moving the folder, or after installing an additional official launcher.** Stay connected to the internet during setup so missing dependencies can be fetched if needed.
-
-Once complete, double-click **Yostar Launcher.exe** (keep all bundled DLLs and subfolders alongside the executable):
-
-- **Already have the game installed?** Click the bottom-left grid menu → **Select Game Folder**, and choose the directory containing both the game executable and `game-launcher-config.json`.
-- **Installing a new game or official launcher?** If a game's official launcher isn't installed yet, click **Get Launcher** in the bottom-right corner to fetch and SHA-512-verify the latest official installer from `latest.yml`. Once installed, it is detected automatically; click **Install** to confirm the prefilled game folder and disk space in the dark install dialog (hover over the button for speed, size, and ETA, or click to pause and resume).
 
 ## Yostar ID and top-ups
 
