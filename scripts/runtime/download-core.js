@@ -731,10 +731,10 @@ function connectCoordinator(job, controller) {
   function lost() {
     if (closed) return
     close()
-    controller.abort()
+    controller.abort(makeNetError('provider', {fatalLocal:true}))
   }
   socket.on('error', lost).on('close', lost)
-  require('readline').createInterface({input:socket}).on('line', line => {
+  require('readline').createInterface({input:socket}).on('error', lost).on('line', line => {
     try {
       const response = JSON.parse(line)
       pending.get(response.id)?.(response)
@@ -845,6 +845,11 @@ async function withManifestReplan(run, controller, job, file) {
       try { fs.unlinkSync(session.recovery.file) } catch (_) {}
     }
     return result
+  } catch (error) {
+    if (signal.reason?.message === 'provider' && (error.message === 'paused' || error.name === 'AbortError')) {
+      throw signal.reason
+    }
+    throw error
   } finally {
     session.channel?.close()
   }

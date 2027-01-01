@@ -1848,6 +1848,24 @@ assert.equal((await run(pre)).state,'done');
 assert.deepEqual(actual,{runId:job.runId,appliedLimitSeq:2,appliedLimitKb:99999});
 """)
 
+    def test_coordinator_pipe_failure_produces_component_error(self):
+        self.exercise("""
+const net=require('net'), original=net.connect;
+net.connect=()=>{
+  const socket=new (require('stream').PassThrough)();
+  process.nextTick(()=>socket.destroy(Object.assign(Error('denied'),{code:'EPERM'})));
+  return socket;
+};
+try{
+  for(const fn of [pre,install]){
+    const result=await run(fn,{...job,protocol:1,runId:'e'.repeat(32)});
+    assert.equal(result.state,'error');
+    assert.equal(result.reason,'provider');
+    assert.equal(result.protocol,1);
+  }
+}finally{net.connect=original}
+""")
+
     def test_commands_are_bound_to_the_current_run_and_acknowledged(self):
         self.exercise("""
 const pause=path.join(root,'request.pause'), ctl=new AbortController();
