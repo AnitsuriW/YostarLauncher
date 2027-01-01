@@ -301,6 +301,9 @@ namespace YostarDesktop {
             if(sanitized.IndexOf("token=xyz123",StringComparison.OrdinalIgnoreCase)>=0 ||
                (!String.IsNullOrEmpty(home) && sanitized.IndexOf(home,StringComparison.OrdinalIgnoreCase)>=0))
                 throw new Exception("DownloadDiagnostics.Sanitize leaked sensitive data: "+sanitized);
+            sanitized=DownloadDiagnostics.Sanitize(@"token=secret1 account=secret2 Bearer secret3 D:\games\private");
+            if(sanitized.Contains("secret") || sanitized.Contains("private"))
+                throw new Exception("Download diagnostic contains credentials or a full path");
             // Directory lock prevents concurrent acquisition on normalized path.
             string oldProfile=Store.Profile;
             Store.Profile=tmpRoot;
