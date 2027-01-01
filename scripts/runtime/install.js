@@ -407,7 +407,7 @@ async function install(job,api,report,signal,session) {
   }
   const emitProgress=(state='downloading',force=false)=>{
     const pct=total>0?Math.min(queue.length?99:100,Math.floor(received*100/total)):100
-    report(state,pct,Math.min(received,total),total,force)
+    report(state,pct,Math.min(received,total),total,force,session.networkBytes)
   }
   const resetTask=task=>{
     received=Math.max(0,received-task.received)
@@ -457,6 +457,7 @@ async function install(job,api,report,signal,session) {
           idleTimeoutMs:api.idleTimeoutMs || 30000,
           verifyFile:file=>valid(file,task.item),
           onReset:()=>resetTask(task),
+          onNetwork:n=>{session.networkBytes+=n},
           onProgress:count=>{
             const delta=count-task.received
             space.written(delta)
@@ -473,9 +474,8 @@ async function install(job,api,report,signal,session) {
       offlineProbeDelaysMs:api.offlineProbeDelaysMs,
       offlineBudgetMs:api.offlineBudgetMs
     })
-  } else if (total>0) {
-    emitProgress('downloading',true)
   }
+  emitProgress('checking',true)
   const changesSet=new Set(changes.filter(c=>!c.remove).map(c=>c.name.toLowerCase()))
   for (const item of manifest.file) {
     if (signal.aborted) throw Error('paused')
@@ -528,8 +528,9 @@ module.exports = async function run(file,output,api) {
   },250)
   const reporter=core.createProgressReporter(output,250,{runId})
   let lastSnapshot={state:'checking',percent:0,received:0,total:0}
-  function report(state,percent,received,total,force=false) {
+  function report(state,percent,received,total,force=false,networkBytes=0) {
     lastSnapshot={
+      networkBytes,
       state,
       percent:percent!=null?percent:lastSnapshot.percent,
       received:received!=null?received:lastSnapshot.received,

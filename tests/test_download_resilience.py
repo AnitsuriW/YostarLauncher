@@ -1219,7 +1219,11 @@ const {{TokenBucketLimiter}} = require({json.dumps(str(PREDOWNLOAD_JS))});
       s.statusCode = 200; s.headers = {{}};
       return s;
     }},
-    onProgress: count => progressEvents.push(count)
+    onNetwork: n => require('assert').strictEqual(n, data.length),
+    onProgress: count => {{
+      if(count) require('assert').ok(fs.statSync(target).size >= count);
+      progressEvents.push(count);
+    }}
   }});
   console.log(JSON.stringify({{progressEvents, res, size: fs.statSync(target).size}}));
 }})().catch(e => {{ console.error(e); process.exit(1); }});

@@ -417,11 +417,22 @@ function parseContentRange(header, expectedStart, expectedSize) {
   return {from, to, total}
 }
 
-async function openWriteStreamWithRetry(target, flags, signal, retries = 3) {
+async function openWriteStreamWithRetry(target, flags, signal, onWritten, retries = 3) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw Error('paused')
     try {
-      const stream = fs.createWriteStream(target, {flags})
+      // Account only bytes acknowledged by the OS, including short writes.
+      const stream = fs.createWriteStream(target, {flags, fs: {
+        open: fs.open, close: fs.close,
+        write(fd, buffer, offset, length, position, done) {
+          fs.write(fd, buffer, offset, length, position, (err, count, data) => {
+            if (!err && count) {
+              try { onWritten(count) } catch (error) { return done(error) }
+            }
+            done(err, count, data)
+          })
+        }
+      }})
       await new Promise((resolve, reject) => {
         stream.once('open', resolve)
         stream.once('error', reject)
@@ -583,7 +594,11 @@ async function downloadFileResilient(options) {
     : target
   let writer
   try {
-    writer = await openWriteStreamWithRetry(writeTarget, useTempFull ? 'wx' : start ? 'a' : 'w', signal)
+    let written = start
+    writer = await openWriteStreamWithRetry(writeTarget, useTempFull ? 'wx' : start ? 'a' : 'w', signal, n => {
+      written += n
+      onProgress(written)
+    })
   } catch (error) {
     res.destroy()
     if (useTempFull) onProgress(prefix)
@@ -615,6 +630,7 @@ async function downloadFileResilient(options) {
     try {
       for await (const chunk of source) {
         clearIdle()
+        options.onNetwork?.(chunk.length)
         let offset = 0
         while (offset < chunk.length) {
           if (signal && signal.aborted) throw Error('paused')
@@ -633,7 +649,6 @@ async function downloadFileResilient(options) {
             received += slice.length
             transferredBytes += slice.length
             if (received > size) throw Error('size')
-            onProgress(received)
             yield slice
           } else {
             const slice = offset === 0 ? chunk : chunk.subarray(offset)
@@ -641,7 +656,6 @@ async function downloadFileResilient(options) {
             received += slice.length
             transferredBytes += slice.length
             if (received > size) throw Error('size')
-            onProgress(received)
             yield slice
           }
         }
@@ -782,7 +796,7 @@ async function reserveSpace(session, root, bytes, signal) {
 }
 
 async function withManifestReplan(run, controller, job, file) {
-  const session = {job, file}
+  const session = {job, file, networkBytes:0}
   const signal = controller.signal
   try {
     if (job.protocol != null && job.mode !== 'plan') {
@@ -1165,7 +1179,6 @@ async function runDownloadQueue(options) {
             const ra = parseRetryAfterMs(res.headers && res.headers['retry-after'])
             if (ra > 0) {
               limited = {retryAfterMs:ra, isRateLimit:res.statusCode === 429}
-              res.destroy()
               recovery?.block(limited.isRateLimit ? null : entry.host, ra)
               const until = monotonicMs() + ra
               hostRateLimits.set(entry.host, Math.max(hostRateLimits.get(entry.host) || 0, until))

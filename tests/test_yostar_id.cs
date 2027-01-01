@@ -614,6 +614,20 @@ namespace YostarDesktop {
         tracker.Update(t3,3.0);
         if(t3.total!=1073741824L || t3.received!=1073741824L || t3.percent!=100 || t3.Ratio!=1.0 || t3.BytesPerSec!=0.0)
             throw new Exception("Installing state transition failed");
+        var partial=new Transfer{state="downloading",received=60,total=100,networkBytes=0};
+        tracker.Update(partial,4);
+        partial.received=90;
+        partial.networkBytes=10;
+        tracker.Update(partial,5);
+        if(partial.BytesPerSec!=10)throw new Exception("Cached bytes counted as network input");
+        partial.received=80;
+        partial.networkBytes=20;
+        tracker.Update(partial,6);
+        if(partial.BytesPerSec!=0)throw new Exception("Rollback kept stale speed");
+        partial.appliedLimitSeq=1;
+        partial.networkBytes=30;
+        tracker.Update(partial,7);
+        if(partial.BytesPerSec!=0)throw new Exception("Limit change kept stale speed");
     }
 
     sealed class SlowCancelStream : Stream {

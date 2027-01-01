@@ -359,7 +359,7 @@ async function computePlan(root, target, manifest, validFn, trustPartials = fals
   }
 }
 
-async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space) {
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space, onNetwork) {
   return await core.downloadFileResilient({
     url,
     target,
@@ -370,6 +370,7 @@ async function downloadFile(url, target, size, signal, limiter, requestFn, onPro
     fullOnly,
     space,
     verifyFile,
+    onNetwork,
     onProgress,
     onReset
   })
@@ -571,7 +572,7 @@ async function execute(job, api, report, signal, limiter, session) {
   }
   const emitProgress = (state = 'downloading', force = false) => {
     const pct = total > 0 ? Math.min(99, Math.floor((received * 100) / total)) : 99
-    report(state, pct, Math.min(received, total), total, target.version, target.basis, force)
+    report(state, pct, Math.min(received, total), total, target.version, target.basis, force, session.networkBytes)
   }
   const resetTask = task => {
     received = Math.max(0, received - task.received)
@@ -624,7 +625,8 @@ async function execute(job, api, report, signal, limiter, session) {
         () => resetTask(task),
         file => valid(file, task.item),
         task.fullOnly,
-        space
+        space,
+        n => { session.networkBytes += n }
       )
     },
     verifyTask: task => valid(task.target, task.item),
@@ -636,6 +638,7 @@ async function execute(job, api, report, signal, limiter, session) {
 
   if (signal.aborted) throw Error('paused')
 
+  emitProgress('checking', true)
   // Re-verify every file in the manifest before reporting completion.
   await verifyAll()
   return {
@@ -704,8 +707,9 @@ async function run(file, output, api) {
   const reporter = core.createProgressReporter(output, 250, {runId})
   let lastState = {state: 'checking', percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
 
-  function report(state, percent, received, total, version, basis, force = false) {
+  function report(state, percent, received, total, version, basis, force = false, networkBytes = lastState.networkBytes || 0) {
     lastState = {
+      networkBytes,
       state: state || lastState.state,
       percent: percent != null ? percent : lastState.percent,
       received: received != null ? received : lastState.received,
@@ -715,6 +719,7 @@ async function run(file, output, api) {
     }
     if (job.mode === 'plan') return
     reporter.report({
+      networkBytes,
       state: lastState.state,
       percent: lastState.percent,
       received: lastState.received,

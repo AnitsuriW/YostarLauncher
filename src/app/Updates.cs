@@ -18,7 +18,7 @@ namespace YostarDesktop {
     public string state,reason,version,basis,filePath,runId,detail,progressWarning;
     public int percent,appliedLimitKb;
     public long seq,appliedLimitSeq;
-    public long? received,total;
+    public long? received,total,networkBytes;
     public Dictionary<string,string> status;
     public bool IsLauncherInstaller;
     public bool exhausted;
@@ -132,8 +132,8 @@ namespace YostarDesktop {
  }
  internal sealed class TransferSpeedTracker {
     readonly Queue<KeyValuePair<double,long>> samples=new Queue<KeyValuePair<double,long>>();
-    long lastTotal;
-    double lastSpeed;
+    long lastTotal,lastBytes,lastReceived,lastLimitSeq;
+    double lastSpeed,lastTime;
     public void Update(Transfer progress,double nowSeconds) {
         if(progress==null)return;
         if(progress.total.HasValue && progress.total.Value>0)lastTotal=progress.total.Value;
@@ -154,11 +154,16 @@ namespace YostarDesktop {
             progress.BytesPerSec=0.0;
             return;
         }
-        long rec=progress.received.Value;
-        if(samples.Count>0 && rec<samples.Peek().Value){
+        long rec=progress.networkBytes??progress.received.Value;
+        if(samples.Count>0 && (rec<lastBytes || progress.received.Value<lastReceived ||
+            progress.appliedLimitSeq!=lastLimitSeq || nowSeconds-lastTime>10 || nowSeconds<lastTime)){
             samples.Clear();
             lastSpeed=0.0;
         }
+        lastBytes=rec;
+        lastReceived=progress.received.Value;
+        lastLimitSeq=progress.appliedLimitSeq;
+        lastTime=nowSeconds;
         samples.Enqueue(new KeyValuePair<double,long>(nowSeconds,rec));
         while(samples.Count>2 && nowSeconds-samples.Peek().Key>4.0)samples.Dequeue();
         var oldest=samples.Peek();
