@@ -166,93 +166,64 @@ function monotonicMs() {
 
 class TokenBucketLimiter {
   constructor(limitKb = 0) {
-    this.rate = 0
-    this.tokens = 0
+    this.rate = this.tokens = 0
     this.lastRefill = monotonicMs()
-    this.waiters = new Set()
+    this.waiters = []
+    this.timer = null
     this.setLimitKb(limitKb)
-  }
-
-  _wakeAll() {
-    for (const wake of [...this.waiters]) {
-      wake()
-    }
   }
 
   setLimitKb(limitKb) {
     const n = Number(limitKb)
-    if (!Number.isFinite(n) || n <= 0) {
-      this.rate = 0
-      this.tokens = 0
-      this.lastRefill = monotonicMs()
-      this._wakeAll()
-      return
-    }
-    const clamped = Math.max(1, Math.min(99999, Math.floor(n)))
-    const nextRate = clamped * 1024
-    if (nextRate !== this.rate) {
-      this.rate = nextRate
-      this.tokens = Math.min(this.tokens, nextRate)
-      this.lastRefill = monotonicMs()
-      this._wakeAll()
-    }
+    const next = Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(99999, Math.floor(n))) * 1024 : 0
+    if (next === this.rate) return
+    this.rate = next
+    this.tokens = Math.min(this.tokens, next)
+    this.lastRefill = monotonicMs()
+    this._pump()
   }
 
-  _refill() {
+  // One timer and a FIFO shared by all streams. A stream rejoins at the tail after each slice.
+  _pump() {
+    clearTimeout(this.timer)
+    this.timer = null
     const now = monotonicMs()
-    const elapsed = Math.max(0, now - this.lastRefill)
+    this.tokens = Math.min(this.rate, this.tokens + Math.max(0, now - this.lastRefill) * this.rate / 1000)
     this.lastRefill = now
-    this.tokens = Math.min(this.rate, this.tokens + (elapsed / 1000) * this.rate)
+    while (this.waiters.length) {
+      const next = this.waiters[0]
+      const grant = this.rate ? Math.min(next.bytes, Math.floor(this.rate / 4)) : next.bytes
+      if (this.rate && this.tokens < grant) {
+        this.timer = setTimeout(() => this._pump(), Math.ceil((grant - this.tokens) * 1000 / this.rate))
+        return
+      }
+      if (this.rate) this.tokens -= grant
+      this.waiters.shift()
+      next.signal?.removeEventListener('abort', next.abort)
+      next.resolve(grant)
+    }
   }
 
   async consume(bytes, signal, allowSlice = false) {
-    if (!this.rate || bytes <= 0) return
     let remaining = bytes
     while (remaining > 0) {
-      if (signal && signal.aborted) throw Error('paused')
-      if (!this.rate) return
-      this._refill()
-      // A limit change may make an already queued slice much too large.
-      if (allowSlice && bytes > this.rate / 4) {
-        if (remaining < bytes) return bytes - remaining
-        bytes = remaining = Math.max(1, Math.floor(this.rate / 4))
-      }
-      if (this.tokens >= 1) {
-        const take = Math.min(remaining, this.tokens >= remaining ? remaining : Math.floor(this.tokens))
-        if (take > 0) {
-          this.tokens -= take
-          remaining -= take
-          if (remaining <= 0) return bytes
-        }
-      }
-      // Request at most 1 second of burst capacity at a time so low limits never deadlock on large chunks.
-      const stepNeed = Math.min(remaining, Math.max(1, Math.min(this.rate, 1024)))
-      const deficit = Math.max(1, stepNeed - this.tokens)
-      const waitMs = Math.max(10, Math.min(250, Math.ceil((deficit / this.rate) * 1000)))
-      await new Promise((resolve, reject) => {
-        let settled = false
-        const cleanup = () => {
-          clearTimeout(timer)
-          this.waiters.delete(wake)
-          if (signal) signal.removeEventListener('abort', onAbort)
-        }
-        const wake = () => {
-          if (settled) return
-          settled = true
-          cleanup()
-          resolve()
-        }
-        const onAbort = () => {
-          if (settled) return
-          settled = true
-          cleanup()
+      if (signal?.aborted) throw Error('paused')
+      if (!this.rate) return bytes
+      const granted = await new Promise((resolve, reject) => {
+        const waiter = {bytes: remaining, signal, resolve}
+        waiter.abort = () => {
+          this.waiters.splice(this.waiters.indexOf(waiter), 1)
           reject(Error('paused'))
+          this._pump()
         }
-        const timer = setTimeout(wake, waitMs)
-        this.waiters.add(wake)
-        if (signal) signal.addEventListener('abort', onAbort, {once: true})
+        signal?.addEventListener('abort', waiter.abort, {once:true})
+        this.waiters.push(waiter)
+        this._pump()
       })
+      if (allowSlice) return granted
+      remaining -= granted
     }
+    return bytes
   }
 }
 

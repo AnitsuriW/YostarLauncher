@@ -1528,6 +1528,20 @@ console.log('finished');
 """)
             self.assertEqual(result.strip(), 'finished')
 
+    def test_limiter_fifo_downshift_and_cancel(self):
+        self.exercise("""
+const bucket=new pre.TokenBucketLimiter(64);
+const stop=new AbortController(), order=[];
+const requests=[0,1,2,3].map(i=>bucket.consume(65536,i===1?stop.signal:null,true)
+  .then(bytes=>{order.push(i);return bytes;}));
+bucket.setLimitKb(1);
+stop.abort();
+await assert.rejects(requests[1],/paused/);
+assert.deepEqual(await Promise.all([requests[0],requests[2],requests[3]]),[256,256,256]);
+assert.deepEqual(order,[0,2,3]);
+assert.equal(bucket.timer,null);
+""")
+
     def test_rollback_mid_commit_with_untouched_config_and_retry(self):
         self.exercise("""
 const exe=path.join(root,job.exe), manifest=path.join(root,'manifest.json');
