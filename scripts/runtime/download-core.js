@@ -556,6 +556,11 @@ async function downloadFileResilient(options) {
           throw err
         }
       }
+      // The existing prefix stays on disk until the full replacement verifies.
+      if (options.space) {
+        try { await options.space.check(signal, prefix) }
+        catch (error) { res.destroy(); throw error }
+      }
       useTempFull = true
       start = 0
       onReset()
@@ -734,13 +739,46 @@ function connectCoordinator(job, controller) {
         pending.delete(id)
         signal.removeEventListener('abort', abort)
         if (!response) reject(makeNetError('provider', {fatalLocal:true}))
+        else if (response.error) reject(makeNetError(response.error, {fatalLocal:true}))
         else resolve(response)
       })
       signal.addEventListener('abort', abort, {once:true})
       send({...message, id})
     })
   }
-  return {ask, release, close}
+  return {ask, release, close, send}
+}
+
+async function reserveSpace(session, root, bytes, signal) {
+  const channel = session.channel
+  const volume = String(fs.statSync(root, {bigint:true}).dev)
+  let reserved = 0
+  const space = {
+    async check(sig, extra = 0) {
+      const needed = bytes + extra
+      if (channel) {
+        // Publish the absolute outstanding amount. Concurrent candidates must
+        // include one another even while the previous request is in flight.
+        bytes = reserved = needed
+        await channel.ask({op:'space', volume, bytes:needed}, sig)
+      } else if (fs.statfsSync) {
+        const disk = fs.statfsSync(root)
+        if (disk.bavail * disk.bsize < needed) throw Error('space')
+        bytes = needed
+      }
+    },
+    written(delta) {
+      bytes = Math.max(0, bytes - delta)
+      if (channel && (bytes === 0 || reserved - bytes >= 1024 * 1024)) {
+        reserved = bytes
+        channel.send({op:'reduce', bytes})
+      }
+    },
+    get needsCheck() { return !!channel && bytes > reserved }
+  }
+  await space.check(signal)
+  session.space = space
+  return space
 }
 
 async function withManifestReplan(run, controller, job) {
@@ -1196,6 +1234,7 @@ async function runDownloadQueue(options) {
                   return
                 }
                 if (!options.requestFn) countRequest()
+                if (session.space?.needsCheck) await session.space.check(queueAbort.signal)
                 dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal, request)
               } catch (error) {
                 failure = error
@@ -1404,6 +1443,7 @@ module.exports = {
   computeManifestHash,
   withManifestReplan,
   connectCoordinator,
+  reserveSpace,
   tempPath,
   prepareLocalFiles,
   writeCriticalJson,

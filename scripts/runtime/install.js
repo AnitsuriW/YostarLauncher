@@ -368,18 +368,17 @@ async function install(job,api,report,signal,session) {
       queue.push({name,item,target,size,received:curSaved})
     }
   }
-  if (fs.statfsSync) {
-    const disk=fs.statfsSync(root)
-    if (disk.bavail*disk.bsize<required) throw Error('space')
-  }
+  const space=await core.reserveSpace(session,root,required,signal)
   for (const copy of pendingCompleteCopies) {
     if (signal.aborted) throw Error('paused')
     const ok=await copyVerifiedCandidate(copy.from,copy.to,file=>valid(file,copy.item),signal)
+    if (ok) space.written(copy.size)
     if (!ok) {
       // Source changed mid-copy: candidate temp was discarded without overwriting any valid partial prefix.
       verifiedBytes=Math.max(0,verifiedBytes-copy.size)
       const keepCur=fs.statSync(copy.to,{throwIfNoEntry:false})?.size||0
       const safeCur=keepCur>0 && keepCur<copy.size?keepCur:0
+      space.written(safeCur)
       partialBytes+=safeCur
       queue.push({name:copy.name,item:copy.item,target:copy.to,size:copy.size,received:safeCur})
     }
@@ -396,6 +395,7 @@ async function install(job,api,report,signal,session) {
       partialBytes+=partialStat.size-task.received
       task.received=partialStat.size
     }
+    space.written(task.received)
   }
   // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
   write(targetFile,{id:job.id,version,basis,manifestHash})
@@ -443,13 +443,14 @@ async function install(job,api,report,signal,session) {
         return {hosts}
       },
       onStateChange:state=>emitProgress(state,true),
-      onTaskReset:resetTask,
+      onTaskReset:task=>{space.written(-task.received);resetTask(task)},
       downloadTask:async (task,host,sig,request)=>{
         return await core.downloadFileResilient({
           url:buildUrl(host,task.name),
           target:task.target,
           size:task.size,
           fullOnly:task.fullOnly,
+          space,
           signal:sig,
           requestFn:request,
           idleTimeoutMs:api.idleTimeoutMs || 30000,
@@ -457,6 +458,7 @@ async function install(job,api,report,signal,session) {
           onReset:()=>resetTask(task),
           onProgress:count=>{
             const delta=count-task.received
+            space.written(delta)
             received=Math.max(0,Math.min(total,received+delta))
             task.received=count
             emitProgress('downloading',false)

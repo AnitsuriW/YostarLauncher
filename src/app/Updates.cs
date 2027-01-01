@@ -575,7 +575,7 @@ namespace YostarDesktop {
         try {
             var start=Provider(g,profile,result);
             start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
-            coordinator=new DownloadCoordinator(runId,false);
+            coordinator=new DownloadCoordinator(runId,false,g.Folder);
             Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,protocol=DownloadCoordinator.Protocol,parent=Process.GetCurrentProcess().Id});
             g.Transfer=new Transfer{PauseFile=pause,runId=runId};
             var watch=Stopwatch.StartNew();
@@ -757,7 +757,7 @@ namespace YostarDesktop {
         try{
             var start=Provider(g,profile,result);
             start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
-            coordinator=new DownloadCoordinator(runId,true);
+            coordinator=new DownloadCoordinator(runId,true,g.Folder);
             Save(request,new{
                 mode="download",
                 protocol=DownloadCoordinator.Protocol,

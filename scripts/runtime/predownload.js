@@ -359,7 +359,7 @@ async function computePlan(root, target, manifest, validFn, trustPartials = fals
   }
 }
 
-async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly) {
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space) {
   return await core.downloadFileResilient({
     url,
     target,
@@ -368,6 +368,7 @@ async function downloadFile(url, target, size, signal, limiter, requestFn, onPro
     limiter,
     requestFn,
     fullOnly,
+    space,
     verifyFile,
     onProgress,
     onReset
@@ -481,10 +482,7 @@ async function execute(job, api, report, signal, limiter, session) {
   }
 
   ensureSafePath(root, plan.cacheDir)
-  if (fs.statfsSync) {
-    const disk = fs.statfsSync(root)
-    if (disk.bavail * disk.bsize < plan.requiredSpace) throw Error('space')
-  }
+  const space = await core.reserveSpace(session, root, plan.requiredSpace, signal)
 
   const needsNetwork = plan.needDownload.some(entry => !entry.complete && entry.size > 0)
   const domains = needsNetwork ? await core.retryMetadata(() => api.domains(), signal) : null
@@ -605,7 +603,7 @@ async function execute(job, api, report, signal, limiter, session) {
       return {hosts}
     },
     onStateChange: state => emitProgress(state, true),
-    onTaskReset: resetTask,
+    onTaskReset: task => {space.written(-task.received); resetTask(task)},
     downloadTask: async (task, host, sig, request) => {
       return await downloadFile(
         buildUrl(host, task.name),
@@ -616,13 +614,15 @@ async function execute(job, api, report, signal, limiter, session) {
         request,
         count => {
           const delta = count - task.received
+          space.written(delta)
           received = Math.max(0, Math.min(total, received + delta))
           task.received = count
           emitProgress('downloading', false)
         },
         () => resetTask(task),
         file => valid(file, task.item),
-        task.fullOnly
+        task.fullOnly,
+        space
       )
     },
     verifyTask: task => valid(task.target, task.item),

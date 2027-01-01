@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -31,19 +32,27 @@ namespace YostarDesktop {
         public string host;
         public string[] origins;
         public long retryAfterMs;
+        public long bytes;
+        public string volume;
         public bool service;
     }
     readonly NamedPipeServerStream pipe;
     readonly Dictionary<int,Ticket> active=new Dictionary<int,Ticket>();
     readonly string runId;
     readonly bool preload;
+    readonly string folder;
+    string volume;
+    long reserved;
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool GetDiskFreeSpaceEx(string path,out long available,IntPtr total,IntPtr free);
     bool closed;
     StreamWriter writer;
     Task writes=Task.FromResult(0);
 
-    internal DownloadCoordinator(string id,bool pre){
+    internal DownloadCoordinator(string id,bool pre,string root){
         runId=id;
         preload=pre;
+        folder=root;
         var security=new PipeSecurity();
         using(var user=WindowsIdentity.GetCurrent())
             security.AddAccessRule(new PipeAccessRule(user.User,PipeAccessRights.FullControl,AccessControlType.Allow));
@@ -70,6 +79,22 @@ namespace YostarDesktop {
                         if(msg.op!="hello" || msg.protocol!=Protocol || msg.runId!=runId)return;
                         ready=true;
                         Reply(msg.id);
+                    }else if(msg.op=="space"){
+                        if(msg.bytes<0 || String.IsNullOrEmpty(msg.volume))return;
+                        long available;
+                        // Query inside the same critical section as reservations. Disk free
+                        // already excludes existing prefixes and completed writes.
+                        string error=null;
+                        if(!GetDiskFreeSpaceEx(folder,out available,IntPtr.Zero,IntPtr.Zero))error="files";
+                        else{
+                            foreach(var job in Jobs)
+                                if(job!=this && job.volume==msg.volume)available-=job.reserved;
+                            if(msg.bytes>available)error="space";
+                            else{volume=msg.volume;reserved=msg.bytes;}
+                        }
+                        Reply(msg.id,0,false,error);
+                    }else if(msg.op=="reduce"){
+                        if(msg.bytes>=0 && msg.bytes<=reserved)reserved=msg.bytes;
                     }else if(msg.op=="release"){
                         Ticket grant;
                         if(msg.retryAfterMs>0 && active.TryGetValue(msg.id,out grant)){
@@ -97,8 +122,8 @@ namespace YostarDesktop {
         }
     }
     // Called under Jobs. Never block the scheduler on a reader or on the UI thread.
-    void Reply(int id,long waitMs=0,bool service=false){
-        string line=new JavaScriptSerializer().Serialize(new{id,waitMs,service});
+    void Reply(int id,long waitMs=0,bool service=false,string error=null){
+        string line=new JavaScriptSerializer().Serialize(new{id,waitMs,service,error});
         writes=writes.ContinueWith(_=>{
             try{writer.WriteLine(line);}
             catch(Exception){pipe.Dispose();}

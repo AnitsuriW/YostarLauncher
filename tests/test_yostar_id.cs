@@ -197,8 +197,8 @@ namespace YostarDesktop {
         CheckProviderFreshness();
         CheckPredownloadStateAndCache();
         string a=Guid.NewGuid().ToString("N"),b=Guid.NewGuid().ToString("N");
-        using(var formal=new DownloadCoordinator(a,false))
-        using(var preload=new DownloadCoordinator(b,true)){
+        using(var formal=new DownloadCoordinator(a,false,Environment.CurrentDirectory))
+        using(var preload=new DownloadCoordinator(b,true,Environment.CurrentDirectory)){
             var start=new ProcessStartInfo("node","tests/test_download_coordinator.js "+a+" "+b){
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
             using(var proc=Process.Start(start)){
