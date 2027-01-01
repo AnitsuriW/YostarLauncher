@@ -93,6 +93,8 @@ namespace YostarDesktop {
     int tab, page;
     bool immersive,closing,playHovered,downloadPreview,isPlayReady,marqueeRunning,updatingPredownloadLimitUi,predownloadBtnHovered,predownloadCardHovered,predownloadHoverPreview;
     bool windowActive=true,windowMinimized;
+    readonly DispatcherTimer noticeTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+    readonly Dictionary<Game,Tuple<string,string,string>> installErrors=new Dictionary<Game,Tuple<string,string,string>>();
     DateTime lastBgUiRefreshUtc=DateTime.MinValue;
     string marqueeText,predownloadPreviewLocalVersion;
     double marqueeClipWidth;
@@ -576,6 +578,7 @@ namespace YostarDesktop {
         minimize.Click+=(s,e)=>{Store.Config.minimize=minimize.IsChecked==true;Save();};
         slide.Tick+=(s,e)=>{if(!Get<Grid>("BannerBox").IsMouseOver)ShowBanner(page+1);};
         running.Interval=TimeSpan.FromSeconds(6);running.Tick+=(s,e)=>PlayState();
+        noticeTimer.Tick+=(s,e)=>ShowDownloadNotice();
         window.Activated+=(s,e)=>{
             windowActive=true;
             windowMinimized=window.WindowState==WindowState.Minimized;
@@ -1450,6 +1453,7 @@ namespace YostarDesktop {
                 return;
             }
             if(closing || g.HasActiveWriter || g.Uninstalling || g.Running() || g.Folder!=folder)return;
+            installErrors.Remove(g);
             string lastTransferState=null;
             var result=await Store.InstallGame(g,()=>{
                 if(active!=g)return;
@@ -1477,7 +1481,10 @@ namespace YostarDesktop {
                 var installed=g.Inspect(g.Folder);
                 if(installed==null || installed.version!=result.version)Warn(L.T("安装检查失败，请重新选择游戏目录。","インストール確認に失敗しました。ゲームフォルダを再選択してください。","Installation check failed. Please re-select the game folder."));
                 else {g.Current.game.game_latest_version=result.version;g.GameChecked=true;Refresh(g);}
-            } else if(result.state!="paused" && !closing)Warn(Store.InstallError(result.reason));
+            } else if(result.state!="paused" && !closing){
+                installErrors[g]=Tuple.Create(folder,g.Current.game.game_latest_version,Store.InstallError(result.reason));
+                noticeTimer.Start();
+            }
         }catch(Exception error){if(!closing)Warn(error.Message);}
         finally {
             g.PreparingInstall=false;
@@ -1829,7 +1836,44 @@ namespace YostarDesktop {
         }
         OpenPredownloadDialogAsync(g);
     }
+    void ShowDownloadNotice(){
+        var g=active;
+        if(check || closing || !windowActive || windowMinimized || g==null || !window.IsVisible){
+            noticeTimer.Stop();
+            return;
+        }
+        if(immersive || g.Installing || g.Uninstalling || (yostar!=null && yostar.IsOpen) ||
+           Get<Grid>("Panel").IsVisible || Get<Border>("AccountShade").IsVisible ||
+           Get<Grid>("UpdateDialog").IsVisible || Get<Grid>("InstallDialog").IsVisible ||
+           Get<Grid>("PredownloadDialog").IsVisible || Get<Grid>("AppDialog").IsVisible)return;
+        noticeTimer.Stop();
+        Tuple<string,string,string> err;
+        if(installErrors.TryGetValue(g,out err)){
+            installErrors.Remove(g);
+            if(g.Folder==err.Item1 && g.Current!=null && g.Current.game!=null && g.Current.game.game_latest_version==err.Item2){
+                Warn(err.Item3);
+                return;
+            }
+        }
+        if(g.Predownload.Status!="completed")return;
+        var rec=PredownloadStore.GetRecord(g.id);
+        if(rec.completionNotified || rec.completionDismissed ||
+           !SamePredownload(g,rec.gameFolder,rec.completedVersion,rec.completedBasis) ||
+           !PredownloadStore.IsSameTarget(g.Current.preload,g.Predownload.ActiveVersion,g.Predownload.ActiveBasis))return;
+        ShowAppDialogAsync(
+            L.T("预下载完成","事前ダウンロード完了","Pre-download Complete"),
+            L.F("{0} 已完成预下载，新版本上线后可直接快速更新游玩。",
+                "{0} のダウンロードが完了しました。新バージョン公開後、すぐに更新してプレイできます。",
+                "{0} has finished pre-downloading. You can update quickly when the new version goes live.",rec.completedVersion),
+            L.Ok,null,false);
+        if(Get<Grid>("AppDialog").IsVisible){
+            rec.completionNotified=true;
+            SavePredownload();
+        }
+    }
     void UpdatePredownloadUi(){
+        if(!check && active!=null && !closing && windowActive && !windowMinimized &&
+           (installErrors.ContainsKey(active) || active.Predownload.Status=="completed"))noticeTimer.Start();
         bool hideForOverlay=active==null || immersive ||
             Get<Border>("DownloadCard").Visibility==Visibility.Visible ||
             Get<Grid>("Panel").Visibility==Visibility.Visible ||
@@ -2057,8 +2101,9 @@ namespace YostarDesktop {
             string lastPreState=null;
             DateTime lastPreUiUtc=DateTime.MinValue;
             var result=await Store.RunPredownloadAsync(g,target,PredownloadStore.EffectiveSpeedLimitKb,()=>{
+                string updateRun=g.Predownload.RunId;
                 window.Dispatcher.InvokeAsync(()=>{
-                    if(active!=g || closing || windowMinimized)return;
+                    if(active!=g || closing || windowMinimized || updateRun!=g.Predownload.RunId || g.Predownload.Transfer==null)return;
                     string cur=g.Predownload.Transfer!=null?g.Predownload.Transfer.state:g.Predownload.Status;
                     if(cur==lastPreState && (!windowActive || (!predownloadBtnHovered && !predownloadCardHovered)) &&
                        (DateTime.UtcNow-lastPreUiUtc).TotalMilliseconds<1000.0)return;
@@ -2091,24 +2136,6 @@ namespace YostarDesktop {
                 rec.paused=false;
                 SavePredownload();
                 if(active==g && !closing)UpdatePredownloadUi();
-                bool busyUi=Get<Grid>("Panel").Visibility==Visibility.Visible ||
-                            Get<Border>("AccountShade").Visibility==Visibility.Visible ||
-                            Get<Grid>("UpdateDialog").Visibility==Visibility.Visible ||
-                            Get<Grid>("InstallDialog").Visibility==Visibility.Visible ||
-                            Get<Grid>("PredownloadDialog").Visibility==Visibility.Visible ||
-                            Get<Grid>("AppDialog").Visibility==Visibility.Visible;
-                if(!closing && !busyUi){
-                    bool shown=await ShowAppDialogAsync(
-                        L.T("预下载完成","事前ダウンロード完了","Pre-download Complete"),
-                        L.F("{0} 已完成预下载，新版本上线后可直接快速更新游玩。",
-                            "{0} のダウンロードが完了しました。新バージョン公開後、すぐに更新してプレイできます。",
-                            "{0} has finished pre-downloading. You can update quickly when the new version goes live.",target.version),
-                        L.Ok,null,false);
-                    if(shown && SamePredownload(g,folder,target.version,target.basis) && rec.completedVersion==target.version && rec.completedBasis==target.basis){
-                        rec.completionNotified=true;
-                        SavePredownload();
-                    }
-                }
             }else if(result.state=="paused"){
                 g.Predownload.Status="paused";
                 rec.paused=true;
