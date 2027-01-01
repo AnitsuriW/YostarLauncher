@@ -718,8 +718,8 @@ async function runDownloadQueue(options) {
     maxConcurrency = 4,
     firstPassAttempts = 4,
     catchUpRounds = 2,
-    catchUpAttemptsPerRound = 2,
-    maxTotalAttempts = 8,
+    catchUpAttemptsPerRound = 3,
+    maxTotalAttempts = 10,
     retryBackoffMs = [1000, 2000, 4000],
     hostCooldownMs = 30000,
     offlineProbeDelaysMs = [2000, 5000, 10000, 20000, 30000],
@@ -748,6 +748,8 @@ async function runDownloadQueue(options) {
   let addressVersion = 0
   let offlineWaitUsedMs = session.offlineWaitUsedMs || 0
   const hostBlockedUntil = h => Math.max(h.cooldownUntil || 0, hostRateLimits.get(h.host) || 0, serviceRateLimitUntil)
+  // Shared cooldown begins after a block's worth of consecutive failures on that node.
+  const failureLimit = h => h.index === 0 ? firstPassAttempts : catchUpAttemptsPerRound
 
   let currentConcurrency = Math.min(maxConcurrency, tasks.length)
   let cleanCompletions = 0
@@ -801,7 +803,10 @@ async function runDownloadQueue(options) {
     return authRefreshPromise
   }
 
-  function pickHost(preferredIndex) {
+  function pickHost(attemptsUsed) {
+    // Per file: primary 1-4, backup 5-7, primary 8-10. Respect cooldowns and Retry-After.
+    const preferredIndex = attemptsUsed >= firstPassAttempts &&
+      attemptsUsed < firstPassAttempts + catchUpAttemptsPerRound ? 1 : 0
     const now = monotonicMs()
     for (let offset = 0; offset < hostState.length; offset++) {
       const idx = (preferredIndex + offset) % hostState.length
@@ -842,8 +847,8 @@ async function runDownloadQueue(options) {
       }
     } else {
       const now = monotonicMs()
-      const healthyOthers = hostState.some(h => h !== entry && hostBlockedUntil(h) <= now && h.failures < 2)
-      if (entry.failures >= 2 && healthyOthers) {
+      const healthyOthers = hostState.some(h => h !== entry && hostBlockedUntil(h) <= now && h.failures < failureLimit(h))
+      if (entry.failures >= failureLimit(entry) && healthyOthers) {
         entry.cooldownUntil = now + hostCooldownMs
       }
     }
@@ -1083,11 +1088,10 @@ async function runDownloadQueue(options) {
             failed.push(item.task)
             continue
           }
-          const hostEntry = pickHost(item.task.nextHostIndex || 0)
+          const hostEntry = pickHost(item.task.totalAttempts)
           const reqAddressVersion = addressVersion
           item.task.lastHost = hostEntry.host
           item.task.lastHostIndex = hostEntry.index
-          item.task.nextHostIndex = (hostEntry.index + 1) % hostState.length
           // Production tasks can finish locally. Count only calls to the resource transport.
           const countRequest = () => {
             item.roundAttempts++
@@ -1263,9 +1267,8 @@ async function runDownloadQueue(options) {
   try {
     const probeUrlBuilder = options.probeUrlBuilder || null
     let remaining = tasks.slice()
-    for (let i = 0; i < remaining.length; i++) {
-      remaining[i].nextHostIndex = i % hostState.length
-      remaining[i].totalAttempts = session.attempts?.get(remaining[i].name.toLowerCase()) || remaining[i].totalAttempts || 0
+    for (const task of remaining) {
+      task.totalAttempts = session.attempts?.get(task.name.toLowerCase()) || task.totalAttempts || 0
     }
 
     remaining = await runRound(remaining, firstPassAttempts, probeUrlBuilder)

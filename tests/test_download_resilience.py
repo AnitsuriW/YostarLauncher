@@ -232,8 +232,8 @@ const core = require({json.dumps(str(CORE_JS))});
     {{name: 'b.bin', target: path.join({json.dumps(tmp)}, 'b.bin'), size: 10}}
   ];
 
-  // After 150ms, restore network connectivity.
-  setTimeout(() => {{ online = true; }}, 150);
+  // Recover on the second probe, independent of retry jitter.
+  let probes = 0;
 
   await core.runDownloadQueue({{
     tasks,
@@ -243,7 +243,7 @@ const core = require({json.dumps(str(CORE_JS))});
     offlineProbeDelaysMs: [40, 40],
     offlineBudgetMs: 5000,
     onStateChange: st => states.push(st),
-    probeHost: async () => online,
+    probeHost: async () => {{ online = ++probes >= 2; return online; }},
     downloadTask: async (task, host) => {{
       attempts.push({{name: task.name, host, online}});
       if (!online) {{
@@ -268,12 +268,14 @@ const core = require({json.dumps(str(CORE_JS))});
     }}
   }});
 
-  console.log(JSON.stringify({{states, attemptCount: attempts.length, aOk: fs.existsSync(tasks[0].target), bOk: fs.existsSync(tasks[1].target)}}));
+  console.log(JSON.stringify({{states, attempts, aOk: fs.existsSync(tasks[0].target), bOk: fs.existsSync(tasks[1].target)}}));
 }})().catch(e => {{ console.error(e); process.exit(1); }});
 """
             data = json.loads(run_node(script).strip())
             self.assertTrue(data['aOk'])
             self.assertTrue(data['bOk'])
+            # Four failures shared by two files cool the primary before either exhausts its own block.
+            self.assertEqual([a['host'] for a in data['attempts'][:5]], ['http://cdn1.local'] * 4 + ['http://cdn2.local'])
             self.assertIn('waiting', data['states'])
             self.assertIn('downloading', data['states'])
 
@@ -1390,10 +1392,6 @@ const core = require({json.dumps(str(CORE_JS))});
     tasks: [{{name: 'a.bin', target: path.join({json.dumps(tmp)}, 'a.bin'), size: 10}}],
     hosts: ['http://cdn1.local'],
     signal: new AbortController().signal,
-    firstPassAttempts: 4,
-    catchUpRounds: 2,
-    catchUpAttemptsPerRound: 2,
-    maxTotalAttempts: 8,
     retryBackoffMs: [5, 5, 5],
     offlineProbeDelaysMs: [10, 10],
     probeHost: async () => true,
@@ -1710,7 +1708,43 @@ for(const worker of [pre,install]){
 }
 """)
 
-    def test_retry_after_scope_and_eighth_failure(self):
+    def test_per_file_cdn_order_for_formal_and_predownload(self):
+        for worker in ('install', 'pre'):
+            with self.subTest(worker=worker):
+                self.exercise("const worker=" + worker + ";" + """
+files.push({...files[0],path:'other.bin'});
+const request=api.requestFn, attempts=[], other=[];
+api.domains=async()=>({primary_cdn:'https://main.invalid',back_up_cdn:'https://backup.invalid'});
+api.retryBackoffMs=[0];
+api.offlineProbeDelaysMs=[1];
+api.probeHost=async()=>true;
+api.requestFn=async(url,start)=>{
+  const {hostname,pathname}=new URL(url);
+  const seen=pathname.endsWith(job.exe)?attempts:other;
+  seen.push(hostname.split('.')[0]);
+  if(seen===attempts && seen.length<10)throw Object.assign(Error('network'),{code:'ECONNRESET'});
+  return request(url,start);
+};
+const result=await run(worker);
+assert.deepEqual(other,['main']);
+assert.deepEqual(attempts,['main','main','main','main','backup','backup','backup','main','main','main']);
+assert.equal(result.state,'done');
+""")
+
+    def test_cdn_order_resumes_from_request_count_and_stops_at_ten(self):
+        self.exercise("""
+const seen=[], task={name:'Game.exe'};
+await assert.rejects(core.runDownloadQueue({
+  tasks:[task], hosts:['main','backup'], retryBackoffMs:[0],
+  session:{attempts:new Map([['game.exe',3]])},
+  downloadTask:async(_,host)=>{seen.push(host);throw Error('checksum');},
+  verifyTask:async()=>true
+}),/checksum/);
+assert.deepEqual(seen,['main','backup','backup','backup','main','main','main']);
+assert.equal(task.totalAttempts,10);
+""")
+
+    def test_retry_after_scope_and_tenth_failure(self):
         self.exercise("""
 const hosts=['primary','backup'], seen=[];
 const queue={hosts,retryBackoffMs:[0],offlineBudgetMs:50,verifyTask:async()=>true};
@@ -1720,7 +1754,7 @@ await core.runDownloadQueue({...queue,tasks:[{name:'x'}],downloadTask:async(_,ho
 }});
 assert.deepEqual(seen,hosts);
 let calls=0,refreshes=0;
-await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'x',totalAttempts:7}],
+await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'x',totalAttempts:9}],
   onAuthOrMissingRefresh:async()=>{refreshes++;},
   downloadTask:async()=>{calls++;throw Object.assign(Error('network'),{httpStatus:404});}
 }),/manifest/);
@@ -1747,7 +1781,7 @@ await assert.rejects(core.runDownloadQueue({
     return new Promise(()=>{});
   }
 }),e=>e.offlineExhausted);
-assert.equal(calls,2);
+assert.equal(calls,5); // Four primary requests, then the first backup failure confirms the outage.
 assert.equal(probes,1);
 const limit=path.join(root,'request.limit'), ack=limit+'.ack';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -1769,7 +1803,7 @@ assert.deepEqual(actual,{runId:job.runId,appliedLimitSeq:2,appliedLimitKb:99999}
         self.exercise("""
 let calls=0;
 await assert.rejects(core.runDownloadQueue({
-  tasks:[{name:'x',totalAttempts:8}],hosts:['https://test.invalid'],
+  tasks:[{name:'x',totalAttempts:10}],hosts:['https://test.invalid'],
   downloadTask:async()=>{calls++;},verifyTask:async()=>true
 }));
 assert.equal(calls,0);
