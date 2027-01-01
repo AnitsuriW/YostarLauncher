@@ -7,6 +7,7 @@ import posixpath
 import re
 import shutil
 import sys
+import time
 _script_dir = str(Path(__file__).resolve().parent)
 if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
@@ -63,6 +64,16 @@ def collect_local_chunks(pkg, entry_code, tag):
             queue.append((posixpath.dirname(cand), text))
     return chunks
 
+def replace_provider(source, target):
+    # Short-lived Windows scanner handles can block both activation and rollback.
+    for attempt in range(4):
+        try:
+            return source.replace(target)
+        except OSError as error:
+            if attempt == 3 or getattr(error, 'winerror', None) not in (5, 32, 33):
+                raise
+            time.sleep(0.05 * (2 ** attempt))
+
 def link(source, target):
     if target.exists() and os.path.samefile(source,target):
         return
@@ -70,7 +81,7 @@ def link(source, target):
     if temp.exists(): temp.unlink()
     try: os.link(source,temp)
     except OSError: shutil.copyfile(source,temp)
-    temp.replace(target)
+    replace_provider(temp, target)
 
 def metadata_writer(pkg, code):
     if 'function insertManifestFile(' in code:
@@ -116,13 +127,13 @@ def _build(tag, dest):
             if pkg_tmp.exists() or not main.exists():
                 if main.exists():
                     shutil.rmtree(main)
-                backup_dir.replace(main)
+                replace_provider(backup_dir, main)
             else:
                 shutil.rmtree(backup_dir)
         pkg_tmp.unlink(missing_ok=True)
         # Recover an interrupted previous swap BEFORE creating an empty main directory.
         if main_old.exists() and not main.exists():
-            main_old.replace(main)
+            replace_provider(main_old, main)
         main.mkdir(parents=True,exist_ok=True)
         (dest/'locales').mkdir(exist_ok=True)
         for f in runtime.iterdir():
@@ -197,14 +208,14 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
             },
         })
         pkg_tmp.write_text(pkg_payload, 'utf8')
-        main.replace(backup_dir)
+        replace_provider(main, backup_dir)
         try:
-            main_new.replace(main)
-            pkg_tmp.replace(package)
+            replace_provider(main_new, main)
+            replace_provider(pkg_tmp, package)
         except Exception:
             if main.exists():
-                main.replace(main_new)
-            backup_dir.replace(main)
+                replace_provider(main, main_new)
+            replace_provider(backup_dir, main)
             pkg_tmp.unlink(missing_ok=True)
             raise
         shutil.rmtree(backup_dir, ignore_errors=True)

@@ -43,10 +43,13 @@ function tempPath(file) {
   return path.join(path.dirname(file), '.yostar-' + crypto.randomBytes(12).toString('hex') + '.tmp')
 }
 
-function publishExclusive(tmp, file, payload) {
+function publishExclusive(tmp, file, payload, durable = false) {
   const fd = fs.openSync(tmp, 'wx')
   try {
-    try { fs.writeFileSync(fd, payload) } finally { fs.closeSync(fd) }
+    try {
+      fs.writeFileSync(fd, payload)
+      if (durable) fs.fdatasyncSync(fd)
+    } finally { fs.closeSync(fd) }
     fs.renameSync(tmp, file)
   } catch (error) {
     try { fs.unlinkSync(tmp) } catch (_) {}
@@ -54,14 +57,14 @@ function publishExclusive(tmp, file, payload) {
   }
 }
 
-function writeCriticalJson(file, data, retries = 5) {
+function writeCriticalJson(file, data, retries = 5, durable = false) {
   const payload = JSON.stringify(data)
   const dir = path.dirname(file)
   mkdir(dir)
   let lastError = null
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      publishExclusive(tempPath(file), file, payload)
+      publishExclusive(tempPath(file), file, payload, durable)
       return
     } catch (error) {
       lastError = error
@@ -139,6 +142,7 @@ function createProgressReporter(outputFile, minIntervalMs = 250, meta = {}) {
     msgSeq++
     const out = Object.assign({}, snapshot, {seq: msgSeq})
     if (runId && !out.runId) out.runId = runId
+    if (meta?.protocol != null) out.protocol = meta.protocol
     return out
   }
 
@@ -322,7 +326,7 @@ function failureDetails(error, state) {
   else if (status === 404 || reason === 'PREDOWNLOAD_CONFIG_INVALID') reason = 'manifest'
   else if (isConnectivityError(error) || isRetryableMetadataError(error)) reason = 'network'
   else if (!['network','space','access','checksum','path','version','manifest','occupied','size','paused',
-             'unavailable','rate_limit','cache_conflict','files'].includes(reason)) reason = 'files'
+             'unavailable','rate_limit','cache_conflict','provider','files'].includes(reason)) reason = 'files'
   // Keep only diagnostic identifiers, never messages, paths, or signed URLs.
   const operation = error.syscall || error.phase || ''
   const detail = 'phase=' + state + ' code=' + errorToken(error) +
@@ -417,11 +421,22 @@ function parseContentRange(header, expectedStart, expectedSize) {
   return {from, to, total}
 }
 
-async function openWriteStreamWithRetry(target, flags, signal, retries = 3) {
+async function openWriteStreamWithRetry(target, flags, signal, onWritten, retries = 3) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (signal?.aborted) throw Error('paused')
     try {
-      const stream = fs.createWriteStream(target, {flags})
+      // Account only bytes acknowledged by the OS, including short writes.
+      const stream = fs.createWriteStream(target, {flags, fs: {
+        open: fs.open, close: fs.close,
+        write(fd, buffer, offset, length, position, done) {
+          fs.write(fd, buffer, offset, length, position, (err, count, data) => {
+            if (!err && count) {
+              try { onWritten(count) } catch (error) { return done(error) }
+            }
+            done(err, count, data)
+          })
+        }
+      }})
       await new Promise((resolve, reject) => {
         stream.once('open', resolve)
         stream.once('error', reject)
@@ -556,6 +571,11 @@ async function downloadFileResilient(options) {
           throw err
         }
       }
+      // The existing prefix stays on disk until the full replacement verifies.
+      if (options.space) {
+        try { await options.space.check(signal, prefix) }
+        catch (error) { res.destroy(); throw error }
+      }
       useTempFull = true
       start = 0
       onReset()
@@ -578,7 +598,11 @@ async function downloadFileResilient(options) {
     : target
   let writer
   try {
-    writer = await openWriteStreamWithRetry(writeTarget, useTempFull ? 'wx' : start ? 'a' : 'w', signal)
+    let written = start
+    writer = await openWriteStreamWithRetry(writeTarget, useTempFull ? 'wx' : start ? 'a' : 'w', signal, n => {
+      written += n
+      onProgress(written)
+    })
   } catch (error) {
     res.destroy()
     if (useTempFull) onProgress(prefix)
@@ -610,6 +634,7 @@ async function downloadFileResilient(options) {
     try {
       for await (const chunk of source) {
         clearIdle()
+        options.onNetwork?.(chunk.length)
         let offset = 0
         while (offset < chunk.length) {
           if (signal && signal.aborted) throw Error('paused')
@@ -628,7 +653,6 @@ async function downloadFileResilient(options) {
             received += slice.length
             transferredBytes += slice.length
             if (received > size) throw Error('size')
-            onProgress(received)
             yield slice
           } else {
             const slice = offset === 0 ? chunk : chunk.subarray(offset)
@@ -636,7 +660,6 @@ async function downloadFileResilient(options) {
             received += slice.length
             transferredBytes += slice.length
             if (received > size) throw Error('size')
-            onProgress(received)
             yield slice
           }
         }
@@ -692,15 +715,221 @@ async function downloadFileResilient(options) {
   return {transferredBytes}
 }
 
-// Rebuild the plan once, after every writer from the previous queue has settled.
-async function withManifestReplan(run, signal) {
-  const session = {}
+// This private channel carries resource grants only. Progress and user commands
+// remain independent of the scheduler and can still be read after process exit.
+function connectCoordinator(job, controller) {
+  if (job.protocol !== 1 || !/^[0-9a-f]{32}$/i.test(job.runId)) throw Error('provider')
+  const socket = require('net').connect('\\\\.\\pipe\\YostarDownload-' + job.runId)
+  const pending = new Map()
+  let seq = 0, closed = false
+  function close() {
+    if (closed) return
+    closed = true
+    socket.destroy()
+    for (const callback of [...pending.values()]) callback(null)
+  }
+  function lost() {
+    if (closed) return
+    close()
+    controller.abort(makeNetError('provider', {fatalLocal:true}))
+  }
+  socket.on('error', lost).on('close', lost)
+  require('readline').createInterface({input:socket}).on('error', lost).on('line', line => {
+    try {
+      const response = JSON.parse(line)
+      pending.get(response.id)?.(response)
+    } catch (_) { lost() }
+  })
+  const send = msg => socket.write(JSON.stringify(msg) + '\n')
+  const release = (id, error) => {
+    if (!closed) send({op:'release', id, retryAfterMs:Math.ceil(error?.retryAfterMs || 0), service:!!error?.isRateLimit})
+  }
+  function ask(message, signal) {
+    if (signal.aborted || closed) throw Error('paused')
+    return new Promise((resolve, reject) => {
+      const id = ++seq
+      const abort = () => {
+        pending.delete(id)
+        if (message.op === 'take') release(id)
+        reject(Error('paused'))
+      }
+      pending.set(id, response => {
+        pending.delete(id)
+        signal.removeEventListener('abort', abort)
+        if (!response) reject(makeNetError('provider', {fatalLocal:true}))
+        else if (response.error) reject(makeNetError(response.error, {fatalLocal:true}))
+        else resolve(response)
+      })
+      signal.addEventListener('abort', abort, {once:true})
+      send({...message, id})
+    })
+  }
+  return {ask, release, close, send}
+}
+
+async function reserveSpace(session, root, bytes, signal) {
+  const channel = session.channel
+  const volume = String(fs.statSync(root, {bigint:true}).dev)
+  let reserved = 0
+  const space = {
+    async check(sig, extra = 0) {
+      const needed = bytes + extra
+      if (channel) {
+        // Publish the absolute outstanding amount. Concurrent candidates must
+        // include one another even while the previous request is in flight.
+        bytes = reserved = needed
+        await channel.ask({op:'space', volume, bytes:needed}, sig)
+      } else if (fs.statfsSync) {
+        const disk = fs.statfsSync(root)
+        if (disk.bavail * disk.bsize < needed) throw Error('space')
+        bytes = needed
+      }
+    },
+    written(delta) {
+      bytes = Math.max(0, bytes - delta)
+      if (channel && (bytes === 0 || reserved - bytes >= 1024 * 1024)) {
+        reserved = bytes
+        channel.send({op:'reduce', bytes})
+      }
+    },
+    get needsCheck() { return !!channel && bytes > reserved }
+  }
+  await space.check(signal)
+  session.space = space
+  return space
+}
+
+function controlMessage(raw, job, op) {
+  const msg = JSON.parse(raw)
+  if (job.protocol !== 1 || msg?.protocol !== 1 || msg.runId !== job.runId || msg.op !== op ||
+      !Number.isSafeInteger(msg.seq) || msg.seq < 1) return null
+  return msg
+}
+
+function checkPause(file, job, controller) {
+  if (!exists(file)) return false
   try {
-    return await run(session)
+    if (job.protocol != null) {
+      const message = controlMessage(fs.readFileSync(file,'utf8'), job, 'pause')
+      if (message?.seq !== 1) return false
+      // Acknowledgement is independent of the terminal receipt after writers drain.
+      controller.abort()
+      if (!exists(file+'.ack')) writeCriticalJson(file+'.ack',
+        {protocol:1,runId:job.runId,seq:1,state:'received'},0)
+    } else controller.abort()
+  } catch (_) { /* Retry on the next control tick. */ }
+  return controller.signal.aborted
+}
+
+async function withManifestReplan(run, controller, job, file) {
+  const session = {job, file, networkBytes:0}
+  const signal = controller.signal
+  try {
+    if (job.protocol != null && (job.protocol !== 1 || !/^[0-9a-f]{32}$/i.test(job.runId))) throw Error('provider')
+    if (job.protocol != null && job.mode !== 'plan') {
+      const channel = session.channel = connectCoordinator(job, controller)
+      const timeout = setTimeout(channel.close, 10000)
+      try {
+        await channel.ask({op:'hello',runId:job.runId,protocol:job.protocol}, signal)
+      } finally { clearTimeout(timeout) }
+    }
+    let result
+    try {
+      result = await run(session)
+    } catch (error) {
+      if (!error.nextManifest || signal.aborted) throw error
+      session.nextManifest = error.nextManifest
+      result = await run(session)
+    }
+    if (session.recovery) {
+      try { fs.unlinkSync(session.recovery.file) } catch (_) {}
+    }
+    return result
   } catch (error) {
-    if (!error.nextManifest || signal.aborted) throw error
-    session.nextManifest = error.nextManifest
-    return run(session)
+    if (signal.reason?.message === 'provider' && (error.message === 'paused' || error.name === 'AbortError')) {
+      throw signal.reason
+    }
+    throw error
+  } finally {
+    session.channel?.close()
+  }
+}
+
+// Only the directory-lock owner writes this ledger. Paths and signed URLs never
+// enter the log. The manifest and actual file lengths remain authoritative.
+function openRecovery(file, job, manifestHash, maxAttempts, target=job) {
+  const hash = value => crypto.createHash('sha256').update(value).digest('hex')
+  const key = hash(JSON.stringify([job.id,fs.realpathSync(job.folder).toLowerCase(),
+    job.mode || 'install',target.version,target.basis,manifestHash]))
+  const ledger = path.join(path.dirname(file), 'recovery-' + key + '.jsonl')
+  const attempts = new Map(), waits = new Map(), offsets = new Map(), verified = new Set()
+  let state = {schema:1,key,manifestHash}
+  if (fs.lstatSync(ledger,{throwIfNoEntry:false})) {
+    if (!fs.lstatSync(ledger).isFile()) throw Error('path')
+    const lines = fs.readFileSync(ledger,'utf8').split('\n')
+    state = JSON.parse(lines.shift())
+    if (state?.schema !== 1 || state.key !== key || state.manifestHash !== manifestHash) throw Error('files')
+    // Only a torn final append can precede fsync and hence cannot have dispatched a request.
+    if (lines.length && lines.at(-1) && !lines.at(-1).endsWith(']')) lines.pop()
+    for (const [k,n] of [...state.attempts,...lines.filter(Boolean).map(line=>JSON.parse(line))]) {
+      if (!/^[a-f0-9]{64}$/.test(k) || !Number.isSafeInteger(n) || n<1) throw Error('files')
+      attempts.set(k,Math.max(attempts.get(k)||0,n))
+    }
+    for (const [k,until] of state.waits) {
+      if (!Number.isFinite(until)) throw Error('files')
+      if (until>Date.now()) waits.set(k,until)
+    }
+    if (job.retryRun && state.runId===job.retryRun && state.status==='exhausted') {
+      for (const [k,n] of attempts) if (n>=maxAttempts) attempts.delete(k)
+    }
+  }
+  let lastSave = monotonicMs(), dirtyBytes = 0
+  const id = task => hash(task.name.toLowerCase())
+  function save(status) {
+    writeCriticalJson(ledger,{schema:1,key,manifestHash,runId:job.runId,status,
+      attempts:[...attempts], waits:[...waits], offsets:[...offsets], verified:[...verified],
+      updated:Date.now()},5,true)
+    lastSave = monotonicMs()
+    dirtyBytes = 0
+  }
+  save('running')
+  return {
+    file:ledger, save,
+    used:task=>attempts.get(id(task)) || 0,
+    reserve(task) {
+      const entry = [id(task),task.totalAttempts+1]
+      // A crash between reservation and dispatch may cost one attempt but never refunds one.
+      const fd = fs.openSync(ledger,'a')
+      try {
+        fs.writeFileSync(fd,'\n'+JSON.stringify(entry)+'\n')
+        fs.fdatasyncSync(fd)
+      } finally {fs.closeSync(fd)}
+      attempts.set(...entry)
+    },
+    verified(task) {
+      const k = id(task)
+      verified.add(k)
+      offsets.delete(k)
+      attempts.delete(k)
+    },
+    progress(bytes, task, count) {
+      if (task) offsets.set(task.recoveryId ||= id(task), count)
+      dirtyBytes += Math.max(0,bytes)
+      const elapsed = monotonicMs() - lastSave
+      if (elapsed>=15000 || (elapsed>=5000 && dirtyBytes>=64*1024*1024)) {
+        // The durable request log remains usable if this optional compaction fails.
+        try { save('running') } catch (_) { lastSave = monotonicMs() }
+      }
+    },
+    block(host,ms) {
+      const k=host ? hash(new URL(host).origin) : '*'
+      waits.set(k,Math.max(waits.get(k)||0,Date.now()+ms))
+      save('running')
+    },
+    delay(host) {
+      const k=host ? hash(new URL(host).origin) : '*'
+      return Math.max(0,(waits.get(k)||0)-Date.now())
+    }
   }
 }
 
@@ -743,8 +972,21 @@ async function runDownloadQueue(options) {
     cooldownUntil: 0
   }))
   const session = options.session || {}
+  const channel = session.channel
   const hostRateLimits = session.hostRateLimits || new Map()
   let serviceRateLimitUntil = session.serviceRateLimitUntil || 0
+  const recovery = session.recovery = session.file && options.manifestHash
+    ? openRecovery(session.file, session.job, options.manifestHash, maxTotalAttempts, session) : null
+  if (recovery) {
+    const serviceDelay = recovery.delay()
+    serviceRateLimitUntil = Math.max(serviceRateLimitUntil,monotonicMs()+serviceDelay)
+    if (channel && serviceDelay) channel.send({op:'restore',origins:hosts.map(h=>new URL(h).origin),retryAfterMs:serviceDelay})
+    for (const host of hosts) {
+      const delay = recovery.delay(host)
+      if (channel && delay) channel.send({op:'restore',host:new URL(host).origin,retryAfterMs:delay})
+      if (delay) hostRateLimits.set(host,Math.max(hostRateLimits.get(host)||0,monotonicMs()+delay))
+    }
+  }
   let addressVersion = 0
   let offlineWaitUsedMs = session.offlineWaitUsedMs || 0
   const hostBlockedUntil = h => Math.max(h.cooldownUntil || 0, hostRateLimits.get(h.host) || 0, serviceRateLimitUntil)
@@ -801,6 +1043,19 @@ async function runDownloadQueue(options) {
       }
     })()
     return authRefreshPromise
+  }
+
+  async function acquire(entry, signal) {
+    const grant = await channel.ask({op:'take', host:new URL(entry.host).origin,
+      origins:hostState.map(h => new URL(h.host).origin)}, signal)
+    if (grant.waitMs > 0) {
+      recovery?.block(grant.service ? null : entry.host, grant.waitMs)
+      const until = monotonicMs() + grant.waitMs
+      if (grant.service) serviceRateLimitUntil = Math.max(serviceRateLimitUntil, until)
+      else hostRateLimits.set(entry.host, Math.max(hostRateLimits.get(entry.host) || 0, until))
+      return null
+    }
+    return grant
   }
 
   function pickHost(attemptsUsed) {
@@ -880,7 +1135,6 @@ async function runDownloadQueue(options) {
   async function waitForNetworkRecovery(probeUrlBuilder) {
     if (offlinePromise) return offlinePromise
     offlineActive = true
-    onStateChange('waiting')
     const startedAt = monotonicMs()
     let probeIndex = 0
 
@@ -894,7 +1148,9 @@ async function runDownloadQueue(options) {
           }
           const delay = offlineProbeDelaysMs[Math.min(probeIndex, offlineProbeDelaysMs.length - 1)]
           probeIndex++
-          await sleep(Math.min(delay, offlineBudgetMs - totalElapsed), queueAbort.signal)
+          const remainingDelay = Math.min(delay, offlineBudgetMs - totalElapsed)
+          onStateChange('waiting', Date.now() + Math.ceil(remainingDelay))
+          await sleep(remainingDelay, queueAbort.signal)
           if (queueAbort.signal.aborted) throw Error('paused')
           if (offlineWaitUsedMs + (monotonicMs() - startedAt) >= offlineBudgetMs) {
             throw makeNetError('network', {offlineExhausted: true})
@@ -946,7 +1202,13 @@ async function runDownloadQueue(options) {
       const stop = () => probeController.abort()
       const timeout = setTimeout(stop, probeTimeoutMs)
       queueAbort.signal.addEventListener('abort', stop, {once:true})
+      let grant, limited
       try {
+        if (channel) {
+          grant = await acquire(entry, probeController.signal)
+          if (!grant) continue
+        }
+        if (probeController.signal.aborted) continue
         if (probeHost) {
           const stopped = new Promise(resolve => probeController.signal.addEventListener('abort', () => resolve(false), {once:true}))
           const ok = await Promise.race([probeHost(entry.host, probeController.signal, probeTimeoutMs), stopped])
@@ -959,15 +1221,18 @@ async function runDownloadQueue(options) {
             allowInsecure: options.allowInsecure === true
           })
           if (res.statusCode === 429 || res.statusCode === 503) {
+            res.destroy()
             const ra = parseRetryAfterMs(res.headers && res.headers['retry-after'])
             if (ra > 0) {
+              limited = {retryAfterMs:ra, isRateLimit:res.statusCode === 429}
+              try { recovery?.block(limited.isRateLimit ? null : entry.host, ra) }
+              catch (error) { error.fatalLocal=true; throw error }
               const until = monotonicMs() + ra
               hostRateLimits.set(entry.host, Math.max(hostRateLimits.get(entry.host) || 0, until))
               if (res.statusCode === 429) {
                 serviceRateLimitUntil = Math.max(serviceRateLimitUntil, until)
               }
             }
-            res.destroy()
             continue
           }
           res.destroy()
@@ -977,7 +1242,9 @@ async function runDownloadQueue(options) {
         }
       } catch (error) {
         if (queueAbort.signal.aborted) throw Error('paused')
+        if (error.fatalLocal) throw error
       } finally {
+        if (grant) channel.release(grant.id, limited)
         clearTimeout(timeout)
         queueAbort.signal.removeEventListener('abort', stop)
       }
@@ -1045,8 +1312,10 @@ async function runDownloadQueue(options) {
           clearWake()
           wakeTimer = setTimeout(() => {
             wakeTimer = null
+            onStateChange('downloading')
             schedule()
           }, Math.max(20, waitRemaining))
+          onStateChange('waiting', Date.now() + Math.ceil(waitRemaining))
           return
         }
         while (active < currentConcurrency && ready.length > 0 && !offlineActive && !fatalError) {
@@ -1094,6 +1363,7 @@ async function runDownloadQueue(options) {
           item.task.lastHostIndex = hostEntry.index
           // Production tasks can finish locally. Count only calls to the resource transport.
           const countRequest = () => {
+            try { recovery?.reserve(item.task) } catch (error) {error.fatalLocal=true;throw error}
             item.roundAttempts++
             item.task.totalAttempts++
           }
@@ -1105,8 +1375,25 @@ async function runDownloadQueue(options) {
 
           ;(async () => {
             try {
-              if (!options.requestFn) countRequest()
-              const dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal, request)
+              const grant = channel && await acquire(hostEntry, queueAbort.signal)
+              let dlResult, failure
+              try {
+                if (queueAbort.signal.aborted) throw Error('paused')
+                if (channel && (!grant || offlineActive || reqAddressVersion !== addressVersion ||
+                    hostBlockedUntil(hostEntry) > monotonicMs())) {
+                  ready.unshift(item)
+                  return
+                }
+                if (!options.requestFn) countRequest()
+                if (session.space?.needsCheck) await session.space.check(queueAbort.signal)
+                dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal, request)
+              } catch (error) {
+                failure = error
+                if (error.retryAfterMs > 0) recovery?.block(error.isRateLimit ? null : hostEntry.host, error.retryAfterMs)
+                throw error
+              } finally {
+                if (grant) channel.release(grant.id, failure)
+              }
               if (queueAbort.signal.aborted) throw Error('paused')
               const ok = await verifyTask(item.task)
               if (queueAbort.signal.aborted) throw Error('paused')
@@ -1119,6 +1406,7 @@ async function runDownloadQueue(options) {
                 ? true
                 : dlResult.transferredBytes > 0
               if (realNetworkSuccess && reqAddressVersion === addressVersion) authRefreshAttempted = false
+              recovery?.verified(item.task)
               recordHostSuccess(hostEntry, realNetworkSuccess)
             } catch (error) {
               if (fatalError) {
@@ -1268,7 +1556,9 @@ async function runDownloadQueue(options) {
     const probeUrlBuilder = options.probeUrlBuilder || null
     let remaining = tasks.slice()
     for (const task of remaining) {
-      task.totalAttempts = session.attempts?.get(task.name.toLowerCase()) || task.totalAttempts || 0
+      // Rebuild offsets from the caller's fresh disk/manifest checks, never from a stale snapshot.
+      if (recovery) recovery.progress(0,task,task.received || 0)
+      task.totalAttempts = Math.max(session.attempts?.get(task.name.toLowerCase()) || 0, task.totalAttempts || 0, recovery?.used(task) || 0)
     }
 
     remaining = await runRound(remaining, firstPassAttempts, probeUrlBuilder)
@@ -1287,10 +1577,14 @@ async function runDownloadQueue(options) {
 
     if (remaining.length > 0) {
       const firstErr = remaining[0].lastError
+      if (firstErr && remaining.some(t => t.totalAttempts >= maxTotalAttempts)) firstErr.exhausted = true
       if (firstErr) throw firstErr
       throw Error('network')
     }
   } catch (error) {
+    if (recovery) {
+      try { recovery.save(error.exhausted ? 'exhausted' : signal?.aborted ? 'paused' : 'stopped') } catch (_) {}
+    }
     if (error.nextManifest) {
       session.attempts = new Map(tasks.map(t => [t.name.toLowerCase(), t.totalAttempts]))
       Object.assign(session, {hostRateLimits, serviceRateLimitUntil, offlineWaitUsedMs})
@@ -1307,6 +1601,11 @@ module.exports = {
   sleep,
   computeManifestHash,
   withManifestReplan,
+  controlMessage,
+  checkPause,
+  connectCoordinator,
+  reserveSpace,
+  openRecovery,
   tempPath,
   prepareLocalFiles,
   writeCriticalJson,

@@ -1219,7 +1219,11 @@ const {{TokenBucketLimiter}} = require({json.dumps(str(PREDOWNLOAD_JS))});
       s.statusCode = 200; s.headers = {{}};
       return s;
     }},
-    onProgress: count => progressEvents.push(count)
+    onNetwork: n => require('assert').strictEqual(n, data.length),
+    onProgress: count => {{
+      if(count) require('assert').ok(fs.statSync(target).size >= count);
+      progressEvents.push(count);
+    }}
   }});
   console.log(JSON.stringify({{progressEvents, res, size: fs.statSync(target).size}}));
 }})().catch(e => {{ console.error(e); process.exit(1); }});
@@ -1528,6 +1532,20 @@ console.log('finished');
 """)
             self.assertEqual(result.strip(), 'finished')
 
+    def test_limiter_fifo_downshift_and_cancel(self):
+        self.exercise("""
+const bucket=new pre.TokenBucketLimiter(64);
+const stop=new AbortController(), order=[];
+const requests=[0,1,2,3].map(i=>bucket.consume(65536,i===1?stop.signal:null,true)
+  .then(bytes=>{order.push(i);return bytes;}));
+bucket.setLimitKb(1);
+stop.abort();
+await assert.rejects(requests[1],/paused/);
+assert.deepEqual(await Promise.all([requests[0],requests[2],requests[3]]),[256,256,256]);
+assert.deepEqual(order,[0,2,3]);
+assert.equal(bucket.timer,null);
+""")
+
     def test_rollback_mid_commit_with_untouched_config_and_retry(self):
         self.exercise("""
 const exe=path.join(root,job.exe), manifest=path.join(root,'manifest.json');
@@ -1731,6 +1749,37 @@ assert.deepEqual(attempts,['main','main','main','main','backup','backup','backup
 assert.equal(result.state,'done');
 """)
 
+    def test_persistent_attempts_waits_and_explicit_retry(self):
+        self.exercise("""
+const file=path.join(root,'job'), task={name:job.exe,totalAttempts:0};
+const open=(setup,hash='a')=>core.openRecovery(file,setup,hash,10);
+const a=open(job);
+for(let i=0;i<4;i++){a.reserve(task);task.totalAttempts++;}
+const other={...job,runId:'second'};
+fs.appendFileSync(a.file,'["torn');
+assert.equal(open(other).used(task),4);
+assert.equal(open(other,'b').used(task),0);
+const b=open(other);
+b.block('https://main.invalid/path?secret=1',50000);
+b.block(null,70000);
+for(let i=4;i<10;i++){b.reserve(task);task.totalAttempts++;}
+b.progress(5,task,5);
+b.save('exhausted');
+assert.equal(read(b.file).offsets[0][1],5);
+assert(!fs.readFileSync(b.file,'utf8').includes('secret'));
+assert.equal(open({...job,retryRun:'stale'}).used(task),10);
+const restarted=open({...other,retryRun:job.runId});
+assert.equal(restarted.used(task),10);
+restarted.save('exhausted');
+const explicit=open({...job,retryRun:other.runId});
+assert.equal(explicit.used(task),0);
+assert(explicit.delay()>60000);
+assert(explicit.delay('https://main.invalid')>40000);
+save(explicit.file,{schema:99});
+assert.throws(()=>open(job),/files/);
+assert.equal(read(explicit.file).schema,99);
+""")
+
     def test_cdn_order_resumes_from_request_count_and_stops_at_ten(self):
         self.exercise("""
 const seen=[], task={name:'Game.exe'};
@@ -1760,13 +1809,16 @@ await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'x',totalAttem
 }),/manifest/);
 assert.equal(calls,1);
 assert.equal(refreshes,0);
-const pause=new AbortController();
+const pause=new AbortController(), begin=Date.now();
+let retryAt=0;
 await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'y'}],signal:pause.signal,
+  onStateChange:(state,at)=>{if(state==='waiting')retryAt=at;},
   offlineBudgetMs:10000, downloadTask:async()=>{
     setTimeout(()=>pause.abort(),20);
     throw Object.assign(Error('network'),{httpStatus:429,retryAfterMs:5000,isRateLimit:true});
   }
 }),/paused/);
+assert(retryAt>=begin+4900);
 """)
 
     def test_probe_deadline_and_limit_acknowledgement(self):
@@ -1797,6 +1849,44 @@ api.game=async()=>{
 };
 assert.equal((await run(pre)).state,'done');
 assert.deepEqual(actual,{runId:job.runId,appliedLimitSeq:2,appliedLimitKb:99999});
+""")
+
+    def test_coordinator_pipe_failure_produces_component_error(self):
+        self.exercise("""
+const net=require('net'), original=net.connect;
+net.connect=()=>{
+  const socket=new (require('stream').PassThrough)();
+  process.nextTick(()=>socket.destroy(Object.assign(Error('denied'),{code:'EPERM'})));
+  return socket;
+};
+try{
+  for(const fn of [pre,install]){
+    const result=await run(fn,{...job,protocol:1,runId:'e'.repeat(32)});
+    assert.equal(result.state,'error');
+    assert.equal(result.reason,'provider');
+    assert.equal(result.protocol,1);
+  }
+}finally{net.connect=original}
+""")
+
+    def test_commands_are_bound_to_the_current_run_and_acknowledged(self):
+        self.exercise("""
+const pause=path.join(root,'request.pause'), ctl=new AbortController();
+const current={...job,protocol:1,runId:'e'.repeat(32)};
+const msg={protocol:1,runId:current.runId,op:'pause',seq:1};
+for(const invalid of [{runId:'old'},{op:'limit'},{seq:2},{protocol:0}]){
+  save(pause,{...msg,...invalid});
+  assert.equal(core.checkPause(pause,current,ctl),false);
+}
+assert(!ctl.signal.aborted);
+save(pause,msg);
+for(let i=0;i<2;i++){
+  assert(core.checkPause(pause,current,ctl));
+  assert.deepEqual(read(pause+'.ack'),{protocol:1,runId:current.runId,seq:1,state:'received'});
+  fs.unlinkSync(pause+'.ack');
+}
+assert(ctl.signal.aborted);
+assert.equal((await run(pre,{...current,mode:'plan',protocol:99})).reason,'provider');
 """)
 
     def test_exhausted_budget_and_cancelled_metadata_never_restart(self):

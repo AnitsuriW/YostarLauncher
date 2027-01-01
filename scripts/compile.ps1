@@ -41,6 +41,7 @@ $refArgs += "/resource:$root\config\operator-keys.json,operator-keys.json"
 $sources = @('app/Localization.cs','app/Fonts.cs','app/Sunset.cs','app/SelfUpdate.cs','app/Start.cs','app/Content.cs','app/Artwork.cs','app/Logos.cs','app/Updates.cs','account/YostarId.cs','account/AccountPanel.cs','gacha/ArkGachaStore.cs','gacha/ArkGachaAnalysis.cs','gacha/ArkGachaAnalysisView.cs','gacha/OcrGachaAnalysis.cs','gacha/OcrGachaAnalysisView.cs','gacha/Gacha.cs','gacha/OperatorUpdate.cs','gacha/StellaCatalog.cs','gacha/StellaOcr.cs','gacha/AzuproOcr.cs','gacha/StellaGachaStore.cs','gacha/StellaGacha.cs' | ForEach-Object { Join-Path $src $_ })
 $sources += Join-Path $src 'app/LauncherSetup.cs'
 $sources += Join-Path $src 'app/Predownload.cs'
+$sources += Join-Path $src 'app/DownloadCoordinator.cs'
 if ($TestYostarId) {
     $sources += Join-Path $root 'tests\test_yostar_id.cs'
     $refArgs += '/main:YostarDesktop.YostarId'

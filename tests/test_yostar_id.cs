@@ -196,6 +196,16 @@ namespace YostarDesktop {
         CheckTransferProgress();
         CheckProviderFreshness();
         CheckPredownloadStateAndCache();
+        string a=Guid.NewGuid().ToString("N"),b=Guid.NewGuid().ToString("N");
+        using(var formal=new DownloadCoordinator(a,false,Environment.CurrentDirectory))
+        using(var preload=new DownloadCoordinator(b,true,Environment.CurrentDirectory)){
+            var start=new ProcessStartInfo("node","tests/test_download_coordinator.js "+a+" "+b){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+            using(var proc=Process.Start(start)){
+                if(!proc.WaitForExit(20000)){proc.Kill();throw new Exception("Coordinator timed out");}
+                if(proc.ExitCode!=0)throw new Exception(proc.StandardError.ReadToEnd());
+            }
+        }
     }
 
     static void CheckPredownloadStateAndCache(){
@@ -291,6 +301,9 @@ namespace YostarDesktop {
             if(sanitized.IndexOf("token=xyz123",StringComparison.OrdinalIgnoreCase)>=0 ||
                (!String.IsNullOrEmpty(home) && sanitized.IndexOf(home,StringComparison.OrdinalIgnoreCase)>=0))
                 throw new Exception("DownloadDiagnostics.Sanitize leaked sensitive data: "+sanitized);
+            sanitized=DownloadDiagnostics.Sanitize(@"token=secret1 account=secret2 Bearer secret3 D:\games\private");
+            if(sanitized.Contains("secret") || sanitized.Contains("private"))
+                throw new Exception("Download diagnostic contains credentials or a full path");
             // Directory lock prevents concurrent acquisition on normalized path.
             string oldProfile=Store.Profile;
             Store.Profile=tmpRoot;
@@ -607,6 +620,20 @@ namespace YostarDesktop {
         tracker.Update(t3,3.0);
         if(t3.total!=1073741824L || t3.received!=1073741824L || t3.percent!=100 || t3.Ratio!=1.0 || t3.BytesPerSec!=0.0)
             throw new Exception("Installing state transition failed");
+        var partial=new Transfer{state="downloading",received=60,total=100,networkBytes=0};
+        tracker.Update(partial,4);
+        partial.received=90;
+        partial.networkBytes=10;
+        tracker.Update(partial,5);
+        if(partial.BytesPerSec!=10)throw new Exception("Cached bytes counted as network input");
+        partial.received=80;
+        partial.networkBytes=20;
+        tracker.Update(partial,6);
+        if(partial.BytesPerSec!=0)throw new Exception("Rollback kept stale speed");
+        partial.appliedLimitSeq=1;
+        partial.networkBytes=30;
+        tracker.Update(partial,7);
+        if(partial.BytesPerSec!=0)throw new Exception("Limit change kept stale speed");
     }
 
     sealed class SlowCancelStream : Stream {

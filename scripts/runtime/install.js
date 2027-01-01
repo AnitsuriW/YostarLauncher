@@ -368,18 +368,17 @@ async function install(job,api,report,signal,session) {
       queue.push({name,item,target,size,received:curSaved})
     }
   }
-  if (fs.statfsSync) {
-    const disk=fs.statfsSync(root)
-    if (disk.bavail*disk.bsize<required) throw Error('space')
-  }
+  const space=await core.reserveSpace(session,root,required,signal)
   for (const copy of pendingCompleteCopies) {
     if (signal.aborted) throw Error('paused')
     const ok=await copyVerifiedCandidate(copy.from,copy.to,file=>valid(file,copy.item),signal)
+    if (ok) space.written(copy.size)
     if (!ok) {
       // Source changed mid-copy: candidate temp was discarded without overwriting any valid partial prefix.
       verifiedBytes=Math.max(0,verifiedBytes-copy.size)
       const keepCur=fs.statSync(copy.to,{throwIfNoEntry:false})?.size||0
       const safeCur=keepCur>0 && keepCur<copy.size?keepCur:0
+      space.written(safeCur)
       partialBytes+=safeCur
       queue.push({name:copy.name,item:copy.item,target:copy.to,size:copy.size,received:safeCur})
     }
@@ -396,6 +395,7 @@ async function install(job,api,report,signal,session) {
       partialBytes+=partialStat.size-task.received
       task.received=partialStat.size
     }
+    space.written(task.received)
   }
   // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
   write(targetFile,{id:job.id,version,basis,manifestHash})
@@ -405,9 +405,9 @@ async function install(job,api,report,signal,session) {
     base.pathname=(manifest.source+'/'+name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
     return base.href
   }
-  const emitProgress=(state='downloading',force=false)=>{
+  const emitProgress=(state='downloading',force=false,retryAt=0)=>{
     const pct=total>0?Math.min(queue.length?99:100,Math.floor(received*100/total)):100
-    report(state,pct,Math.min(received,total),total,force)
+    report(state,pct,Math.min(received,total),total,force,session.networkBytes,retryAt)
   }
   const resetTask=task=>{
     received=Math.max(0,received-task.received)
@@ -423,6 +423,7 @@ async function install(job,api,report,signal,session) {
     const allowInsecure=typeof api.requestFn==='function'
     await core.runDownloadQueue({
       tasks:queue,
+      manifestHash,
       session,
       requestFn,
       hosts,
@@ -442,21 +443,25 @@ async function install(job,api,report,signal,session) {
         manifest.source=refreshedManifest.source
         return {hosts}
       },
-      onStateChange:state=>emitProgress(state,true),
-      onTaskReset:resetTask,
+      onStateChange:(state,retryAt)=>emitProgress(state,true,retryAt),
+      onTaskReset:task=>{space.written(-task.received);resetTask(task)},
       downloadTask:async (task,host,sig,request)=>{
         return await core.downloadFileResilient({
           url:buildUrl(host,task.name),
           target:task.target,
           size:task.size,
           fullOnly:task.fullOnly,
+          space,
           signal:sig,
           requestFn:request,
           idleTimeoutMs:api.idleTimeoutMs || 30000,
           verifyFile:file=>valid(file,task.item),
           onReset:()=>resetTask(task),
+          onNetwork:n=>{session.networkBytes+=n},
           onProgress:count=>{
             const delta=count-task.received
+            space.written(delta)
+            session.recovery?.progress(delta,task,count)
             received=Math.max(0,Math.min(total,received+delta))
             task.received=count
             emitProgress('downloading',false)
@@ -469,9 +474,8 @@ async function install(job,api,report,signal,session) {
       offlineProbeDelaysMs:api.offlineProbeDelaysMs,
       offlineBudgetMs:api.offlineBudgetMs
     })
-  } else if (total>0) {
-    emitProgress('downloading',true)
   }
+  emitProgress('checking',true)
   const changesSet=new Set(changes.filter(c=>!c.remove).map(c=>c.name.toLowerCase()))
   for (const item of manifest.file) {
     if (signal.aborted) throw Error('paused')
@@ -519,13 +523,14 @@ module.exports = async function run(file,output,api) {
   const runId=job.runId || ''
   const controller=new AbortController()
   const timer=setInterval(()=>{
-    if (exists(file+'.pause')) controller.abort()
+    core.checkPause(file+'.pause',job,controller)
     try {process.kill(job.parent,0)} catch (e) {if(e.code==='ESRCH') controller.abort()}
   },250)
-  const reporter=core.createProgressReporter(output,250,{runId})
+  const reporter=core.createProgressReporter(output,250,{runId,protocol:job.protocol})
   let lastSnapshot={state:'checking',percent:0,received:0,total:0}
-  function report(state,percent,received,total,force=false) {
+  function report(state,percent,received,total,force=false,networkBytes=0,retryAt=0) {
     lastSnapshot={
+      networkBytes,retryAt,
       state,
       percent:percent!=null?percent:lastSnapshot.percent,
       received:received!=null?received:lastSnapshot.received,
@@ -535,17 +540,18 @@ module.exports = async function run(file,output,api) {
   }
   let finalPayload=null
   try {
-    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller.signal)
+    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller,job,file)
     finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
     const {reason,detail}=core.failureDetails(error,lastSnapshot.state)
     finalPayload=reason==='paused' || error.name==='AbortError'
       ? {state:'paused',percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
-      : {state:'error',reason,detail,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+      : {state:'error',reason,detail,exhausted:!!error.exhausted,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
   } finally {
     clearInterval(timer)
     reporter.stop()
   }
+  finalPayload.protocol=job.protocol
   finalPayload.progressWarning=reporter.diagnostics()
   // Never rewrite a succeeded outcome into an error just because writing the receipt failed.
   try {

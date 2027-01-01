@@ -16,11 +16,12 @@ using Microsoft.Win32;
 namespace YostarDesktop {
  public sealed class Transfer {
     public string state,reason,version,basis,filePath,runId,detail,progressWarning;
-    public int percent,appliedLimitKb;
-    public long seq,appliedLimitSeq;
-    public long? received,total;
+    public int percent,appliedLimitKb,protocol;
+    public long seq,appliedLimitSeq,retryAt;
+    public long? received,total,networkBytes;
     public Dictionary<string,string> status;
     public bool IsLauncherInstaller;
+    public bool exhausted;
     internal string PauseFile;
     internal CancellationTokenSource CancelSource;
     public double BytesPerSec;
@@ -53,7 +54,12 @@ namespace YostarDesktop {
             }
             switch(state){
                 case "downloading":return L.T("正在下载","ダウンロード中","Downloading");
-                case "waiting":return L.T("等待网络恢复","ネットワーク回復待ち","Waiting for Network");
+                case "waiting":
+                    if(retryAt>0 && retryAt<=253402300799999L){
+                        string local=DateTimeOffset.FromUnixTimeMilliseconds(retryAt).LocalDateTime.ToString("HH:mm:ss",CultureInfo.InvariantCulture);
+                        return L.F("将在 {0} 重试","{0} に再試行","Retry at {0}",local);
+                    }
+                    return L.T("等待网络恢复","ネットワーク回復待ち","Waiting for Network");
                 case "checking":return L.T("校验文件中","ファイル確認中","Checking Files");
                 case "installing":return L.T("正在安装","インストール中","Installing");
                 case "pausing":return L.T("正在暂停","一時停止中","Pausing");
@@ -106,6 +112,22 @@ namespace YostarDesktop {
             }
         }
     }
+    Stopwatch pauseTimer;
+    int pauseRetries;
+    internal static void SendPause(string file,string id){
+        Store.Save(file,new{protocol=DownloadCoordinator.Protocol,runId=id,seq=1,op="pause"});
+    }
+    internal void RetryPause(){
+        if(pauseTimer==null || pauseRetries>=2 || pauseTimer.ElapsedMilliseconds<2000)return;
+        var ack=Store.Read<Transfer>(PauseFile+".ack");
+        if(ack!=null && ack.protocol==DownloadCoordinator.Protocol && ack.runId==runId && ack.seq==1 && ack.state=="received"){
+            pauseTimer=null;
+            return;
+        }
+        pauseTimer.Restart();
+        pauseRetries++;
+        try{SendPause(PauseFile,runId);}catch(IOException){}catch(UnauthorizedAccessException){}
+    }
     public void Pause(){
         if(!CanPause)return;
         if(CancelSource!=null){
@@ -116,7 +138,8 @@ namespace YostarDesktop {
         }
         if(!String.IsNullOrEmpty(PauseFile)){
             try{
-                File.WriteAllText(PauseFile,"");
+                SendPause(PauseFile,runId);
+                pauseTimer=Stopwatch.StartNew();
                 state="pausing";
                 BytesPerSec=0.0;
             }catch(Exception ex){
@@ -131,8 +154,8 @@ namespace YostarDesktop {
  }
  internal sealed class TransferSpeedTracker {
     readonly Queue<KeyValuePair<double,long>> samples=new Queue<KeyValuePair<double,long>>();
-    long lastTotal;
-    double lastSpeed;
+    long lastTotal,lastBytes,lastReceived,lastLimitSeq;
+    double lastSpeed,lastTime;
     public void Update(Transfer progress,double nowSeconds) {
         if(progress==null)return;
         if(progress.total.HasValue && progress.total.Value>0)lastTotal=progress.total.Value;
@@ -153,11 +176,16 @@ namespace YostarDesktop {
             progress.BytesPerSec=0.0;
             return;
         }
-        long rec=progress.received.Value;
-        if(samples.Count>0 && rec<samples.Peek().Value){
+        long rec=progress.networkBytes??progress.received.Value;
+        if(samples.Count>0 && (rec<lastBytes || progress.received.Value<lastReceived ||
+            progress.appliedLimitSeq!=lastLimitSeq || nowSeconds-lastTime>10 || nowSeconds<lastTime)){
             samples.Clear();
             lastSpeed=0.0;
         }
+        lastBytes=rec;
+        lastReceived=progress.received.Value;
+        lastLimitSeq=progress.appliedLimitSeq;
+        lastTime=nowSeconds;
         samples.Enqueue(new KeyValuePair<double,long>(nowSeconds,rec));
         while(samples.Count>2 && nowSeconds-samples.Peek().Key>4.0)samples.Dequeue();
         var oldest=samples.Peek();
@@ -182,6 +210,8 @@ namespace YostarDesktop {
                 s=Regex.Replace(s,Regex.Escape(home),"<USER>",RegexOptions.IgnoreCase);
         }catch(Exception){}
         s=Regex.Replace(s,@"(https?://[^\s?""']+)\?[^\s""')>]+","$1?<redacted>",RegexOptions.IgnoreCase);
+        s=Regex.Replace(s,@"(?i)\b(?:bearer\s+|(?:access_token|token|password|account|authorization|email)\s*[=:]\s*)[^\s,;]+","<redacted>");
+        s=Regex.Replace(s,@"(?i)(?:\b[a-z]:[\\/]|\\\\)[^""'\r\n]*","<path>");
         return s.Length>500?s.Substring(0,500):s;
     }
     static void RotateIfNeeded(string logFile){
@@ -205,23 +235,35 @@ namespace YostarDesktop {
             File.Move(logFile,Path.Combine(dir,"download.1.log"));
         }catch(Exception){}
     }
+    static readonly Queue<KeyValuePair<string,string>> Pending=new Queue<KeyValuePair<string,string>>();
+    static bool draining;
+    static void Drain(){
+        for(;;){
+            KeyValuePair<string,string> item;
+            lock(Sync){
+                if(Pending.Count==0){draining=false;return;}
+                item=Pending.Dequeue();
+            }
+            try{
+                Directory.CreateDirectory(Path.GetDirectoryName(item.Key));
+                RotateIfNeeded(item.Key);
+                File.AppendAllText(item.Key,item.Value,new System.Text.UTF8Encoding(false));
+            }catch(Exception){}
+        }
+    }
     public static void Write(string kind,string gameId,string runId,string state,string reason,string detail=null){
         try{
-            string logFile=LogFile;
+            string path=LogFile;
+            var entry=new {
+                ts=DateTimeOffset.Now.ToString("o",CultureInfo.InvariantCulture),kind=Sanitize(kind),
+                game=Sanitize(gameId),runId=Sanitize(runId),state=Sanitize(state),
+                reason=Sanitize(reason),detail=Sanitize(detail)
+            };
+            string line=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(entry)+Environment.NewLine;
             lock(Sync){
-                Directory.CreateDirectory(Path.GetDirectoryName(logFile));
-                RotateIfNeeded(logFile);
-                var entry=new Dictionary<string,object>{
-                    {"ts",DateTimeOffset.Now.ToString("o",CultureInfo.InvariantCulture)},
-                    {"kind",kind??""},
-                    {"game",gameId??""},
-                    {"runId",runId??""},
-                    {"state",state??""},
-                    {"reason",Sanitize(reason)},
-                    {"detail",Sanitize(detail)}
-                };
-                string line=new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(entry)+Environment.NewLine;
-                File.AppendAllText(logFile,line,new System.Text.UTF8Encoding(false));
+                if(Pending.Count>=256)Pending.Dequeue();
+                Pending.Enqueue(new KeyValuePair<string,string>(path,line));
+                if(!draining){draining=true;Task.Run((Action)Drain);}
             }
         }catch(Exception){}
     }
@@ -284,9 +326,16 @@ namespace YostarDesktop {
     static bool IsTerminalState(string state){
         return state=="done" || state=="paused" || state=="error";
     }
+    static Transfer ReadProgress(string result,string runId,long lastSeq,TransferSpeedTracker tracker,Stopwatch watch){
+        var progress=Read<Transfer>(result);
+        if(progress==null || progress.protocol!=DownloadCoordinator.Protocol || progress.runId!=runId ||
+            progress.seq<=lastSeq || IsTerminalState(progress.state))return null;
+        tracker.Update(progress,watch.Elapsed.TotalSeconds);
+        return progress;
+    }
     static Transfer ReadFinalResult(string resultPath,string expectedRunId=null){
         var finalObj=Read<Transfer>(resultPath+".final");
-        if(finalObj!=null && IsTerminalState(finalObj.state)){
+        if(finalObj!=null && finalObj.protocol==DownloadCoordinator.Protocol && finalObj.seq>0 && IsTerminalState(finalObj.state)){
             if(String.IsNullOrEmpty(expectedRunId) || String.Equals(finalObj.runId,expectedRunId,StringComparison.Ordinal))
                 return finalObj;
         }
@@ -294,7 +343,7 @@ namespace YostarDesktop {
         if(fallback!=null){
             if(fallback.state==null && fallback.status!=null && fallback.status.ContainsKey("startup"))
                 return fallback;
-            if(IsTerminalState(fallback.state) &&
+            if(fallback.protocol==DownloadCoordinator.Protocol && fallback.seq>0 && IsTerminalState(fallback.state) &&
                (String.IsNullOrEmpty(expectedRunId) || String.Equals(fallback.runId,expectedRunId,StringComparison.Ordinal)))
                 return fallback;
         }
@@ -303,6 +352,7 @@ namespace YostarDesktop {
     static void CleanupTransferFiles(params string[] exactFiles){
         foreach(var file in exactFiles){
             if(String.IsNullOrEmpty(file))continue;
+            if(file.EndsWith(".pause",StringComparison.Ordinal))try{File.Delete(file+".ack");}catch(Exception){}
             try{if(File.Exists(file))File.Delete(file);}catch(Exception){}
         }
         if(exactFiles.Length>0 && !String.IsNullOrEmpty(exactFiles[0])){
@@ -540,6 +590,7 @@ namespace YostarDesktop {
         if(!String.IsNullOrEmpty(reason) && reason.StartsWith("startup:",StringComparison.Ordinal))
             return L.F("下载组件启动或运行异常（{0}），请重试","ダウンロードコンポーネント異常（{0}）。再試行してください。","Download component error ({0}). Please retry.",reason.Substring(8));
         switch(reason){
+            case "exhausted":return L.T("本轮重试次数已用完，断点已保留。再次点击重试可开启新一轮。","再試行回数の上限です。再試行で保存済みの位置から再開できます。","Retry limit reached. Retry to start a new round from saved progress.");
             case "receipt":return L.T("无法确认本次安装结果，请重新核验游戏文件。","インストール結果を確認できません。ファイルを再確認してください。","Installation result unknown. Verify the game files.");
             case "files":return L.T("游戏文件操作失败，请检查安装目录。","ゲームファイルの操作に失敗しました。","Game file operation failed. Check the installation folder.");
             case "space":return L.T("磁盘空间不足","ディスク容量が不足しています。","Insufficient disk space.");
@@ -568,13 +619,16 @@ namespace YostarDesktop {
         string runId=Guid.NewGuid().ToString("N");
         string request=Path.Combine(profile,runId+".json");
         string result=request+".result",pause=request+".pause";
+        DownloadCoordinator coordinator=null;
         Process proc=null;
         Transfer returnResult=null;
         Exception pendingError=null;
         try {
             var start=Provider(g,profile,result);
             start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
-            Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,parent=Process.GetCurrentProcess().Id});
+            coordinator=new DownloadCoordinator(runId,false,g.Folder);
+            Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,protocol=DownloadCoordinator.Protocol,
+                retryRun=g.ExhaustedInstallRun,parent=Process.GetCurrentProcess().Id});
             g.Transfer=new Transfer{PauseFile=pause,runId=runId};
             var watch=Stopwatch.StartNew();
             var tracker=new TransferSpeedTracker();
@@ -586,12 +640,14 @@ namespace YostarDesktop {
             if(proc==null)throw new InvalidOperationException("Failed to start download process");
             while(!proc.HasExited){
                 await Task.Delay(350);
-                var progress=Read<Transfer>(result);
-                if(progress==null || g.Transfer.state=="pausing")continue;
-                if(progress.runId!=runId || progress.seq<=lastSeq || IsTerminalState(progress.state))continue;
+                if(g.Transfer.state=="pausing"){
+                    if(!proc.HasExited)g.Transfer.RetryPause();
+                    continue;
+                }
+                var progress=await Task.Run(()=>ReadProgress(result,runId,lastSeq,tracker,watch));
+                if(progress==null || g.Transfer.runId!=runId || g.Transfer.state=="pausing")continue;
                 lastSeq=progress.seq;
                 progress.PauseFile=pause;
-                tracker.Update(progress,watch.Elapsed.TotalSeconds);
                 g.Transfer=progress;
                 if(progress.state!=lastLoggedState){
                     lastLoggedState=progress.state??"";
@@ -599,7 +655,7 @@ namespace YostarDesktop {
                 }
                 try{changed();}catch(Exception){}
             }
-            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(ReadFinalResult(result,runId)??new Transfer{state="error"});
+            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(await Task.Run(()=>ReadFinalResult(result,runId))??new Transfer{state="error"});
             if(finalResult.state==null && finalResult.status!=null && finalResult.status.ContainsKey("startup")){
                 finalResult.state="error";
                 finalResult.reason="startup:"+finalResult.status["startup"];
@@ -615,6 +671,8 @@ namespace YostarDesktop {
                     finalResult=new Transfer{state="error",reason="receipt"};
             }
             LogTransferResult("formal",g.id,runId,finalResult,proc.ExitCode);
+            g.ExhaustedInstallRun=finalResult.exhausted?runId:null;
+            if(finalResult.exhausted && finalResult.reason=="network")finalResult.reason="exhausted";
             if(finalResult.state=="paused" && g.Transfer!=null)
                 g.LastTransfer=new Transfer{state="paused",percent=g.Transfer.percent,received=g.Transfer.received,total=g.Transfer.total};
             else if(finalResult.state=="done"){
@@ -632,7 +690,7 @@ namespace YostarDesktop {
                 if(proc.HasExited){
                     exited=true;
                 } else {
-                    try{File.WriteAllText(pause,"");}catch(Exception){}
+                    try{Transfer.SendPause(pause,runId);}catch(Exception){}
                     exited=await Task.Run(()=>{
                         if(proc.WaitForExit(5000))return true;
                         return proc.WaitForExit(5000);
@@ -648,6 +706,7 @@ namespace YostarDesktop {
         g.LingeringInstall=!exited;
         g.Transfer=null;
         if(exited){
+            if(coordinator!=null)coordinator.Dispose();
             CleanupTransferFiles(result,request,pause,result+".new",result+".final");
             dirLock.Dispose();
         } else {
@@ -657,6 +716,7 @@ namespace YostarDesktop {
             try{lingeringPid=lingeringProc.Id;}catch{}
             var _=Task.Run(()=>{
                 WaitUntilProcessExited(lingeringProc,lingeringPid,"formal",g.id,runId);
+                coordinator.Dispose();
                 try{lingeringProc.Dispose();}catch(Exception){}
                 CleanupTransferFiles(result,request,pause,result+".new",result+".final");
                 lingeringLock.Dispose();
@@ -667,16 +727,19 @@ namespace YostarDesktop {
         if(pendingError!=null)throw pendingError;
         return returnResult;
     }
+    static void SendLimit(PredownloadRuntime rt){
+        Save(rt.LimitFile,new{protocol=DownloadCoordinator.Protocol,runId=rt.RunId,op="limit",seq=rt.PendingLimitSeq,kb=rt.PendingLimitKb});
+    }
     public static bool UpdatePredownloadSpeedLimit(Game g,int speedLimitKb){
         if(g==null || g.Predownload==null || String.IsNullOrEmpty(g.Predownload.LimitFile))return false;
+        var rt=g.Predownload;
+        if(rt.Transfer==null || rt.Transfer.state=="pausing")return false;
         try{
-            long seq=Interlocked.Increment(ref g.Predownload.PendingLimitSeq);
-            int clamped=speedLimitKb>0?PredownloadStore.ClampSpeedLimit(speedLimitKb):0;
-            string val=seq.ToString(CultureInfo.InvariantCulture)+":"+clamped.ToString(CultureInfo.InvariantCulture);
-            string tmp=g.Predownload.LimitFile+".new";
-            File.WriteAllText(tmp,val);
-            if(File.Exists(g.Predownload.LimitFile))File.Replace(tmp,g.Predownload.LimitFile,null);
-            else File.Move(tmp,g.Predownload.LimitFile);
+            Interlocked.Increment(ref rt.PendingLimitSeq);
+            rt.PendingLimitKb=speedLimitKb>0?PredownloadStore.ClampSpeedLimit(speedLimitKb):0;
+            rt.LimitRetries=0;
+            rt.LimitTimer=Stopwatch.StartNew();
+            SendLimit(rt);
             return true;
         }catch(Exception ex){
             DownloadDiagnostics.Write("predownload",g.id,"","warn","limit_write_failed",ex.Message);
@@ -705,6 +768,7 @@ namespace YostarDesktop {
         start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
         Save(request,new{
             mode="plan",
+            protocol=DownloadCoordinator.Protocol,
             g.id,
             folder=g.Folder,
             version=target.version,
@@ -725,7 +789,7 @@ namespace YostarDesktop {
                     await Task.Delay(200).ConfigureAwait(false);
                 }
                 var plan=Read<PredownloadPlan>(result+".final")??Read<PredownloadPlan>(result);
-                if(plan==null || plan.runId!=runId ||
+                if(plan==null || plan.protocol!=DownloadCoordinator.Protocol || plan.seq<=0 || plan.runId!=runId ||
                    (plan.state=="plan" && (plan.version!=target.version || plan.basis!=target.basis)))
                     return new PredownloadPlan{state="error",reason=proc.ExitCode==3?"locked":"receipt"};
                 return plan;
@@ -746,14 +810,18 @@ namespace YostarDesktop {
         string runId=Guid.NewGuid().ToString("N");
         string request=Path.Combine(profile,runId+".json");
         string result=request+".result",pause=request+".pause",limit=request+".limit";
+        DownloadCoordinator coordinator=null;
         Process proc=null;
         Transfer returnResult=null;
         Exception pendingError=null;
         try{
             var start=Provider(g,profile,result);
             start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
+            coordinator=new DownloadCoordinator(runId,true,g.Folder);
             Save(request,new{
                 mode="download",
+                retryRun=g.Predownload.ExhaustedRun,
+                protocol=DownloadCoordinator.Protocol,
                 g.id,
                 folder=g.Folder,
                 version=target.version,
@@ -783,20 +851,29 @@ namespace YostarDesktop {
             if(onStarted!=null)onStarted();
             while(!proc.HasExited){
                 await Task.Delay(350);
-                if(g.Predownload.PendingLimitSeq>g.Predownload.AppliedLimitSeq){
-                    var ack=Read<Transfer>(limit+".ack");
-                    if(ack!=null && ack.runId==runId && ack.appliedLimitSeq==g.Predownload.PendingLimitSeq){
+                var rt=g.Predownload;
+                if(rt.Transfer.state=="pausing"){
+                    if(!proc.HasExited)rt.Transfer.RetryPause();
+                    continue;
+                }
+                if(rt.PendingLimitSeq>rt.AppliedLimitSeq){
+                    var ack=await Task.Run(()=>Read<Transfer>(limit+".ack"));
+                    if(rt.RunId!=runId || rt.Transfer.state=="pausing")continue;
+                    if(ack!=null && ack.protocol==DownloadCoordinator.Protocol && ack.runId==runId && ack.state=="applied" &&
+                        ack.seq==rt.PendingLimitSeq && ack.appliedLimitSeq==ack.seq && ack.appliedLimitKb==rt.PendingLimitKb){
                         g.Predownload.AppliedLimitSeq=ack.appliedLimitSeq;
                         g.Predownload.AppliedLimitKb=ack.appliedLimitKb;
                         if(changed!=null)try{changed();}catch(Exception){}
+                    }else if(!proc.HasExited && rt.LimitRetries<2 && rt.LimitTimer!=null && rt.LimitTimer.ElapsedMilliseconds>=2000){
+                        rt.LimitTimer.Restart();
+                        rt.LimitRetries++;
+                        try{SendLimit(rt);}catch(IOException){}catch(UnauthorizedAccessException){}
                     }
                 }
-                var progress=Read<Transfer>(result);
-                if(progress==null || g.Predownload.Transfer.state=="pausing" || IsTerminalState(progress.state))continue;
-                if(progress.runId!=runId || progress.seq<=lastSeq)continue;
+                var progress=await Task.Run(()=>ReadProgress(result,runId,lastSeq,tracker,watch));
+                if(progress==null || rt.Transfer.runId!=runId || rt.Transfer.state=="pausing")continue;
                 lastSeq=progress.seq;
                 progress.PauseFile=pause;
-                tracker.Update(progress,watch.Elapsed.TotalSeconds);
                 g.Predownload.Transfer=progress;
                 g.Predownload.Status=(progress.state=="downloading" || progress.state=="waiting")?"downloading":"checking";
                 if(progress.received.HasValue)g.Predownload.LastReceived=progress.received.Value;
@@ -811,7 +888,7 @@ namespace YostarDesktop {
                 }
                 if(changed!=null)try{changed();}catch(Exception){}
             }
-            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(ReadFinalResult(result,runId)??new Transfer{state="error"});
+            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(await Task.Run(()=>ReadFinalResult(result,runId))??new Transfer{state="error"});
             if(finalResult.state==null && finalResult.status!=null && finalResult.status.ContainsKey("startup")){
                 finalResult.state="error";
                 finalResult.reason="startup:"+finalResult.status["startup"];
@@ -827,6 +904,8 @@ namespace YostarDesktop {
             if(finalResult.state=="done" && (finalResult.version!=target.version || finalResult.basis!=target.basis))
                 finalResult=new Transfer{state="error",reason="receipt"};
             LogTransferResult("predownload",g.id,runId,finalResult,proc.ExitCode);
+            g.Predownload.ExhaustedRun=finalResult.exhausted?runId:null;
+            if(finalResult.exhausted && finalResult.reason=="network")finalResult.reason="exhausted";
             if(finalResult.received.HasValue)g.Predownload.LastReceived=finalResult.received.Value;
             if(finalResult.total.HasValue)g.Predownload.LastTotal=finalResult.total.Value;
             returnResult=finalResult;
@@ -840,7 +919,7 @@ namespace YostarDesktop {
                 if(proc.HasExited){
                     exited=true;
                 } else {
-                    try{File.WriteAllText(pause,"");}catch(Exception){}
+                    try{Transfer.SendPause(pause,runId);}catch(Exception){}
                     exited=await Task.Run(()=>{
                         if(proc.WaitForExit(5000))return true;
                         return proc.WaitForExit(5000);
@@ -857,6 +936,7 @@ namespace YostarDesktop {
         g.Predownload.Transfer=null;
         g.Predownload.LimitFile=null;
         if(exited){
+            if(coordinator!=null)coordinator.Dispose();
             CleanupTransferFiles(result,request,pause,limit,limit+".new",limit+".ack",result+".new",result+".final");
             dirLock.Dispose();
         } else {
@@ -866,6 +946,7 @@ namespace YostarDesktop {
             try{lingeringPid=lingeringProc.Id;}catch{}
             var _=Task.Run(()=>{
                 WaitUntilProcessExited(lingeringProc,lingeringPid,"predownload",g.id,runId);
+                coordinator.Dispose();
                 try{lingeringProc.Dispose();}catch(Exception){}
                 CleanupTransferFiles(result,request,pause,limit,limit+".new",limit+".ack",result+".new",result+".final");
                 lingeringLock.Dispose();

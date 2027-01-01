@@ -166,93 +166,64 @@ function monotonicMs() {
 
 class TokenBucketLimiter {
   constructor(limitKb = 0) {
-    this.rate = 0
-    this.tokens = 0
+    this.rate = this.tokens = 0
     this.lastRefill = monotonicMs()
-    this.waiters = new Set()
+    this.waiters = []
+    this.timer = null
     this.setLimitKb(limitKb)
-  }
-
-  _wakeAll() {
-    for (const wake of [...this.waiters]) {
-      wake()
-    }
   }
 
   setLimitKb(limitKb) {
     const n = Number(limitKb)
-    if (!Number.isFinite(n) || n <= 0) {
-      this.rate = 0
-      this.tokens = 0
-      this.lastRefill = monotonicMs()
-      this._wakeAll()
-      return
-    }
-    const clamped = Math.max(1, Math.min(99999, Math.floor(n)))
-    const nextRate = clamped * 1024
-    if (nextRate !== this.rate) {
-      this.rate = nextRate
-      this.tokens = Math.min(this.tokens, nextRate)
-      this.lastRefill = monotonicMs()
-      this._wakeAll()
-    }
+    const next = Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(99999, Math.floor(n))) * 1024 : 0
+    if (next === this.rate) return
+    this.rate = next
+    this.tokens = Math.min(this.tokens, next)
+    this.lastRefill = monotonicMs()
+    this._pump()
   }
 
-  _refill() {
+  // One timer and a FIFO shared by all streams. A stream rejoins at the tail after each slice.
+  _pump() {
+    clearTimeout(this.timer)
+    this.timer = null
     const now = monotonicMs()
-    const elapsed = Math.max(0, now - this.lastRefill)
+    this.tokens = Math.min(this.rate, this.tokens + Math.max(0, now - this.lastRefill) * this.rate / 1000)
     this.lastRefill = now
-    this.tokens = Math.min(this.rate, this.tokens + (elapsed / 1000) * this.rate)
+    while (this.waiters.length) {
+      const next = this.waiters[0]
+      const grant = this.rate ? Math.min(next.bytes, Math.floor(this.rate / 4)) : next.bytes
+      if (this.rate && this.tokens < grant) {
+        this.timer = setTimeout(() => this._pump(), Math.ceil((grant - this.tokens) * 1000 / this.rate))
+        return
+      }
+      if (this.rate) this.tokens -= grant
+      this.waiters.shift()
+      next.signal?.removeEventListener('abort', next.abort)
+      next.resolve(grant)
+    }
   }
 
   async consume(bytes, signal, allowSlice = false) {
-    if (!this.rate || bytes <= 0) return
     let remaining = bytes
     while (remaining > 0) {
-      if (signal && signal.aborted) throw Error('paused')
-      if (!this.rate) return
-      this._refill()
-      // A limit change may make an already queued slice much too large.
-      if (allowSlice && bytes > this.rate / 4) {
-        if (remaining < bytes) return bytes - remaining
-        bytes = remaining = Math.max(1, Math.floor(this.rate / 4))
-      }
-      if (this.tokens >= 1) {
-        const take = Math.min(remaining, this.tokens >= remaining ? remaining : Math.floor(this.tokens))
-        if (take > 0) {
-          this.tokens -= take
-          remaining -= take
-          if (remaining <= 0) return bytes
-        }
-      }
-      // Request at most 1 second of burst capacity at a time so low limits never deadlock on large chunks.
-      const stepNeed = Math.min(remaining, Math.max(1, Math.min(this.rate, 1024)))
-      const deficit = Math.max(1, stepNeed - this.tokens)
-      const waitMs = Math.max(10, Math.min(250, Math.ceil((deficit / this.rate) * 1000)))
-      await new Promise((resolve, reject) => {
-        let settled = false
-        const cleanup = () => {
-          clearTimeout(timer)
-          this.waiters.delete(wake)
-          if (signal) signal.removeEventListener('abort', onAbort)
-        }
-        const wake = () => {
-          if (settled) return
-          settled = true
-          cleanup()
-          resolve()
-        }
-        const onAbort = () => {
-          if (settled) return
-          settled = true
-          cleanup()
+      if (signal?.aborted) throw Error('paused')
+      if (!this.rate) return bytes
+      const granted = await new Promise((resolve, reject) => {
+        const waiter = {bytes: remaining, signal, resolve}
+        waiter.abort = () => {
+          this.waiters.splice(this.waiters.indexOf(waiter), 1)
           reject(Error('paused'))
+          this._pump()
         }
-        const timer = setTimeout(wake, waitMs)
-        this.waiters.add(wake)
-        if (signal) signal.addEventListener('abort', onAbort, {once: true})
+        signal?.addEventListener('abort', waiter.abort, {once:true})
+        this.waiters.push(waiter)
+        this._pump()
       })
+      if (allowSlice) return granted
+      remaining -= granted
     }
+    return bytes
   }
 }
 
@@ -388,7 +359,7 @@ async function computePlan(root, target, manifest, validFn, trustPartials = fals
   }
 }
 
-async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly) {
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space, onNetwork) {
   return await core.downloadFileResilient({
     url,
     target,
@@ -397,7 +368,9 @@ async function downloadFile(url, target, size, signal, limiter, requestFn, onPro
     limiter,
     requestFn,
     fullOnly,
+    space,
     verifyFile,
+    onNetwork,
     onProgress,
     onReset
   })
@@ -510,10 +483,7 @@ async function execute(job, api, report, signal, limiter, session) {
   }
 
   ensureSafePath(root, plan.cacheDir)
-  if (fs.statfsSync) {
-    const disk = fs.statfsSync(root)
-    if (disk.bavail * disk.bsize < plan.requiredSpace) throw Error('space')
-  }
+  const space = await core.reserveSpace(session, root, plan.requiredSpace, signal)
 
   const needsNetwork = plan.needDownload.some(entry => !entry.complete && entry.size > 0)
   const domains = needsNetwork ? await core.retryMetadata(() => api.domains(), signal) : null
@@ -600,9 +570,9 @@ async function execute(job, api, report, signal, limiter, session) {
     base.pathname = (manifest.source + '/' + name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
     return base.href
   }
-  const emitProgress = (state = 'downloading', force = false) => {
+  const emitProgress = (state = 'downloading', force = false, retryAt = 0) => {
     const pct = total > 0 ? Math.min(99, Math.floor((received * 100) / total)) : 99
-    report(state, pct, Math.min(received, total), total, target.version, target.basis, force)
+    report(state, pct, Math.min(received, total), total, target.version, target.basis, force, session.networkBytes, retryAt)
   }
   const resetTask = task => {
     received = Math.max(0, received - task.received)
@@ -613,6 +583,7 @@ async function execute(job, api, report, signal, limiter, session) {
 
   await core.runDownloadQueue({
     tasks: queue,
+    manifestHash,
     session,
     requestFn,
     hosts,
@@ -633,8 +604,8 @@ async function execute(job, api, report, signal, limiter, session) {
       manifest.source = nextManifest.source
       return {hosts}
     },
-    onStateChange: state => emitProgress(state, true),
-    onTaskReset: resetTask,
+    onStateChange: (state, retryAt) => emitProgress(state, true, retryAt),
+    onTaskReset: task => {space.written(-task.received); resetTask(task)},
     downloadTask: async (task, host, sig, request) => {
       return await downloadFile(
         buildUrl(host, task.name),
@@ -645,13 +616,17 @@ async function execute(job, api, report, signal, limiter, session) {
         request,
         count => {
           const delta = count - task.received
+          space.written(delta)
+          session.recovery?.progress(delta, task, count)
           received = Math.max(0, Math.min(total, received + delta))
           task.received = count
           emitProgress('downloading', false)
         },
         () => resetTask(task),
         file => valid(file, task.item),
-        task.fullOnly
+        task.fullOnly,
+        space,
+        n => { session.networkBytes += n }
       )
     },
     verifyTask: task => valid(task.target, task.item),
@@ -663,6 +638,7 @@ async function execute(job, api, report, signal, limiter, session) {
 
   if (signal.aborted) throw Error('paused')
 
+  emitProgress('checking', true)
   // Re-verify every file in the manifest before reporting completion.
   await verifyAll()
   return {
@@ -687,32 +663,34 @@ async function run(file, output, api) {
   let lastReportFn = null
 
   const applyLimitCommand = raw => {
-    const trimmed = String(raw || '').trim()
-    let seq = 0
-    let kbRaw = trimmed
-    const colonIdx = trimmed.indexOf(':')
-    if (colonIdx > 0) {
-      const parsedSeq = Number(trimmed.slice(0, colonIdx))
-      if (Number.isSafeInteger(parsedSeq) && parsedSeq > 0) {
-        seq = parsedSeq
-        kbRaw = trimmed.slice(colonIdx + 1).trim()
-      }
+    let seq, kb
+    if (job.protocol != null) {
+      const msg = core.controlMessage(raw, job, 'limit')
+      if (!msg) return
+      seq = msg.seq
+      kb = msg.kb
+    } else {
+      const legacy = /^(?:(\d+):)?(\d+)$/.exec(raw.trim())
+      if (!legacy) return
+      seq = Number(legacy[1] || 0)
+      kb = Number(legacy[2])
     }
-    if (seq < appliedLimitSeq || (seq === appliedLimitSeq && seq === acknowledgedSeq)) return
-    const nextKb = kbRaw ? Number(kbRaw) : 0
-    if (!Number.isSafeInteger(nextKb) || nextKb < 0 || !kbRaw) return
-    limiter.setLimitKb(nextKb)
-    appliedLimitKb = limiter.rate > 0 ? Math.round(limiter.rate / 1024) : 0
-    if (seq > appliedLimitSeq) appliedLimitSeq = seq
-    try {
-      core.writeCriticalJson(limitAckFile, {runId, appliedLimitSeq, appliedLimitKb}, 1)
-      acknowledgedSeq = appliedLimitSeq
-    } catch (_) {}
-    if (lastReportFn) lastReportFn()
+    if (!Number.isSafeInteger(kb) || kb < 0 || !Number.isSafeInteger(seq) || seq < appliedLimitSeq) return
+    if (seq === acknowledgedSeq && exists(limitAckFile)) return
+    if (seq > appliedLimitSeq || (seq === 0 && acknowledgedSeq < 0)) {
+      limiter.setLimitKb(kb)
+      appliedLimitKb = limiter.rate > 0 ? Math.round(limiter.rate / 1024) : 0
+      appliedLimitSeq = seq
+      if (lastReportFn) lastReportFn()
+    }
+    const ack = {runId, appliedLimitSeq, appliedLimitKb}
+    if (job.protocol != null) Object.assign(ack,{protocol:job.protocol,seq,state:'applied'})
+    core.writeCriticalJson(limitAckFile, ack, 0)
+    acknowledgedSeq = seq
   }
 
   const timer = setInterval(() => {
-    if (exists(pauseFile)) controller.abort()
+    if (core.checkPause(pauseFile, job, controller) || controller.signal.aborted) return
     if (exists(limitFile)) {
       try {
         applyLimitCommand(fs.readFileSync(limitFile, 'utf8'))
@@ -728,11 +706,12 @@ async function run(file, output, api) {
   }, 250)
 
   const runId = job.runId || ''
-  const reporter = core.createProgressReporter(output, 250, {runId})
+  const reporter = core.createProgressReporter(output, 250, {runId,protocol:job.protocol})
   let lastState = {state: 'checking', percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
 
-  function report(state, percent, received, total, version, basis, force = false) {
+  function report(state, percent, received, total, version, basis, force = false, networkBytes = lastState.networkBytes || 0, retryAt = lastState.retryAt || 0) {
     lastState = {
+      networkBytes, retryAt,
       state: state || lastState.state,
       percent: percent != null ? percent : lastState.percent,
       received: received != null ? received : lastState.received,
@@ -742,6 +721,7 @@ async function run(file, output, api) {
     }
     if (job.mode === 'plan') return
     reporter.report({
+      networkBytes, retryAt,
       state: lastState.state,
       percent: lastState.percent,
       received: lastState.received,
@@ -759,7 +739,7 @@ async function run(file, output, api) {
 
   let finalPayload = null
   try {
-    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller.signal)
+    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller, job, file)
     finalPayload = Object.assign({}, result, {runId, seq: reporter.getSeq() + 1})
   } catch (error) {
     if (error.name === 'AbortError' || error.message === 'paused') {
@@ -777,6 +757,7 @@ async function run(file, output, api) {
       finalPayload = {
         state: 'error',
         ...core.failureDetails(error, lastState.state),
+        exhausted: !!error.exhausted,
         version: lastState.version,
         basis: lastState.basis,
         runId,
@@ -787,6 +768,7 @@ async function run(file, output, api) {
     clearInterval(timer)
     reporter.stop()
   }
+  finalPayload.protocol = job.protocol
   finalPayload.progressWarning = reporter.diagnostics()
   try {
     return !!core.writeFinalResult(output, finalPayload)
