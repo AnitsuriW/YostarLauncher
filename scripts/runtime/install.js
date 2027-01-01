@@ -523,10 +523,10 @@ module.exports = async function run(file,output,api) {
   const runId=job.runId || ''
   const controller=new AbortController()
   const timer=setInterval(()=>{
-    if (exists(file+'.pause')) controller.abort()
+    core.checkPause(file+'.pause',job,controller)
     try {process.kill(job.parent,0)} catch (e) {if(e.code==='ESRCH') controller.abort()}
   },250)
-  const reporter=core.createProgressReporter(output,250,{runId})
+  const reporter=core.createProgressReporter(output,250,{runId,protocol:job.protocol})
   let lastSnapshot={state:'checking',percent:0,received:0,total:0}
   function report(state,percent,received,total,force=false,networkBytes=0) {
     lastSnapshot={
@@ -551,6 +551,7 @@ module.exports = async function run(file,output,api) {
     clearInterval(timer)
     reporter.stop()
   }
+  finalPayload.protocol=job.protocol
   finalPayload.progressWarning=reporter.diagnostics()
   // Never rewrite a succeeded outcome into an error just because writing the receipt failed.
   try {

@@ -1845,6 +1845,26 @@ assert.equal((await run(pre)).state,'done');
 assert.deepEqual(actual,{runId:job.runId,appliedLimitSeq:2,appliedLimitKb:99999});
 """)
 
+    def test_commands_are_bound_to_the_current_run_and_acknowledged(self):
+        self.exercise("""
+const pause=path.join(root,'request.pause'), ctl=new AbortController();
+const current={...job,protocol:1,runId:'e'.repeat(32)};
+const msg={protocol:1,runId:current.runId,op:'pause',seq:1};
+for(const invalid of [{runId:'old'},{op:'limit'},{seq:2},{protocol:0}]){
+  save(pause,{...msg,...invalid});
+  assert.equal(core.checkPause(pause,current,ctl),false);
+}
+assert(!ctl.signal.aborted);
+save(pause,msg);
+for(let i=0;i<2;i++){
+  assert(core.checkPause(pause,current,ctl));
+  assert.deepEqual(read(pause+'.ack'),{protocol:1,runId:current.runId,seq:1,state:'received'});
+  fs.unlinkSync(pause+'.ack');
+}
+assert(ctl.signal.aborted);
+assert.equal((await run(pre,{...current,mode:'plan',protocol:99})).reason,'provider');
+""")
+
     def test_exhausted_budget_and_cancelled_metadata_never_restart(self):
         self.exercise("""
 let calls=0;

@@ -139,6 +139,7 @@ function createProgressReporter(outputFile, minIntervalMs = 250, meta = {}) {
     msgSeq++
     const out = Object.assign({}, snapshot, {seq: msgSeq})
     if (runId && !out.runId) out.runId = runId
+    if (meta?.protocol != null) out.protocol = meta.protocol
     return out
   }
 
@@ -795,10 +796,33 @@ async function reserveSpace(session, root, bytes, signal) {
   return space
 }
 
+function controlMessage(raw, job, op) {
+  const msg = JSON.parse(raw)
+  if (job.protocol !== 1 || msg?.protocol !== 1 || msg.runId !== job.runId || msg.op !== op ||
+      !Number.isSafeInteger(msg.seq) || msg.seq < 1) return null
+  return msg
+}
+
+function checkPause(file, job, controller) {
+  if (!exists(file)) return false
+  try {
+    if (job.protocol != null) {
+      const message = controlMessage(fs.readFileSync(file,'utf8'), job, 'pause')
+      if (message?.seq !== 1) return false
+      // Acknowledgement is independent of the terminal receipt after writers drain.
+      controller.abort()
+      if (!exists(file+'.ack')) writeCriticalJson(file+'.ack',
+        {protocol:1,runId:job.runId,seq:1,state:'received'},0)
+    } else controller.abort()
+  } catch (_) { /* Retry on the next control tick. */ }
+  return controller.signal.aborted
+}
+
 async function withManifestReplan(run, controller, job, file) {
   const session = {job, file, networkBytes:0}
   const signal = controller.signal
   try {
+    if (job.protocol != null && (job.protocol !== 1 || !/^[0-9a-f]{32}$/i.test(job.runId))) throw Error('provider')
     if (job.protocol != null && job.mode !== 'plan') {
       const channel = session.channel = connectCoordinator(job, controller)
       const timeout = setTimeout(channel.close, 10000)
@@ -1550,6 +1574,8 @@ module.exports = {
   sleep,
   computeManifestHash,
   withManifestReplan,
+  controlMessage,
+  checkPause,
   connectCoordinator,
   reserveSpace,
   openRecovery,

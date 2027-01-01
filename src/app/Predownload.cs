@@ -14,7 +14,8 @@ namespace YostarDesktop {
  }
  public sealed class PredownloadPlan {
     public string state,version,basis,reason,runId;
-    public long downloadSize,requiredSpace;
+    public long downloadSize,requiredSpace,seq;
+    public int protocol;
     public int fileCount;
     public bool noDownloadRequired,complete;
  }
@@ -68,6 +69,8 @@ namespace YostarDesktop {
     public string AutoPromptedKey;
     public bool Lingering,Preparing;
     public int AppliedLimitKb;
+    internal int PendingLimitKb,LimitRetries;
+    internal System.Diagnostics.Stopwatch LimitTimer;
     public long AppliedLimitSeq,PendingLimitSeq;
     public bool Active {get{return Transfer!=null || Lingering;}}
     public bool Running {get{return Status=="checking" || Status=="downloading" || Status=="pausing" || Lingering;}}

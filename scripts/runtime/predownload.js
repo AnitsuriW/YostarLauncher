@@ -663,32 +663,34 @@ async function run(file, output, api) {
   let lastReportFn = null
 
   const applyLimitCommand = raw => {
-    const trimmed = String(raw || '').trim()
-    let seq = 0
-    let kbRaw = trimmed
-    const colonIdx = trimmed.indexOf(':')
-    if (colonIdx > 0) {
-      const parsedSeq = Number(trimmed.slice(0, colonIdx))
-      if (Number.isSafeInteger(parsedSeq) && parsedSeq > 0) {
-        seq = parsedSeq
-        kbRaw = trimmed.slice(colonIdx + 1).trim()
-      }
+    let seq, kb
+    if (job.protocol != null) {
+      const msg = core.controlMessage(raw, job, 'limit')
+      if (!msg) return
+      seq = msg.seq
+      kb = msg.kb
+    } else {
+      const legacy = /^(?:(\d+):)?(\d+)$/.exec(raw.trim())
+      if (!legacy) return
+      seq = Number(legacy[1] || 0)
+      kb = Number(legacy[2])
     }
-    if (seq < appliedLimitSeq || (seq === appliedLimitSeq && seq === acknowledgedSeq)) return
-    const nextKb = kbRaw ? Number(kbRaw) : 0
-    if (!Number.isSafeInteger(nextKb) || nextKb < 0 || !kbRaw) return
-    limiter.setLimitKb(nextKb)
-    appliedLimitKb = limiter.rate > 0 ? Math.round(limiter.rate / 1024) : 0
-    if (seq > appliedLimitSeq) appliedLimitSeq = seq
-    try {
-      core.writeCriticalJson(limitAckFile, {runId, appliedLimitSeq, appliedLimitKb}, 1)
-      acknowledgedSeq = appliedLimitSeq
-    } catch (_) {}
-    if (lastReportFn) lastReportFn()
+    if (!Number.isSafeInteger(kb) || kb < 0 || !Number.isSafeInteger(seq) || seq < appliedLimitSeq) return
+    if (seq === acknowledgedSeq && exists(limitAckFile)) return
+    if (seq > appliedLimitSeq || (seq === 0 && acknowledgedSeq < 0)) {
+      limiter.setLimitKb(kb)
+      appliedLimitKb = limiter.rate > 0 ? Math.round(limiter.rate / 1024) : 0
+      appliedLimitSeq = seq
+      if (lastReportFn) lastReportFn()
+    }
+    const ack = {runId, appliedLimitSeq, appliedLimitKb}
+    if (job.protocol != null) Object.assign(ack,{protocol:job.protocol,seq,state:'applied'})
+    core.writeCriticalJson(limitAckFile, ack, 0)
+    acknowledgedSeq = seq
   }
 
   const timer = setInterval(() => {
-    if (exists(pauseFile)) controller.abort()
+    if (core.checkPause(pauseFile, job, controller) || controller.signal.aborted) return
     if (exists(limitFile)) {
       try {
         applyLimitCommand(fs.readFileSync(limitFile, 'utf8'))
@@ -704,7 +706,7 @@ async function run(file, output, api) {
   }, 250)
 
   const runId = job.runId || ''
-  const reporter = core.createProgressReporter(output, 250, {runId})
+  const reporter = core.createProgressReporter(output, 250, {runId,protocol:job.protocol})
   let lastState = {state: 'checking', percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
 
   function report(state, percent, received, total, version, basis, force = false, networkBytes = lastState.networkBytes || 0) {
@@ -766,6 +768,7 @@ async function run(file, output, api) {
     clearInterval(timer)
     reporter.stop()
   }
+  finalPayload.protocol = job.protocol
   finalPayload.progressWarning = reporter.diagnostics()
   try {
     return !!core.writeFinalResult(output, finalPayload)
