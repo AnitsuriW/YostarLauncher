@@ -1954,7 +1954,7 @@ namespace YostarDesktop {
                     : isChecking
                         ? L.F("校验文件中 · {0}","ファイル確認中 · {0}","Checking · {0}",target.version)
                         : (t!=null && t.state=="waiting")
-                            ? L.F("等待网络恢复 · {0}","ネットワーク回復待ち · {0}","Waiting for Network · {0}",target.version)
+                            ? t.CardTitle+" · "+target.version
                             : L.F("预下载中 · {0}","事前ダウンロード中 · {0}","Pre-downloading · {0}",target.version);
             Text("PredownloadPercentText").Text=isChecking?"--":(pct+"%");
             string sizeText=totBytes>0?(Transfer.FormatBytes(recBytes)+" / "+Transfer.FormatBytes(totBytes)):Transfer.FormatBytes(recBytes);

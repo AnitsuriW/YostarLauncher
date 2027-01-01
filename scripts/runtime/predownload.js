@@ -570,9 +570,9 @@ async function execute(job, api, report, signal, limiter, session) {
     base.pathname = (manifest.source + '/' + name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
     return base.href
   }
-  const emitProgress = (state = 'downloading', force = false) => {
+  const emitProgress = (state = 'downloading', force = false, retryAt = 0) => {
     const pct = total > 0 ? Math.min(99, Math.floor((received * 100) / total)) : 99
-    report(state, pct, Math.min(received, total), total, target.version, target.basis, force, session.networkBytes)
+    report(state, pct, Math.min(received, total), total, target.version, target.basis, force, session.networkBytes, retryAt)
   }
   const resetTask = task => {
     received = Math.max(0, received - task.received)
@@ -604,7 +604,7 @@ async function execute(job, api, report, signal, limiter, session) {
       manifest.source = nextManifest.source
       return {hosts}
     },
-    onStateChange: state => emitProgress(state, true),
+    onStateChange: (state, retryAt) => emitProgress(state, true, retryAt),
     onTaskReset: task => {space.written(-task.received); resetTask(task)},
     downloadTask: async (task, host, sig, request) => {
       return await downloadFile(
@@ -709,9 +709,9 @@ async function run(file, output, api) {
   const reporter = core.createProgressReporter(output, 250, {runId,protocol:job.protocol})
   let lastState = {state: 'checking', percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
 
-  function report(state, percent, received, total, version, basis, force = false, networkBytes = lastState.networkBytes || 0) {
+  function report(state, percent, received, total, version, basis, force = false, networkBytes = lastState.networkBytes || 0, retryAt = lastState.retryAt || 0) {
     lastState = {
-      networkBytes,
+      networkBytes, retryAt,
       state: state || lastState.state,
       percent: percent != null ? percent : lastState.percent,
       received: received != null ? received : lastState.received,
@@ -721,7 +721,7 @@ async function run(file, output, api) {
     }
     if (job.mode === 'plan') return
     reporter.report({
-      networkBytes,
+      networkBytes, retryAt,
       state: lastState.state,
       percent: lastState.percent,
       received: lastState.received,

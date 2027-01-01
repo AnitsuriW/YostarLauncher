@@ -405,9 +405,9 @@ async function install(job,api,report,signal,session) {
     base.pathname=(manifest.source+'/'+name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
     return base.href
   }
-  const emitProgress=(state='downloading',force=false)=>{
+  const emitProgress=(state='downloading',force=false,retryAt=0)=>{
     const pct=total>0?Math.min(queue.length?99:100,Math.floor(received*100/total)):100
-    report(state,pct,Math.min(received,total),total,force,session.networkBytes)
+    report(state,pct,Math.min(received,total),total,force,session.networkBytes,retryAt)
   }
   const resetTask=task=>{
     received=Math.max(0,received-task.received)
@@ -443,7 +443,7 @@ async function install(job,api,report,signal,session) {
         manifest.source=refreshedManifest.source
         return {hosts}
       },
-      onStateChange:state=>emitProgress(state,true),
+      onStateChange:(state,retryAt)=>emitProgress(state,true,retryAt),
       onTaskReset:task=>{space.written(-task.received);resetTask(task)},
       downloadTask:async (task,host,sig,request)=>{
         return await core.downloadFileResilient({
@@ -528,9 +528,9 @@ module.exports = async function run(file,output,api) {
   },250)
   const reporter=core.createProgressReporter(output,250,{runId,protocol:job.protocol})
   let lastSnapshot={state:'checking',percent:0,received:0,total:0}
-  function report(state,percent,received,total,force=false,networkBytes=0) {
+  function report(state,percent,received,total,force=false,networkBytes=0,retryAt=0) {
     lastSnapshot={
-      networkBytes,
+      networkBytes,retryAt,
       state,
       percent:percent!=null?percent:lastSnapshot.percent,
       received:received!=null?received:lastSnapshot.received,

@@ -1809,13 +1809,16 @@ await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'x',totalAttem
 }),/manifest/);
 assert.equal(calls,1);
 assert.equal(refreshes,0);
-const pause=new AbortController();
+const pause=new AbortController(), begin=Date.now();
+let retryAt=0;
 await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'y'}],signal:pause.signal,
+  onStateChange:(state,at)=>{if(state==='waiting')retryAt=at;},
   offlineBudgetMs:10000, downloadTask:async()=>{
     setTimeout(()=>pause.abort(),20);
     throw Object.assign(Error('network'),{httpStatus:429,retryAfterMs:5000,isRateLimit:true});
   }
 }),/paused/);
+assert(retryAt>=begin+4900);
 """)
 
     def test_probe_deadline_and_limit_acknowledgement(self):

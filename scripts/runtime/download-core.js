@@ -1135,7 +1135,6 @@ async function runDownloadQueue(options) {
   async function waitForNetworkRecovery(probeUrlBuilder) {
     if (offlinePromise) return offlinePromise
     offlineActive = true
-    onStateChange('waiting')
     const startedAt = monotonicMs()
     let probeIndex = 0
 
@@ -1149,7 +1148,9 @@ async function runDownloadQueue(options) {
           }
           const delay = offlineProbeDelaysMs[Math.min(probeIndex, offlineProbeDelaysMs.length - 1)]
           probeIndex++
-          await sleep(Math.min(delay, offlineBudgetMs - totalElapsed), queueAbort.signal)
+          const remainingDelay = Math.min(delay, offlineBudgetMs - totalElapsed)
+          onStateChange('waiting', Date.now() + Math.ceil(remainingDelay))
+          await sleep(remainingDelay, queueAbort.signal)
           if (queueAbort.signal.aborted) throw Error('paused')
           if (offlineWaitUsedMs + (monotonicMs() - startedAt) >= offlineBudgetMs) {
             throw makeNetError('network', {offlineExhausted: true})
@@ -1311,8 +1312,10 @@ async function runDownloadQueue(options) {
           clearWake()
           wakeTimer = setTimeout(() => {
             wakeTimer = null
+            onStateChange('downloading')
             schedule()
           }, Math.max(20, waitRemaining))
+          onStateChange('waiting', Date.now() + Math.ceil(waitRemaining))
           return
         }
         while (active < currentConcurrency && ready.length > 0 && !offlineActive && !fatalError) {

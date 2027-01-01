@@ -17,7 +17,7 @@ namespace YostarDesktop {
  public sealed class Transfer {
     public string state,reason,version,basis,filePath,runId,detail,progressWarning;
     public int percent,appliedLimitKb,protocol;
-    public long seq,appliedLimitSeq;
+    public long seq,appliedLimitSeq,retryAt;
     public long? received,total,networkBytes;
     public Dictionary<string,string> status;
     public bool IsLauncherInstaller;
@@ -54,7 +54,12 @@ namespace YostarDesktop {
             }
             switch(state){
                 case "downloading":return L.T("正在下载","ダウンロード中","Downloading");
-                case "waiting":return L.T("等待网络恢复","ネットワーク回復待ち","Waiting for Network");
+                case "waiting":
+                    if(retryAt>0 && retryAt<=253402300799999L){
+                        string local=DateTimeOffset.FromUnixTimeMilliseconds(retryAt).LocalDateTime.ToString("HH:mm:ss",CultureInfo.InvariantCulture);
+                        return L.F("将在 {0} 重试","{0} に再試行","Retry at {0}",local);
+                    }
+                    return L.T("等待网络恢复","ネットワーク回復待ち","Waiting for Network");
                 case "checking":return L.T("校验文件中","ファイル確認中","Checking Files");
                 case "installing":return L.T("正在安装","インストール中","Installing");
                 case "pausing":return L.T("正在暂停","一時停止中","Pausing");
