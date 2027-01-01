@@ -66,6 +66,8 @@ namespace YostarDesktop {
     public string PlanError;
     public string AutoPromptedKey;
     public bool Lingering;
+    public int AppliedLimitKb;
+    public long AppliedLimitSeq,PendingLimitSeq;
     public bool Active {get{return Transfer!=null || Lingering;}}
     public bool Running {get{return Status=="checking" || Status=="downloading" || Status=="pausing" || Lingering;}}
  }

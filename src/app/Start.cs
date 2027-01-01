@@ -1643,6 +1643,8 @@ namespace YostarDesktop {
                 }
                 // Always reset active state for the new target B even if old cache A was kept for formal update or cleanup failed.
                 g.Predownload.Status="idle";
+                g.Predownload.ErrorReason=null;
+                g.Predownload.Plan=null;
                 g.Predownload.ActiveVersion=null;
                 g.Predownload.ActiveBasis=null;
                 g.Predownload.LastReceived=0;
@@ -1664,6 +1666,27 @@ namespace YostarDesktop {
                 OpenPredownloadDialogAsync(g);
             }
             return;
+        }
+        // Target was authoritatively withdrawn or is no longer newer than installed version: stop any active task and reset runtime state.
+        if(g.Predownload.Active && !await Store.PausePredownloadAndWaitAsync(g)){
+            if(active==g && !closing)UpdatePredownloadUi();
+            return;
+        }
+        var recheckTarget=g.Current!=null?g.Current.preload:null;
+        if(recheckTarget!=null && Store.Newer(recheckTarget.version,localVer)){
+            if(active==g && !closing)UpdatePredownloadUi();
+            return;
+        }
+        if(g.Predownload.Status!="idle" || !String.IsNullOrEmpty(g.Predownload.ActiveVersion)){
+            g.Predownload.Status="idle";
+            g.Predownload.ErrorReason=null;
+            g.Predownload.Plan=null;
+            g.Predownload.ActiveVersion=null;
+            g.Predownload.ActiveBasis=null;
+            g.Predownload.LastReceived=0;
+            g.Predownload.LastTotal=0;
+            rec.paused=false;
+            dirty=true;
         }
         if(dirty && !check)PredownloadStore.Save();
         if(active==g && !closing)UpdatePredownloadUi();

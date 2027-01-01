@@ -323,7 +323,7 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
   return removed
 }
 
-async function computePlan(root, target, manifest, validFn, trustPartials = false) {
+async function computePlan(root, target, manifest, validFn, trustPartials = false, isPartialTrustedFn = null) {
   const cacheDir = getCacheDirectory(root, target)
   const needDownload = []
   let downloadSize = 0
@@ -345,7 +345,8 @@ async function computePlan(root, target, manifest, validFn, trustPartials = fals
       continue
     }
     complete = false
-    const partial = trustPartials && stat && stat.isFile() && stat.size > 0 && stat.size < size ? stat.size : 0
+    const allowedPartial = trustPartials && (!isPartialTrustedFn || isPartialTrustedFn(name))
+    const partial = allowedPartial && stat && stat.isFile() && stat.size > 0 && stat.size < size ? stat.size : 0
     cachedBytes += partial
     requiredSpace += size - partial
     needDownload.push({name, item, size, cached: partial, complete: false})
@@ -359,27 +360,6 @@ async function computePlan(root, target, manifest, validFn, trustPartials = fals
     cachedBytes,
     noDownloadRequired: needDownload.length === 0,
     complete: needDownload.length > 0 && complete
-  }
-}
-
-function removeStaleTempFiles(root, cacheDir, keepSet) {
-  if (!exists(cacheDir)) return
-  ensureSafePath(root, cacheDir)
-  const stack = [cacheDir]
-  while (stack.length > 0) {
-    const cur = stack.pop()
-    for (const entry of fs.readdirSync(cur, {withFileTypes: true})) {
-      const full = path.join(cur, entry.name)
-      ensureSafePath(root, full)
-      if (entry.isDirectory()) {
-        stack.push(full)
-      } else if (entry.isFile() && entry.name.endsWith('.tmp')) {
-        const rel = path.relative(cacheDir, full).split(path.sep).join('/').toLowerCase()
-        if (!keepSet.has(rel)) {
-          fs.unlinkSync(full)
-        }
-      }
-    }
   }
 }
 
@@ -447,6 +427,14 @@ async function execute(job, api, report, signal, limiter) {
     throw Error('cache_conflict')
   }
   const trustPartials = !!(existingMeta && existingMeta.manifestHash === manifestHash)
+  const hasPerFileTrustMap = !!(trustPartials && existingMeta.trustedPartials && typeof existingMeta.trustedPartials === 'object')
+  const isPartialTrusted = name => {
+    if (!trustPartials) return false
+    if (hasPerFileTrustMap) {
+      return existingMeta.trustedPartials[name.toLowerCase()] === manifestHash
+    }
+    return true
+  }
 
   const valid = async (file, item) => {
     const info = fs.lstatSync(file, {throwIfNoEntry: false})
@@ -454,7 +442,7 @@ async function execute(job, api, report, signal, limiter) {
     return String(await api.hash(file)) === String(item.hash)
   }
 
-  const plan = await computePlan(root, target, manifest, valid, trustPartials)
+  const plan = await computePlan(root, target, manifest, valid, trustPartials, isPartialTrusted)
   if (job.mode === 'plan') {
     return {
       state: 'plan',
@@ -488,6 +476,18 @@ async function execute(job, api, report, signal, limiter) {
   let hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
   if (!hosts.length) throw Error('manifest')
 
+  const nextTrustedPartials = {}
+  if (hasPerFileTrustMap) {
+    for (const [k, v] of Object.entries(existingMeta.trustedPartials)) {
+      if (v === manifestHash) nextTrustedPartials[k] = v
+    }
+  }
+  for (const entry of plan.needDownload) {
+    if (!entry.complete) {
+      nextTrustedPartials[entry.name.toLowerCase()] = manifestHash
+    }
+  }
+
   if (!exists(cacheVersionDir)) {
     // Initialize a brand-new cache version directory atomically with meta.json so failures never leave an unowned dir.
     const preRoot = path.dirname(cacheVersionDir)
@@ -502,7 +502,8 @@ async function execute(job, api, report, signal, limiter) {
         id: job.id || '',
         version: target.version,
         basis: target.basis,
-        manifestHash
+        manifestHash,
+        trustedPartials: nextTrustedPartials
       })
       fs.renameSync(initDir, cacheVersionDir)
     } catch (err) {
@@ -511,18 +512,21 @@ async function execute(job, api, report, signal, limiter) {
     }
   } else {
     mkdir(plan.cacheDir)
-    if (!trustPartials) {
-      const keepSet = new Set(
-        plan.needDownload.filter(entry => entry.complete).map(entry => `${entry.name}.tmp`.toLowerCase())
-      )
-      removeStaleTempFiles(root, plan.cacheDir, keepSet)
+    // Remove stale partial only for items we are about to redownload under the new manifest.
+    // Never recursively delete arbitrary or unrelated .tmp files inside cacheDir.
+    for (const entry of plan.needDownload) {
+      if (entry.complete) continue
+      if (isPartialTrusted(entry.name)) continue
+      const stale = ensureSafePath(root, path.join(plan.cacheDir, `${entry.name}.tmp`))
+      if (exists(stale)) fs.unlinkSync(stale)
     }
-    // Update meta.json only after stale partials are removed and disk check passes.
+    // Record per-file manifest ownership so skipped files' old .tmp partials can never inherit new manifestHash.
     core.writeCriticalJson(metaFile, {
       id: job.id || '',
       version: target.version,
       basis: target.basis,
-      manifestHash
+      manifestHash,
+      trustedPartials: nextTrustedPartials
     })
   }
   const requestFn = api.requestFn || defaultRequest
@@ -605,6 +609,16 @@ async function execute(job, api, report, signal, limiter) {
 
   if (signal.aborted) throw Error('paused')
 
+  // Re-verify every file in the manifest before reporting completion.
+  for (const item of manifest.file) {
+    const name = normalizeManifestPath(item.path)
+    const local = ensureSafePath(root, path.join(root, name))
+    if (await valid(local, item)) continue
+    const cached = ensureSafePath(root, path.join(plan.cacheDir, `${name}.tmp`))
+    if (await valid(cached, item)) continue
+    throw Error('checksum')
+  }
+
   return {
     state: 'done',
     version: target.version,
@@ -619,14 +633,41 @@ async function run(file, output, api) {
   const controller = new AbortController()
   const limiter = new TokenBucketLimiter(job.speedLimitKb || 0)
   const limitFile = file + '.limit'
+  const limitAckFile = limitFile + '.ack'
   const pauseFile = file + '.pause'
+  let appliedLimitSeq = 0
+  let appliedLimitKb = limiter.rate > 0 ? Math.round(limiter.rate / 1024) : 0
+  let lastReportFn = null
+
+  const applyLimitCommand = raw => {
+    const trimmed = String(raw || '').trim()
+    let seq = 0
+    let kbRaw = trimmed
+    const colonIdx = trimmed.indexOf(':')
+    if (colonIdx > 0) {
+      const parsedSeq = Number(trimmed.slice(0, colonIdx))
+      if (Number.isSafeInteger(parsedSeq) && parsedSeq > 0) {
+        seq = parsedSeq
+        kbRaw = trimmed.slice(colonIdx + 1).trim()
+      }
+    }
+    if (seq > 0 && seq <= appliedLimitSeq) return
+    const nextKb = kbRaw ? Number(kbRaw) : 0
+    if (!Number.isFinite(nextKb)) return
+    limiter.setLimitKb(nextKb)
+    appliedLimitKb = limiter.rate > 0 ? Math.round(limiter.rate / 1024) : 0
+    if (seq > appliedLimitSeq) appliedLimitSeq = seq
+    try {
+      core.writeCriticalJson(limitAckFile, {seq: appliedLimitSeq, limitKb: appliedLimitKb}, 1)
+    } catch (_) {}
+    if (lastReportFn) lastReportFn()
+  }
 
   const timer = setInterval(() => {
     if (exists(pauseFile)) controller.abort()
     if (exists(limitFile)) {
       try {
-        const raw = fs.readFileSync(limitFile, 'utf8').trim()
-        limiter.setLimitKb(raw ? Number(raw) : 0)
+        applyLimitCommand(fs.readFileSync(limitFile, 'utf8'))
       } catch (_) {}
     }
     if (job.parent) {
@@ -640,10 +681,11 @@ async function run(file, output, api) {
 
   const runId = job.runId || ''
   const reporter = core.createProgressReporter(output, 250, {runId})
-  let lastState = {percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
+  let lastState = {state: 'checking', percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
 
   function report(state, percent, received, total, version, basis, force = false) {
     lastState = {
+      state: state || lastState.state,
       percent: percent != null ? percent : lastState.percent,
       received: received != null ? received : lastState.received,
       total: total != null ? total : lastState.total,
@@ -652,13 +694,19 @@ async function run(file, output, api) {
     }
     if (job.mode === 'plan') return
     reporter.report({
-      state,
+      state: lastState.state,
       percent: lastState.percent,
       received: lastState.received,
       total: lastState.total,
       version: lastState.version,
-      basis: lastState.basis
+      basis: lastState.basis,
+      appliedLimitKb,
+      appliedLimitSeq
     }, force)
+  }
+  lastReportFn = () => {
+    if (job.mode === 'plan') return
+    report(lastState.state, lastState.percent, lastState.received, lastState.total, lastState.version, lastState.basis, true)
   }
 
   let finalPayload = null

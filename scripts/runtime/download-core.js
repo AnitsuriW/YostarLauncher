@@ -998,17 +998,23 @@ async function runDownloadQueue(options) {
               recordHostFailure(hostEntry, error)
 
               const canRetry = item.roundAttempts < maxAttemptsInRound && item.task.totalAttempts < maxTotalAttempts
+              const hasTotalBudget = item.task.totalAttempts < maxTotalAttempts
 
               if (error && (error.httpStatus === 401 || error.httpStatus === 403 || error.httpStatus === 404 || error.httpStatus === 410)) {
                 const statusReason = (error.httpStatus === 401 || error.httpStatus === 403) ? 'unavailable' : 'manifest'
                 error.mappedReason = statusReason
-                if (reqAddressVersion < addressVersion && canRetry) {
+                if (reqAddressVersion < addressVersion && hasTotalBudget) {
                   // Stale address failed after another worker already refreshed; retry with current address within budget.
-                  item.readyAt = monotonicMs()
-                  ready.unshift(item)
+                  if (canRetry) {
+                    item.readyAt = monotonicMs()
+                    ready.unshift(item)
+                  } else {
+                    item.task.lastError = makeNetError(statusReason, {httpStatus: error.httpStatus, nonNodeError: true})
+                    failed.push(item.task)
+                  }
                   return
                 }
-                if (!item.task.authRefreshedOnce && canRetry) {
+                if (!item.task.authRefreshedOnce && hasTotalBudget) {
                   item.task.authRefreshedOnce = true
                   let refreshed = false
                   try {
@@ -1024,8 +1030,13 @@ async function runDownloadQueue(options) {
                     refreshed = false
                   }
                   if (refreshed) {
-                    item.readyAt = monotonicMs()
-                    ready.unshift(item)
+                    if (canRetry) {
+                      item.readyAt = monotonicMs()
+                      ready.unshift(item)
+                    } else {
+                      item.task.lastError = makeNetError(statusReason, {httpStatus: error.httpStatus, nonNodeError: true})
+                      failed.push(item.task)
+                    }
                     return
                   }
                 }
@@ -1036,11 +1047,16 @@ async function runDownloadQueue(options) {
 
               item.task.lastError = error
               const enteredOffline = shouldEnterOffline(item.task, error, active)
-              if (enteredOffline && canRetry) {
+              if (enteredOffline && hasTotalBudget) {
                 try {
                   await waitForNetworkRecovery(probeUrlBuilder)
-                  item.readyAt = monotonicMs()
-                  ready.unshift(item)
+                  if (canRetry) {
+                    item.readyAt = monotonicMs()
+                    ready.unshift(item)
+                  } else {
+                    // Preserve remaining catch-up attempts after network recovers.
+                    failed.push(item.task)
+                  }
                   return
                 } catch (offlineError) {
                   if (!fatalError) {

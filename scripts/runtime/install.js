@@ -55,23 +55,37 @@ function secure(value) {
 
 let copySeq = 0
 
-function extractChanges(record) {
+function extractChanges(record, expectedId = null) {
+  if (record && !Array.isArray(record) && typeof record === 'object' && expectedId &&
+      record.id !== undefined && record.id !== expectedId) {
+    return null
+  }
   const list = Array.isArray(record)
     ? record
     : (record && typeof record === 'object' && Array.isArray(record.changes) ? record.changes : null)
   if (!list || !list.length) return null
   const seen = new Set()
+  const dirs = new Set()
+  const files = new Set()
   for (const change of list) {
     if (!change || typeof change !== 'object' || typeof change.name !== 'string') return null
     if (change.remove !== undefined && typeof change.remove !== 'boolean') return null
+    if (change.hadOriginal !== undefined && typeof change.hadOriginal !== 'boolean') return null
     let key
     try {
       key = relative(change.name).toLowerCase()
     } catch (_) {
       return null
     }
-    if (seen.has(key)) return null
+    if (seen.has(key) || dirs.has(key)) return null
+    const parts = key.split('/')
+    for (let i = 1; i < parts.length; i++) {
+      const parent = parts.slice(0, i).join('/')
+      if (files.has(parent)) return null
+      dirs.add(parent)
+    }
     seen.add(key)
+    files.add(key)
   }
   return list
 }
@@ -107,11 +121,26 @@ async function copyVerifiedCandidate(from, to, verifyFn) {
   }
 }
 
-function rollback(root, stage) {
+function rollback(root, stage, expectedId = null) {
   const journal=safe(stage,'journal.json')
   if (!exists(journal)) return
-  const changes=extractChanges(read(journal))
+  const changes=extractChanges(read(journal), expectedId)
   if (!changes) throw Error('path')
+  // Pre-check every entry before moving any file so rollback never strands or loses an original file.
+  for (const change of changes) {
+    const file=safe(root,change.name)
+    const backup=safe(stage,'old/'+change.name)
+    const pending=safe(stage,'new/'+change.name)
+    for (const p of [file, backup, pending]) {
+      const st=fs.lstatSync(p,{throwIfNoEntry:false})
+      if (st && (st.isSymbolicLink() || !st.isFile())) throw Error('path')
+    }
+    if (change.hadOriginal === true && !exists(backup) && !exists(file)) throw Error('path')
+    if (change.hadOriginal === true && !change.remove && !exists(backup) && exists(file)) {
+      // Without a backup we cannot prove whether file is the original or the replacement; preserve现场.
+      throw Error('path')
+    }
+  }
   for (const change of changes.slice().reverse()) {
     const file=safe(root,change.name)
     const backup=safe(stage,'old/'+change.name)
@@ -122,10 +151,10 @@ function rollback(root, stage) {
   fs.unlinkSync(journal)
 }
 
-function finishCommit(stage) {
+function finishCommit(stage, expectedId = null) {
   const receipt=safe(stage,'committed.json')
   if (!exists(receipt)) return
-  const changes=extractChanges(read(receipt))
+  const changes=extractChanges(read(receipt), expectedId)
   if (!changes) throw Error('path')
   const dirs=new Set()
   for (const change of changes) {
@@ -143,10 +172,14 @@ function finishCommit(stage) {
 
 function commit(root,stage,changes,meta) {
   const journal=safe(stage,'journal.json')
-  const record=meta?Object.assign({},meta,{changes}):changes
+  const trackedChanges=changes.map(change=>{
+    const file=safe(root,change.name)
+    return Object.assign({},change,{hadOriginal:exists(file)})
+  })
+  const record=meta?Object.assign({},meta,{changes:trackedChanges}):trackedChanges
   write(journal,record)
   try {
-    for (const change of changes) {
+    for (const change of trackedChanges) {
       const file=safe(root,change.name)
       if (exists(file)) {
         if (!fs.statSync(file).isFile()) throw Error('path')
@@ -156,12 +189,23 @@ function commit(root,stage,changes,meta) {
     }
     fs.renameSync(journal,safe(stage,'committed.json'))
   } catch (error) {
-    rollback(root,stage)
+    rollback(root,stage,meta && meta.id ? meta.id : null)
     throw error
   }
+  // Persist a durable post-commit receipt so lost IPC results can always be verified even after committed.json is cleaned.
+  try {
+    write(safe(stage,'last-receipt.json'),{
+      id:meta && meta.id ? meta.id : '',
+      version:meta && meta.version ? meta.version : '',
+      basis:meta && meta.basis ? meta.basis : '',
+      manifestHash:meta && meta.manifestHash ? meta.manifestHash : '',
+      runId:meta && meta.runId ? meta.runId : '',
+      state:'done'
+    })
+  } catch (_) {}
   // Once committed.json is in place, post-commit cleanup must never roll back or fail the install.
   try {
-    finishCommit(stage)
+    finishCommit(stage, meta && meta.id ? meta.id : null)
   } catch (_) {}
 }
 
@@ -186,18 +230,28 @@ async function install(job,api,report,signal) {
   if (fs.lstatSync(stage).isSymbolicLink() || path.dirname(fs.realpathSync(stage))!==fs.realpathSync(root)) throw Error('path')
   // Read-only corruption check: never mutate backups or state if committed.json and journal.json coexist.
   if (exists(safe(stage,'committed.json')) && exists(safe(stage,'journal.json'))) throw Error('path')
-  const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json')
+  const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json'), lastReceipt=safe(stage,'last-receipt.json')
   if (!exists(owner) && exists(idle) && read(idle)===job.id) fs.renameSync(idle,owner)
   if (!exists(owner) && exists(pendingCleanup)) {
     const pc=read(pendingCleanup)
     if (pc && pc.id===job.id) write(owner,job.id)
   }
+  if (!exists(owner) && exists(lastReceipt)) {
+    const lr=read(lastReceipt)
+    if (lr && lr.id===job.id) write(owner,job.id)
+  }
   if (!exists(owner) && !fs.readdirSync(stage).length) write(owner,job.id)
   if (!exists(owner) || read(owner)!==job.id) throw Error('path')
   // Never start a new install while a previous committed.json cannot be cleaned up safely.
-  finishCommit(stage)
+  finishCommit(stage,job.id)
   try { if (exists(pendingCleanup)) fs.unlinkSync(pendingCleanup) } catch (_) {}
-  rollback(root,stage)
+  rollback(root,stage,job.id)
+  try {
+    if (exists(lastReceipt)) {
+      const lr=read(lastReceipt)
+      if (lr && lr.runId && lr.runId!==job.runId) fs.unlinkSync(lastReceipt)
+    }
+  } catch (_) {}
   const oldConfig=exists(safe(root,configName)) ? read(safe(root,configName)) : null
   if (oldConfig && oldConfig.tag!==job.id) throw Error('path')
   report('checking',0)
@@ -240,16 +294,27 @@ async function install(job,api,report,signal) {
   mkdir(safe(stage,'new'))
   const cacheDir=predownload.getCacheDirectory(root,{version,basis})
   const hasCacheDir=exists(cacheDir)
+  let cacheMeta=null
   let cacheMetaMatches=false
   if (hasCacheDir) {
     const cacheMetaFile=path.join(path.dirname(cacheDir),'meta.json')
     if (exists(cacheMetaFile)) {
       try {
         const cm=read(cacheMetaFile)
-        cacheMetaMatches=!!(cm && cm.id===job.id && cm.version===version &&
-          cm.basis===basis && cm.manifestHash===manifestHash)
+        if (cm && cm.id===job.id && cm.version===version &&
+            cm.basis===basis && cm.manifestHash===manifestHash) {
+          cacheMeta=cm
+          cacheMetaMatches=true
+        }
       } catch (_) {}
     }
+  }
+  const isCachePartialTrusted=relName=>{
+    if (!cacheMetaMatches || !cacheMeta) return false
+    if (cacheMeta.trustedPartials && typeof cacheMeta.trustedPartials==='object') {
+      return cacheMeta.trustedPartials[relName.toLowerCase()]===manifestHash
+    }
+    return true
   }
   for (const item of manifest.file) {
     if (signal.aborted) throw Error('paused')
@@ -296,7 +361,7 @@ async function install(job,api,report,signal) {
               // Defer complete cache copy until after disk space check (independent copy, no hard-link alias).
               copyCompleteFrom=cached
               reusedComplete=true
-            } else if (cacheMetaMatches && cstat.size>0 && cstat.size<size && cstat.size>curSaved) {
+            } else if (isCachePartialTrusted(name) && cstat.size>0 && cstat.size<size && cstat.size>curSaved) {
               copyPartialFrom=cached
               copyPartialSize=cstat.size
             }
@@ -418,11 +483,13 @@ async function install(job,api,report,signal) {
   } else if (total>0) {
     emitProgress('downloading',true)
   }
-  const manifestByName=new Map(manifest.file.map(item=>[relative(item.path).toLowerCase(),item]))
-  for (const change of changes) {
-    if (change.remove) continue
-    const item=manifestByName.get(change.name.toLowerCase())
-    if (!item || !(await valid(safe(stage,'new/'+change.name),item))) throw Error('checksum')
+  const changesSet=new Set(changes.filter(c=>!c.remove).map(c=>c.name.toLowerCase()))
+  for (const item of manifest.file) {
+    const name=relative(item.path)
+    const targetToVerify=changesSet.has(name.toLowerCase())
+      ? safe(stage,'new/'+name)
+      : safe(root,name)
+    if (!(await valid(targetToVerify,item))) throw Error('checksum')
   }
   const previous=safe(root,manifestName)
   if (oldConfig && exists(previous)) {
