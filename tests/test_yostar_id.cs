@@ -251,11 +251,14 @@ namespace YostarDesktop {
             var reloaded=PredownloadStore.Load(cfgFile);
             if(!reloaded.speedLimitEnabled || reloaded.speedLimitKb!=4096 || !reloaded.games.ContainsKey("AZUPRO_JP"))
                 throw new Exception("PredownloadConfig round-trip failed");
-            // Same-version different-basis cache cleanup should delete old basis dir.
+            // Unowned cache without meta.json must be preserved.
             string oldBasisDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","basis-a");
             Directory.CreateDirectory(oldBasisDir);
-            PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP");
-            if(Directory.Exists(oldBasisDir))
+            if(PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || !Directory.Exists(oldBasisDir))
+                throw new Exception("CleanupSupersededCache must preserve cache without meta.json");
+            // Same-version different-basis owned cache cleanup should delete old basis dir.
+            File.WriteAllText(Path.Combine(oldBasisDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.1.0\",\"basis\":\"basis-a\"}");
+            if(!PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || Directory.Exists(oldBasisDir))
                 throw new Exception("CleanupSupersededCache failed to delete old basis cache");
             // Ownership mismatch in meta.json must block deletion.
             string foreignDir=PredownloadStore.CacheVersionDir(gameDir,"1.2.0","basis-x");
@@ -304,6 +307,8 @@ namespace YostarDesktop {
             string pkgPath=Path.Combine(tmpDir,"package.json");
             File.WriteAllBytes(asarPath,new byte[]{1,2,3,4,5,6,7,8});
             File.WriteAllText(displayPath,"// display");
+            foreach(string req in new[]{"index.js","download-core.js","install.js","predownload.js"})
+                File.WriteAllText(Path.Combine(tmpDir,req),"// "+req);
             var asarInfo=new FileInfo(asarPath);
             long mtime=(long)Math.Floor((asarInfo.LastWriteTimeUtc-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds);
 
@@ -335,6 +340,14 @@ namespace YostarDesktop {
                 schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=expectedHash}});
             if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
                 throw new Exception("Fresh matching provider metadata should be up to date");
+
+            string corePath=Path.Combine(tmpDir,"download-core.js");
+            File.Delete(corePath);
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Provider missing download-core.js must be stale");
+            File.WriteAllText(corePath,"// download-core.js");
+            if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Restored provider should be up to date");
         }finally{
             try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch{}
         }

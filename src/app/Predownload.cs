@@ -65,8 +65,9 @@ namespace YostarDesktop {
     public bool PlanCalculating;
     public string PlanError;
     public string AutoPromptedKey;
-    public bool Active {get{return Transfer!=null;}}
-    public bool Running {get{return Status=="checking" || Status=="downloading" || Status=="pausing";}}
+    public bool Lingering;
+    public bool Active {get{return Transfer!=null || Lingering;}}
+    public bool Running {get{return Status=="checking" || Status=="downloading" || Status=="pausing" || Lingering;}}
  }
 
  internal static class PredownloadStore {
@@ -226,14 +227,13 @@ namespace YostarDesktop {
                         return false;
                 }
                 string metaFile=Path.Combine(targetDir,"meta.json");
-                if(File.Exists(metaFile)){
-                    var meta=Store.Read<CacheMeta>(metaFile);
-                    if(meta==null ||
-                       (!String.IsNullOrEmpty(meta.id) && !String.Equals(meta.id,expectedGameId,StringComparison.OrdinalIgnoreCase)) ||
-                       (!String.IsNullOrEmpty(meta.version) && !String.Equals(meta.version,version,StringComparison.Ordinal)) ||
-                       (meta.basis!=null && !String.Equals(meta.basis,basis??"",StringComparison.Ordinal)))
-                        return false;
-                }
+                if(!File.Exists(metaFile))return false;
+                var meta=Store.Read<CacheMeta>(metaFile);
+                if(meta==null ||
+                   String.IsNullOrEmpty(meta.id) || !String.Equals(meta.id,expectedGameId,StringComparison.OrdinalIgnoreCase) ||
+                   String.IsNullOrEmpty(meta.version) || !String.Equals(meta.version,version,StringComparison.Ordinal) ||
+                   meta.basis==null || !String.Equals(meta.basis,basis??"",StringComparison.Ordinal))
+                    return false;
             }
             Directory.Delete(targetDir,true);
             if(Directory.Exists(preRoot) && !Directory.EnumerateFileSystemEntries(preRoot).Any()){
@@ -242,15 +242,15 @@ namespace YostarDesktop {
             return true;
         }catch(Exception){return false;}
     }
-    public static void CleanupSupersededCache(string gameFolder,string oldVersion,string oldBasis,string newVersion,string newBasis,string formalVersion,string expectedGameId=null){
-        if(String.IsNullOrWhiteSpace(gameFolder) || String.IsNullOrWhiteSpace(oldVersion))return;
+    public static bool CleanupSupersededCache(string gameFolder,string oldVersion,string oldBasis,string newVersion,string newBasis,string formalVersion,string expectedGameId=null){
+        if(String.IsNullOrWhiteSpace(gameFolder) || String.IsNullOrWhiteSpace(oldVersion))return true;
         if(String.Equals(oldVersion,newVersion,StringComparison.Ordinal) &&
-           String.Equals(oldBasis??"",newBasis??"",StringComparison.Ordinal))return;
-        if(!String.IsNullOrWhiteSpace(formalVersion) && String.Equals(oldVersion,formalVersion,StringComparison.Ordinal))return;
-        DeleteCacheVersionSafe(gameFolder,oldVersion,oldBasis,expectedGameId);
+           String.Equals(oldBasis??"",newBasis??"",StringComparison.Ordinal))return true;
+        if(!String.IsNullOrWhiteSpace(formalVersion) && String.Equals(oldVersion,formalVersion,StringComparison.Ordinal))return true;
+        return DeleteCacheVersionSafe(gameFolder,oldVersion,oldBasis,expectedGameId);
     }
-    public static void CleanupSupersededCache(string gameFolder,string oldVersion,string oldBasis,string newVersion,string formalVersion){
-        CleanupSupersededCache(gameFolder,oldVersion,oldBasis,newVersion,oldBasis,formalVersion,null);
+    public static bool CleanupSupersededCache(string gameFolder,string oldVersion,string oldBasis,string newVersion,string formalVersion){
+        return CleanupSupersededCache(gameFolder,oldVersion,oldBasis,newVersion,oldBasis,formalVersion,null);
     }
     public static string ErrorMessage(string reason){
         switch(reason){

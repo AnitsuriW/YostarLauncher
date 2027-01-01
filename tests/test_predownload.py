@@ -36,6 +36,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
             out = run_node(
                 f"""
                 const pd = require({json.dumps(str(PREDOWNLOAD_JS))});
+                const core = require({json.dumps(str(ROOT / 'scripts' / 'runtime' / 'download-core.js'))});
                 const dir = pd.getCacheDirectory({json.dumps(tmp)}, {{version: {json.dumps(version)}, basis: {json.dumps(basis)}}});
                 console.log(dir);
                 """
@@ -80,6 +81,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
                 const crypto = require('crypto');
                 const {{Readable}} = require('stream');
                 const pd = require({json.dumps(str(PREDOWNLOAD_JS))});
+                const core = require({json.dumps(str(ROOT / 'scripts' / 'runtime' / 'download-core.js'))});
 
                 function hashOf(buf) {{
                   // Simple deterministic test hash injected via api.hash
@@ -113,6 +115,12 @@ class PredownloadRuntimeTest(unittest.TestCase):
                     source: '/v110',
                     file: Object.entries(files).map(([p, b]) => ({{path: p, size: String(b.length), hash: hashOf(b)}}))
                   }};
+                  fs.writeFileSync(path.join(path.dirname(cacheDir), 'meta.json'), JSON.stringify({{
+                    id: 'AZUPRO_JP',
+                    version: target.version,
+                    basis: target.basis,
+                    manifestHash: core.computeManifestHash(manifest.file)
+                  }}));
                   const apiBase = {{
                     game: async () => ({{game_latest_version: '1.0.2', game_lowest_version: '1.0.0'}}),
                     preload: async () => ({{version_type: 1, game_latest_version: '1.1.0', game_latest_file_path: 'prod/1.1.0'}}),
@@ -125,7 +133,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
                   // 1. Plan mode
                   const planJob = path.join({json.dumps(tmp)}, 'plan.json');
                   const planOut = path.join({json.dumps(tmp)}, 'plan.out.json');
-                  fs.writeFileSync(planJob, JSON.stringify({{mode: 'plan', folder: root, parent: process.pid}}));
+                  fs.writeFileSync(planJob, JSON.stringify({{mode: 'plan', id: 'AZUPRO_JP', folder: root, parent: process.pid}}));
                   await pd(planJob, planOut, apiBase);
                   const plan = JSON.parse(fs.readFileSync(planOut, 'utf8'));
 
@@ -142,7 +150,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
                   const dlJob = path.join({json.dumps(tmp)}, 'dl.json');
                   const dlOut = path.join({json.dumps(tmp)}, 'dl.out.json');
                   fs.writeFileSync(dlJob + '.limit', '1024');
-                  fs.writeFileSync(dlJob, JSON.stringify({{mode: 'download', folder: root, parent: process.pid, speedLimitKb: 512}}));
+                  fs.writeFileSync(dlJob, JSON.stringify({{mode: 'download', id: 'AZUPRO_JP', folder: root, parent: process.pid, speedLimitKb: 512}}));
                   await pd(dlJob, dlOut, {{
                     ...apiBase,
                     requestFn: async (url, start) => {{
@@ -167,7 +175,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
                   fs.unlinkSync(path.join(cacheDir, 'data', 'extra.bin.tmp'));
                   const pauseJob2 = path.join({json.dumps(tmp)}, 'pause2.json');
                   const pauseOut2 = path.join({json.dumps(tmp)}, 'pause2.out.json');
-                  fs.writeFileSync(pauseJob2, JSON.stringify({{mode: 'download', folder: root, parent: process.pid}}));
+                  fs.writeFileSync(pauseJob2, JSON.stringify({{mode: 'download', id: 'AZUPRO_JP', folder: root, parent: process.pid}}));
                   await pd(pauseJob2, pauseOut2, {{
                     ...apiBase,
                     requestFn: async (url, start, signal) => {{
@@ -220,6 +228,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
                 const path = require('path');
                 const crypto = require('crypto');
                 const pd = require({json.dumps(str(PREDOWNLOAD_JS))});
+                const core = require({json.dumps(str(ROOT / 'scripts' / 'runtime' / 'download-core.js'))});
                 const install = require({json.dumps(str(INSTALL_JS))});
 
                 function hashOf(buf) {{
@@ -242,13 +251,19 @@ class PredownloadRuntimeTest(unittest.TestCase):
                   const oldCache = pd.getCacheDirectory(root, oldTarget);
                   const newCache = pd.getCacheDirectory(root, newTarget);
                   const futureCache = pd.getCacheDirectory(root, futureTarget);
+                  const unknownTarget = {{version: '1.0.8', basis: 'prod/1.0.8'}};
+                  const unknownCache = pd.getCacheDirectory(root, unknownTarget);
                   fs.mkdirSync(path.join(newCache, 'data'), {{recursive: true}});
                   fs.mkdirSync(oldCache, {{recursive: true}});
                   fs.mkdirSync(futureCache, {{recursive: true}});
+                  fs.mkdirSync(unknownCache, {{recursive: true}});
                   fs.writeFileSync(path.join(newCache, 'AzurPromiliaJP.exe.tmp'), exeBuf);
                   fs.writeFileSync(path.join(newCache, 'data', 'big.pak.tmp'), pakBuf);
                   fs.writeFileSync(path.join(oldCache, 'obsolete.tmp'), 'old');
                   fs.writeFileSync(path.join(futureCache, 'keep.tmp'), 'future');
+                  fs.writeFileSync(path.join(unknownCache, 'unknown.tmp'), 'unowned');
+                  fs.writeFileSync(path.join(path.dirname(oldCache), 'meta.json'), JSON.stringify({{id: 'AZUPRO_JP', version: oldTarget.version, basis: oldTarget.basis}}));
+                  fs.writeFileSync(path.join(path.dirname(newCache), 'meta.json'), JSON.stringify({{id: 'AZUPRO_JP', version: newTarget.version, basis: newTarget.basis}}));
 
                   const jobFile = path.join({json.dumps(tmp)}, 'install.json');
                   const outFile = path.join({json.dumps(tmp)}, 'install.out.json');
@@ -286,6 +301,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
                     oldCacheExists: fs.existsSync(path.dirname(oldCache)),
                     newCacheExists: fs.existsSync(path.dirname(newCache)),
                     futureCacheExists: fs.existsSync(path.dirname(futureCache)),
+                    unknownCacheExists: fs.existsSync(path.dirname(unknownCache)),
                   }}));
                 }})();
                 """
@@ -298,6 +314,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
             self.assertFalse(data['oldCacheExists'])
             self.assertFalse(data['newCacheExists'])
             self.assertTrue(data['futureCacheExists'])
+            self.assertTrue(data['unknownCacheExists'])
 
 
 if __name__ == '__main__':

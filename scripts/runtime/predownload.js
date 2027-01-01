@@ -258,11 +258,14 @@ async function reuseCachedFiles(gamePath, target, files, validFn) {
     if (!(await validFn(src, item))) continue
     const tmpTarget = ensureSafePath(gamePath, path.join(path.resolve(gamePath), STAGE_DIRECTORY, 'new', name))
     mkdir(path.dirname(tmpTarget))
+    const copyTmp = tmpTarget + '.copy.new'
     try {
-      if (exists(tmpTarget)) fs.unlinkSync(tmpTarget)
-      fs.linkSync(src, tmpTarget)
-    } catch (_) {
-      fs.copyFileSync(src, tmpTarget)
+      if (exists(copyTmp)) fs.unlinkSync(copyTmp)
+      fs.copyFileSync(src, copyTmp)
+      fs.renameSync(copyTmp, tmpTarget)
+    } catch (err) {
+      try { if (exists(copyTmp)) fs.unlinkSync(copyTmp) } catch (_) {}
+      throw err
     }
     reused.push(name)
   }
@@ -299,16 +302,17 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
     if (!match || versionCompare(match[1], installedVersion) > 0) continue
     const dir = ensureSafePath(resolvedRoot, path.join(preRoot, entry.name))
     if (hasSymlinkDeep(dir)) continue
-    if (expectedGameId) {
-      const metaFile = path.join(dir, 'meta.json')
-      if (exists(metaFile)) {
-        try {
-          const meta = readJson(metaFile)
-          if (meta && meta.id && meta.id !== expectedGameId) continue
-        } catch (_) {
-          continue
-        }
-      }
+    // Require valid meta.json ownership proof before deleting any cache directory.
+    const metaFile = path.join(dir, 'meta.json')
+    if (!exists(metaFile)) continue
+    try {
+      const meta = readJson(metaFile)
+      if (!meta || !meta.version || meta.version !== match[1]) continue
+      if (expectedGameId && meta.id !== expectedGameId) continue
+      const expectedDir = path.dirname(getCacheDirectory(resolvedRoot, {version: meta.version, basis: meta.basis || ''}))
+      if (path.resolve(expectedDir).toLowerCase() !== path.resolve(dir).toLowerCase()) continue
+    } catch (_) {
+      continue
     }
     fs.rmSync(dir, {recursive: true, force: true})
     removed++
@@ -319,7 +323,7 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
   return removed
 }
 
-async function computePlan(root, target, manifest, validFn) {
+async function computePlan(root, target, manifest, validFn, trustPartials = true) {
   const cacheDir = getCacheDirectory(root, target)
   const needDownload = []
   let downloadSize = 0
@@ -341,7 +345,7 @@ async function computePlan(root, target, manifest, validFn) {
       continue
     }
     complete = false
-    const partial = stat && stat.isFile() && stat.size > 0 && stat.size < size ? stat.size : 0
+    const partial = trustPartials && stat && stat.isFile() && stat.size > 0 && stat.size < size ? stat.size : 0
     cachedBytes += partial
     requiredSpace += size - partial
     needDownload.push({name, item, size, cached: partial, complete: false})
@@ -358,7 +362,7 @@ async function computePlan(root, target, manifest, validFn) {
   }
 }
 
-async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset) {
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile) {
   await core.downloadFileResilient({
     url,
     target,
@@ -366,6 +370,7 @@ async function downloadFile(url, target, size, signal, limiter, requestFn, onPro
     signal,
     limiter,
     requestFn,
+    verifyFile,
     onProgress,
     onReset
   })
@@ -377,6 +382,7 @@ async function execute(job, api, report, signal, limiter) {
   const configFile = ensureSafePath(root, path.join(root, CONFIG_NAME))
   if (!exists(configFile)) throw Error('path')
   const localConfig = readJson(configFile)
+  if (job.id && localConfig && localConfig.tag && localConfig.tag !== job.id) throw Error('path')
   const localVersion = String(localConfig?.version || '').trim()
   if (!localVersion) throw Error('path')
 
@@ -401,6 +407,25 @@ async function execute(job, api, report, signal, limiter) {
     signal
   )
   const manifest = validateManifest(rawManifest)
+  const manifestHash = core.computeManifestHash(manifest.file)
+
+  const cacheDirCheck = getCacheDirectory(root, target)
+  const cacheVersionDir = path.dirname(cacheDirCheck)
+  const metaFile = path.join(cacheVersionDir, 'meta.json')
+  let existingMeta = null
+  if (exists(metaFile)) {
+    try { existingMeta = readJson(metaFile) } catch (_) { throw Error('path') }
+    if (!existingMeta ||
+        (job.id && existingMeta.id !== job.id) ||
+        existingMeta.version !== target.version ||
+        existingMeta.basis !== target.basis) {
+      throw Error('path')
+    }
+  } else if (exists(cacheVersionDir) && job.mode === 'download') {
+    // Refuse to take over or overwrite an unowned existing cache directory.
+    throw Error('path')
+  }
+  const trustPartials = !!(existingMeta && existingMeta.manifestHash === manifestHash)
 
   const valid = async (file, item) => {
     const info = fs.lstatSync(file, {throwIfNoEntry: false})
@@ -408,7 +433,7 @@ async function execute(job, api, report, signal, limiter) {
     return String(await api.hash(file)) === String(item.hash)
   }
 
-  const plan = await computePlan(root, target, manifest, valid)
+  const plan = await computePlan(root, target, manifest, valid, trustPartials)
   if (job.mode === 'plan') {
     return {
       state: 'plan',
@@ -434,6 +459,13 @@ async function execute(job, api, report, signal, limiter) {
 
   ensureSafePath(root, plan.cacheDir)
   mkdir(plan.cacheDir)
+  if (!trustPartials) {
+    for (const entry of plan.needDownload) {
+      if (entry.complete) continue
+      const stale = ensureSafePath(root, path.join(plan.cacheDir, `${entry.name}.tmp`))
+      if (exists(stale)) fs.unlinkSync(stale)
+    }
+  }
   if (fs.statfsSync) {
     const disk = fs.statfsSync(root)
     if (disk.bavail * disk.bsize < plan.requiredSpace) throw Error('space')
@@ -442,15 +474,13 @@ async function execute(job, api, report, signal, limiter) {
   const domains = await core.retryMetadata(() => api.domains(), signal)
   let hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
   if (!hosts.length) throw Error('manifest')
-  const manifestHash = core.computeManifestHash(manifest.file)
-  try {
-    core.writeCriticalJson(path.join(path.dirname(plan.cacheDir), 'meta.json'), {
-      id: job.id || '',
-      version: target.version,
-      basis: target.basis,
-      manifestHash
-    })
-  } catch (_) {}
+  // Write meta.json only after stale partials are removed and disk check passes.
+  core.writeCriticalJson(metaFile, {
+    id: job.id || '',
+    version: target.version,
+    basis: target.basis,
+    manifestHash
+  })
   const requestFn = api.requestFn || defaultRequest
 
   const queue = plan.needDownload.filter(entry => !entry.complete).map(entry => ({
@@ -487,20 +517,19 @@ async function execute(job, api, report, signal, limiter) {
     onAuthOrMissingRefresh: async () => {
       const refreshedDomains = await core.retryMetadata(() => api.domains(), signal)
       const refreshedHosts = [...new Set([refreshedDomains?.primary_cdn, refreshedDomains?.back_up_cdn].filter(Boolean))]
-      if (refreshedHosts.length) hosts = refreshedHosts
       const refreshedUrl = await core.retryMetadata(() => api.manifestUrl({version: target.version, path: target.basis}), signal)
-      if (refreshedUrl) {
-        const rawNext = await core.retryMetadata(
-          () => api.manifest(typeof api.requestFn === 'function' ? refreshedUrl : secure(refreshedUrl).href),
-          signal
-        )
-        const nextManifest = validateManifest(rawNext)
-        if (core.computeManifestHash(nextManifest.file) === manifestHash) {
-          manifest.source = nextManifest.source
-          return {hosts}
-        }
+      if (!refreshedUrl) return false
+      const rawNext = await core.retryMetadata(
+        () => api.manifest(typeof api.requestFn === 'function' ? refreshedUrl : secure(refreshedUrl).href),
+        signal
+      )
+      const nextManifest = validateManifest(rawNext)
+      if (core.computeManifestHash(nextManifest.file) !== manifestHash) {
+        throw Error('manifest')
       }
-      return refreshedHosts.length ? {hosts} : false
+      if (refreshedHosts.length) hosts = refreshedHosts
+      manifest.source = nextManifest.source
+      return {hosts}
     },
     onStateChange: state => emitProgress(state, true),
     onTaskReset: resetTask,
@@ -518,7 +547,8 @@ async function execute(job, api, report, signal, limiter) {
           task.received = count
           emitProgress('downloading', false)
         },
-        () => resetTask(task)
+        () => resetTask(task),
+        file => valid(file, task.item)
       )
     },
     verifyTask: task => valid(task.target, task.item),
@@ -586,12 +616,13 @@ async function run(file, output, api) {
     }, force)
   }
 
+  let finalPayload = null
   try {
     const result = await execute(job, api, report, controller.signal, limiter)
-    core.writeFinalResult(output, Object.assign({}, result, {runId, seq: reporter.getSeq() + 1}))
+    finalPayload = Object.assign({}, result, {runId, seq: reporter.getSeq() + 1})
   } catch (error) {
     if (controller.signal.aborted || error.message === 'paused') {
-      core.writeFinalResult(output, {
+      finalPayload = {
         state: 'paused',
         percent: lastState.percent,
         received: lastState.received,
@@ -600,7 +631,7 @@ async function run(file, output, api) {
         basis: lastState.basis,
         runId,
         seq: reporter.getSeq() + 1
-      })
+      }
     } else {
       let reason = String(error.message || error.code || 'network')
       if (error.code === 'ENOSPC' || reason === 'space') reason = 'space'
@@ -608,18 +639,22 @@ async function run(file, output, api) {
       else if (!['network', 'unavailable', 'files', 'path', 'manifest', 'checksum', 'size'].includes(reason)) {
         reason = 'files'
       }
-      core.writeFinalResult(output, {
+      finalPayload = {
         state: 'error',
         reason,
         version: lastState.version,
         basis: lastState.basis,
         runId,
         seq: reporter.getSeq() + 1
-      })
+      }
     }
   } finally {
     clearInterval(timer)
+    reporter.stop()
   }
+  try {
+    core.writeFinalResult(output, finalPayload)
+  } catch (_) {}
 }
 
 module.exports = run

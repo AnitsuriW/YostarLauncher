@@ -604,8 +604,9 @@ namespace YostarDesktop {
                 return;
             }
             var jobs=games.Where(g=>g.Installing).ToArray();
-            var preJobs=games.Where(g=>g.Predownload.Active).ToArray();
-            if(jobs.Length==0 && preJobs.Length==0)return;
+            var preJobs=games.Where(g=>g.Predownload.Transfer!=null).ToArray();
+            bool lingering=games.Any(g=>g.LingeringInstall || (g.Predownload!=null && g.Predownload.Lingering));
+            if(jobs.Length==0 && preJobs.Length==0 && !lingering)return;
             e.Cancel=true;closing=true;
             foreach(var g in jobs)g.Transfer.Pause();
             foreach(var g in preJobs)g.Predownload.Transfer.Pause();
@@ -872,6 +873,10 @@ namespace YostarDesktop {
             Warn(L.T("请等待官方启动器安装和初始化完成后再更新。","公式ランチャーのインストールと初期設定の完了後に更新してください。","Wait for launcher installation and setup to finish before updating."));
             return;
         }
+        if(games.Any(g=>g.LingeringInstall || (g.Predownload!=null && g.Predownload.Lingering))){
+            Warn(L.T("正在等待后台下载进程完全退出，请稍后再试。","バックグラウンドのダウンロード終了を待っています。しばらくしてから再試行してください。","Waiting for a background download process to exit. Please try again shortly."));
+            return;
+        }
         if(games.Any(g=>g.Installing || g.Predownload.Active)){
             foreach(var pg in games){
                 if(pg.Predownload.Active && !await Store.PausePredownloadAndWaitAsync(pg)){
@@ -880,7 +885,7 @@ namespace YostarDesktop {
                 }
             }
         }
-        if(games.Any(g=>g.Installing)){
+        if(games.Any(g=>g.Installing || g.LingeringInstall)){
             await ShowAppDialogAsync(
                 L.AppName,
                 L.T("请先暂停或等待当前游戏下载完成后再更新启动器。","ゲームのダウンロードを一時停止または完了してから、ランチャーを更新してください。","Please pause or wait for the active game download to finish before updating the launcher."),
@@ -1394,13 +1399,17 @@ namespace YostarDesktop {
     }
     async void Install(Game g){
         if(g.Installing){g.Transfer.Pause();PlayState();Status();return;}
+        if(g.LingeringInstall){
+            Warn(L.T("上一个下载进程仍在退出，请稍后再试。","前回のダウンロードプロセスが終了中です。しばらくしてから再試行してください。","The previous download process is still exiting. Please try again shortly."));
+            return;
+        }
         if(check||closing||!Store.Config.online||g.Running())return;
         if(!g.HasOfficialLauncher){DownloadOfficialLauncherFlow(g);return;}
         try {
             if(!await EnsureRuntimeAsync(g,true) || active!=g || !Store.Config.online)return;
             if(!Store.IsProviderUpToDate(g)){
                 bool prepared=await Store.PrepareProviderAsync(g,true);
-                if(!prepared && !g.HasProvider){
+                if(!prepared || !Store.IsProviderUpToDate(g)){
                     bool openOfficial=await ShowAppDialogAsync(
                         L.AppName,
                         L.T("已检测到官方启动器，但本地同步组件尚未就绪。是否直接打开官方启动器进行下载或更新？",
@@ -1447,7 +1456,7 @@ namespace YostarDesktop {
         }
     }
     void Locate(){
-        if(active.Installing || active.Uninstalling)return;
+        if(active.HasActiveWriter || active.Uninstalling)return;
         using(var dialog=new Forms.FolderBrowserDialog{Description=L.F("选择 {0} 的游戏安装目录","{0} のゲームフォルダを選択","Select {0} installation folder",active.DisplayName),SelectedPath=active.Folder,ShowNewFolderButton=false}){
             if(dialog.ShowDialog()!=Forms.DialogResult.OK)return;
             if(active.Inspect(dialog.SelectedPath)==null){Warn(L.T("请选择包含正确游戏程序和 game-launcher-config.json 的安装目录。","正しいゲーム実行ファイルと game-launcher-config.json を含むフォルダを選択してください。","Select a folder containing the game executable and game-launcher-config.json."));return;}
@@ -1455,7 +1464,7 @@ namespace YostarDesktop {
         }
     }
     async void UninstallGameFlow(Game g){
-        if(g==null || check || closing || g.Installing || g.Busy || g.Uninstalling)return;
+        if(g==null || check || closing || g.Installing || g.LingeringInstall || g.Busy || g.Uninstalling)return;
         if(g.Inspect(g.Folder)==null){PlayState();Status();return;}
         if(g.Running()){
             Warn(L.T("游戏正在运行，请先关闭游戏后再卸载。","ゲームが起動中です。終了してからアンインストールしてください。","The game is currently running. Please close it before uninstalling."));
@@ -1613,12 +1622,15 @@ namespace YostarDesktop {
                     return;
                 }
                 using(var dirLock=Store.AcquireDirectoryLock(g.Folder)){
-                    if(dirLock==null){
-                        if(active==g && !closing)UpdatePredownloadUi();
-                        return;
+                    if(dirLock!=null){
+                        if(!PredownloadStore.CleanupSupersededCache(g.Folder,oldVer,oldBasis,target.version,target.basis,formal,g.id)){
+                            DownloadDiagnostics.Write("predownload",g.id,"","warn","superseded_cache_kept",oldVer);
+                        }
+                    } else {
+                        DownloadDiagnostics.Write("predownload",g.id,"","warn","superseded_cache_lock_busy",oldVer);
                     }
-                    PredownloadStore.CleanupSupersededCache(g.Folder,oldVer,oldBasis,target.version,target.basis,formal,g.id);
                 }
+                // Always reset active state for the new target B even if old cache A was kept for formal update or cleanup failed.
                 g.Predownload.Status="idle";
                 g.Predownload.ActiveVersion=null;
                 g.Predownload.ActiveBasis=null;
@@ -1697,7 +1709,7 @@ namespace YostarDesktop {
             RetryPredownload(g);
             return;
         }
-        if(st=="completed"){
+        if(st=="completed" && PredownloadStore.IsSameTarget(target,g.Predownload.ActiveVersion,g.Predownload.ActiveBasis)){
             await ShowAppDialogAsync(
                 L.T("预下载已完成","事前ダウンロード完了","Pre-download Complete"),
                 L.F("{0} 已完成预下载，新版本上线后可直接快速更新游玩。",
@@ -1880,7 +1892,7 @@ namespace YostarDesktop {
             if(!g.HasOfficialLauncher || !await EnsureRuntimeAsync(g,true) || ct.IsCancellationRequested)return;
             if(!Store.IsProviderUpToDate(g)){
                 bool ok=await Store.PrepareProviderAsync(g,true);
-                if(!ok && !g.HasProvider){
+                if(!ok || !Store.IsProviderUpToDate(g)){
                     ApplyPredownloadPlanUi(g,null,"network");
                     return;
                 }
@@ -1911,7 +1923,7 @@ namespace YostarDesktop {
         try{
             if(!g.HasOfficialLauncher || !await EnsureRuntimeAsync(g,true))return;
             if(!Store.IsProviderUpToDate(g)){
-                if(!await Store.PrepareProviderAsync(g,true) && !g.HasProvider){
+                if(!await Store.PrepareProviderAsync(g,true) || !Store.IsProviderUpToDate(g)){
                     g.Predownload.Status="failed";
                     g.Predownload.ErrorReason="network";
                     if(active==g)UpdatePredownloadUi();
@@ -1980,10 +1992,13 @@ namespace YostarDesktop {
     }
     void TogglePredownload(Game g){
         if(g==null || closing)return;
-        if(g.Predownload.Active){
+        if(g.Predownload.Transfer!=null){
             g.Predownload.Transfer.Pause();
-            g.Predownload.Status="pausing";
+            if(g.Predownload.Transfer.state=="pausing")
+                g.Predownload.Status="pausing";
             UpdatePredownloadUi();
+        }else if(g.Predownload.Active){
+            return;
         }else if(g.Predownload.Status=="paused" || g.Predownload.Status=="failed"){
             StartPredownloadAsync(g);
         }

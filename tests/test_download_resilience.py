@@ -551,7 +551,7 @@ const core = require({json.dumps(str(CORE_JS))});
 """
             data = json.loads(run_node(script).strip())
             self.assertEqual(data['errMsg'], 'network')
-            self.assertLessEqual(data['attempts'], 5)
+            self.assertEqual(data['attempts'], 3)
 
     def test_target_json_not_written_when_interrupted_during_check(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -703,6 +703,186 @@ console.log(JSON.stringify({{removed, aExists: fs.existsSync(dirA), bExists: fs.
             self.assertEqual(data['removed'], 1)
             self.assertTrue(data['aExists'])
             self.assertFalse(data['bExists'])
+
+    def test_v13_strict_rules_retry_after_idle_flush_unowned_cache_and_fatal_abort(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const fs = require('fs');
+const path = require('path');
+const core = require({json.dumps(str(CORE_JS))});
+const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
+
+(async () => {{
+  const root = {json.dumps(tmp)};
+  // 1) Retry-After 300s must NOT be clamped to 120s.
+  const ra300 = core.parseRetryAfterMs('300');
+
+  // 2) Unknown/no-meta cache directory must be preserved by clearObsoletePredownloadCaches.
+  const noMetaDir = path.dirname(pre.getCacheDirectory(root, {{version: '1.0.0', basis: 'nometa'}}));
+  fs.mkdirSync(noMetaDir, {{recursive: true}});
+  const removedNoMeta = pre.clearObsoletePredownloadCaches(root, '1.2.0', 'AZUPRO_JP');
+
+  // 3) Progress reporter idle flush retries after backoff, and stop() cancels pending writes.
+  let failOnce = true;
+  let pubCount = 0;
+  const out = path.join(root, 'prog.json');
+  const origRename = fs.renameSync;
+  fs.renameSync = function(s, d) {{
+    if (String(s).includes('.progress.new')) {{
+      pubCount++;
+      if (failOnce) {{
+        failOnce = false;
+        const e = new Error('EPERM'); e.code = 'EPERM'; throw e;
+      }}
+    }}
+    return origRename.call(this, s, d);
+  }};
+  const rep = core.createProgressReporter(out, 50, {{runId: 'r1'}});
+  rep.report({{state: 'waiting', percent: 50, received: 50, total: 100}}, true);
+  await new Promise(r => setTimeout(r, 120));
+  const flushedState = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, 'utf8')).state : null;
+  rep.stop();
+  const countAfterStop = pubCount;
+  rep.report({{state: 'downloading', percent: 99, received: 99, total: 100}}, true);
+  await new Promise(r => setTimeout(r, 100));
+  const stayedStopped = pubCount === countAfterStop;
+  fs.renameSync = origRename;
+
+  // 4) Fatal ENOSPC aborts sibling in-flight download and preserves reason='space'.
+  let siblingAborted = false;
+  let fatalErr = null;
+  try {{
+    await core.runDownloadQueue({{
+      tasks: [
+        {{name: 'a', target: path.join(root, 'a'), size: 10}},
+        {{name: 'b', target: path.join(root, 'b'), size: 10}}
+      ],
+      hosts: ['http://cdn1.local'],
+      signal: new AbortController().signal,
+      maxConcurrency: 2,
+      downloadTask: async (task, host, sig) => {{
+        if (task.name === 'a') {{
+          const e = new Error('space'); e.code = 'ENOSPC'; throw e;
+        }}
+        await new Promise((resolve, reject) => {{
+          const t = setTimeout(resolve, 2000);
+          sig.addEventListener('abort', () => {{
+            clearTimeout(t); siblingAborted = true; reject(Error('paused'));
+          }}, {{once: true}});
+        }});
+      }},
+      verifyTask: async () => true
+    }});
+  }} catch (e) {{
+    fatalErr = e.message;
+  }}
+
+  console.log(JSON.stringify({{
+    ra300, removedNoMeta, noMetaExists: fs.existsSync(noMetaDir),
+    flushedState, stayedStopped, siblingAborted, fatalErr
+  }}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['ra300'], 300000)
+            self.assertEqual(data['removedNoMeta'], 0)
+            self.assertTrue(data['noMetaExists'])
+            self.assertEqual(data['flushedState'], 'waiting')
+            self.assertTrue(data['stayedStopped'])
+            self.assertTrue(data['siblingAborted'])
+            self.assertEqual(data['fatalErr'], 'space')
+
+    def test_v14_transaction_safety_200_verify_throttle_flush_and_predownload_meta(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const fs = require('fs');
+const path = require('path');
+const {{Readable}} = require('stream');
+const core = require({json.dumps(str(CORE_JS))});
+const install = require({json.dumps(str(INSTALL_JS))});
+const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
+
+(async () => {{
+  const root = {json.dumps(tmp)};
+
+  // 1) R05: Uncleaned corrupt committed.json MUST abort install and keep the receipt file.
+  const game1 = path.join(root, 'game1');
+  const stage1 = path.join(game1, '.yostar-install');
+  fs.mkdirSync(stage1, {{recursive: true}});
+  fs.writeFileSync(path.join(stage1, 'owner.json'), JSON.stringify('AZUPRO_JP'));
+  fs.writeFileSync(path.join(stage1, 'committed.json'), JSON.stringify({{unknown: 123}}));
+  const job1 = path.join(root, 'job1.json');
+  const out1 = path.join(root, 'out1.json');
+  fs.writeFileSync(job1, JSON.stringify({{id: 'AZUPRO_JP', exe: 'Game.exe', args: [], folder: game1, runId: 'r05', parent: process.pid}}));
+  await install(job1, out1, {{}});
+  const res1 = JSON.parse(fs.readFileSync(out1 + '.final', 'utf8'));
+  const receiptKept = fs.existsSync(path.join(stage1, 'committed.json'));
+
+  // 2) R09: HTTP 200 full restart with bad checksum MUST preserve the existing partial prefix at target.
+  const target2 = path.join(root, 'partial.bin');
+  const origPrefix = Buffer.from('12345');
+  fs.writeFileSync(target2, origPrefix);
+  let err2 = null;
+  try {{
+    await core.downloadFileResilient({{
+      url: 'http://cdn1.local/partial.bin',
+      target: target2,
+      size: 10,
+      signal: new AbortController().signal,
+      requestFn: async () => {{
+        const s = Readable.from([Buffer.from('BADBADBAD!')]);
+        s.statusCode = 200;
+        s.headers = {{}};
+        return s;
+      }},
+      verifyFile: async () => false
+    }});
+  }} catch (e) {{
+    err2 = e.message;
+  }}
+  const prefixPreserved = fs.readFileSync(target2).equals(origPrefix);
+
+  // 3) R10: Normal throttled trailing progress snapshot is flushed after minIntervalMs.
+  const prog3 = path.join(root, 'prog3.json');
+  const rep3 = core.createProgressReporter(prog3, 80, {{runId: 'r10'}});
+  rep3.report({{state: 'downloading', percent: 10, received: 10, total: 100}}, true);
+  rep3.report({{state: 'downloading', percent: 55, received: 55, total: 100}}, false);
+  await new Promise(r => setTimeout(r, 150));
+  const trailingPct = JSON.parse(fs.readFileSync(prog3, 'utf8')).percent;
+  rep3.stop();
+
+  // 4) R02/R03: Predownload rejects unowned existing cache directory (no meta.json) in download mode.
+  const game4 = path.join(root, 'game4');
+  fs.mkdirSync(game4, {{recursive: true}});
+  fs.writeFileSync(path.join(game4, 'game-launcher-config.json'), JSON.stringify({{tag: 'AZUPRO_JP', version: '1.0.0'}}));
+  const unownedDir = path.dirname(pre.getCacheDirectory(game4, {{version: '1.1.0', basis: 'v11'}}));
+  fs.mkdirSync(unownedDir, {{recursive: true}});
+  const job4 = path.join(root, 'job4.json');
+  const out4 = path.join(root, 'out4.json');
+  fs.writeFileSync(job4, JSON.stringify({{mode: 'download', id: 'AZUPRO_JP', folder: game4, version: '1.1.0', basis: 'v11', runId: 'r02', parent: process.pid}}));
+  await pre(job4, out4, {{
+    game: async () => ({{game_latest_version: '1.0.0'}}),
+    preload: async () => ({{version_type: 1, game_latest_version: '1.1.0', game_latest_file_path: 'v11', size: 10}}),
+    manifestUrl: async () => 'http://127.0.0.1/m',
+    manifest: async () => ({{source: '/s', file: [{{path: 'a.bin', size: '10', hash: '1'}}]}}),
+    domains: async () => ({{primary_cdn: 'http://cdn1.local'}}),
+    hash: async () => '999',
+    requestFn: async () => {{ throw Error('should not download'); }}
+  }});
+  const res4 = JSON.parse(fs.readFileSync(out4 + '.final', 'utf8'));
+
+  console.log(JSON.stringify({{res1, receiptKept, err2, prefixPreserved, trailingPct, res4}}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['res1']['state'], 'error')
+            self.assertEqual(data['res1']['reason'], 'path')
+            self.assertTrue(data['receiptKept'])
+            self.assertEqual(data['err2'], 'checksum')
+            self.assertTrue(data['prefixPreserved'])
+            self.assertEqual(data['trailingPct'], 55)
+            self.assertEqual(data['res4']['state'], 'error')
+            self.assertEqual(data['res4']['reason'], 'path')
 
 
 if __name__ == '__main__':

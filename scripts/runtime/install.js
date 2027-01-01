@@ -53,10 +53,33 @@ function secure(value) {
   return core.secureUrl(value)
 }
 
+let copySeq = 0
+
+function extractChanges(record) {
+  if (Array.isArray(record)) return record
+  if (record && typeof record === 'object' && Array.isArray(record.changes)) return record.changes
+  return null
+}
+
+function copyAtomic(from, to) {
+  mkdir(path.dirname(to))
+  const tmp = `${to}.yostar-${process.pid}-${++copySeq}.tmp`
+  try {
+    if (exists(tmp)) fs.unlinkSync(tmp)
+    fs.copyFileSync(from, tmp)
+    fs.renameSync(tmp, to)
+  } catch (err) {
+    try { if (exists(tmp)) fs.unlinkSync(tmp) } catch (_) {}
+    throw err
+  }
+}
+
 function rollback(root, stage) {
   const journal=safe(stage,'journal.json')
   if (!exists(journal)) return
-  for (const change of read(journal).reverse()) {
+  const changes=extractChanges(read(journal))
+  if (!changes) throw Error('path')
+  for (const change of changes.slice().reverse()) {
     const file=safe(root,change.name)
     const backup=safe(stage,'old/'+change.name)
     const pending=safe(stage,'new/'+change.name)
@@ -69,8 +92,10 @@ function rollback(root, stage) {
 function finishCommit(stage) {
   const receipt=safe(stage,'committed.json')
   if (!exists(receipt)) return
+  const changes=extractChanges(read(receipt))
+  if (!changes) throw Error('path')
   const dirs=new Set()
-  for (const change of read(receipt)) {
+  for (const change of changes) {
     const backup=safe(stage,'old/'+change.name)
     if (exists(backup)) fs.unlinkSync(backup)
     for (const file of [backup,safe(stage,'new/'+change.name)]) {
@@ -83,9 +108,10 @@ function finishCommit(stage) {
   fs.unlinkSync(receipt)
 }
 
-function commit(root,stage,changes) {
+function commit(root,stage,changes,meta) {
   const journal=safe(stage,'journal.json')
-  write(journal,changes)
+  const record=meta?Object.assign({},meta,{changes}):changes
+  write(journal,record)
   try {
     for (const change of changes) {
       const file=safe(root,change.name)
@@ -125,10 +151,17 @@ async function install(job,api,report,signal) {
     write(path.join(stage,'owner.json'),job.id)
   }
   if (fs.lstatSync(stage).isSymbolicLink() || path.dirname(fs.realpathSync(stage))!==fs.realpathSync(root)) throw Error('path')
-  const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json')
+  const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json')
   if (!exists(owner) && exists(idle) && read(idle)===job.id) fs.renameSync(idle,owner)
+  if (!exists(owner) && exists(pendingCleanup)) {
+    const pc=read(pendingCleanup)
+    if (pc && pc.id===job.id) write(owner,job.id)
+  }
+  if (!exists(owner) && !fs.readdirSync(stage).length) write(owner,job.id)
   if (!exists(owner) || read(owner)!==job.id) throw Error('path')
+  // Never start a new install while a previous committed.json cannot be cleaned up safely.
   finishCommit(stage)
+  try { if (exists(pendingCleanup)) fs.unlinkSync(pendingCleanup) } catch (_) {}
   rollback(root,stage)
   const oldConfig=exists(safe(root,configName)) ? read(safe(root,configName)) : null
   if (oldConfig && oldConfig.tag!==job.id) throw Error('path')
@@ -169,19 +202,39 @@ async function install(job,api,report,signal) {
   const changes=[]
   const queue=[]
   const pendingCopies=[]
+  const pendingCompleteCopies=[]
   let total=0, verifiedBytes=0, partialBytes=0, checked=0, required=0
   mkdir(safe(stage,'new'))
   const cacheDir=predownload.getCacheDirectory(root,{version,basis})
   const hasCacheDir=exists(cacheDir)
+  let cacheMetaMatches=false
+  if (hasCacheDir) {
+    const cacheMetaFile=path.join(path.dirname(cacheDir),'meta.json')
+    if (exists(cacheMetaFile)) {
+      try {
+        const cm=read(cacheMetaFile)
+        cacheMetaMatches=!!(cm && cm.id===job.id && cm.version===version &&
+          cm.basis===basis && cm.manifestHash===manifestHash)
+      } catch (_) {}
+    }
+  }
   for (const item of manifest.file) {
     if (signal.aborted) throw Error('paused')
     const name=relative(item.path)
     const local=safe(root,name)
+    const target=safe(stage,'new/'+name)
     report('checking',Math.floor(100*checked++/manifest.file.length))
-    if (await valid(local,item)) continue
+    if (await valid(local,item)) {
+      // If target identity changed, remove any stale staged file for this item too.
+      if (!targetMatches && exists(target)) {
+        try { fs.unlinkSync(target) } catch (err) {
+          if (err && ['EACCES','EPERM','EBUSY'].includes(err.code)) throw err
+        }
+      }
+      continue
+    }
     if (!oldConfig && exists(local)) throw Error('occupied')
     const size=Number(item.size)
-    const target=safe(stage,'new/'+name)
     changes.push({name})
     total+=size
     if (await valid(target,item)) {
@@ -190,12 +243,13 @@ async function install(job,api,report,signal) {
     }
     let curSavedRaw=fs.statSync(target,{throwIfNoEntry:false})?.size||0
     if (!targetMatches && curSavedRaw>0 && exists(target)) {
-      // Do not trust partial prefixes from an unknown/mismatched target identity.
-      try { fs.unlinkSync(target) } catch (_) {}
+      // Never trust partial prefixes from an unknown/mismatched target identity.
+      fs.unlinkSync(target)
       curSavedRaw=0
     }
     const curSaved=curSavedRaw<size?curSavedRaw:0
     let reusedComplete=false
+    let copyCompleteFrom=null
     let copyPartialFrom=null
     let copyPartialSize=0
     if (hasCacheDir) {
@@ -206,16 +260,10 @@ async function install(job,api,report,signal) {
           const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
           if (cstat && cstat.isFile()) {
             if (cstat.size===size && await valid(cached,item)) {
-              mkdir(path.dirname(target))
-              try {
-                if (exists(target)) fs.unlinkSync(target)
-                fs.linkSync(cached,target)
-              } catch (_) {
-                fs.copyFileSync(cached,target)
-              }
-              verifiedBytes+=size
+              // Defer complete cache copy until after disk space check (independent copy, no hard-link alias).
+              copyCompleteFrom=cached
               reusedComplete=true
-            } else if (cstat.size>0 && cstat.size<size && cstat.size>curSaved) {
+            } else if (cacheMetaMatches && cstat.size>0 && cstat.size<size && cstat.size>curSaved) {
               copyPartialFrom=cached
               copyPartialSize=cstat.size
             }
@@ -223,7 +271,12 @@ async function install(job,api,report,signal) {
         } catch (_) {}
       }
     }
-    if (reusedComplete) continue
+    if (reusedComplete) {
+      required+=size
+      pendingCompleteCopies.push({name,item,from:copyCompleteFrom,to:target,size})
+      verifiedBytes+=size
+      continue
+    }
     if (copyPartialFrom) {
       // Account for the full copy delta BEFORE copying so disk check stays accurate.
       required+=copyPartialSize+(size-copyPartialSize)
@@ -241,13 +294,22 @@ async function install(job,api,report,signal) {
     const disk=fs.statfsSync(root)
     if (disk.bavail*disk.bsize<required) throw Error('space')
   }
-  // Write target identity only after stale partials from mismatched/legacy stages are removed.
-  write(targetFile,{id:job.id,version,basis,manifestHash})
+  for (const copy of pendingCompleteCopies) {
+    if (signal.aborted) throw Error('paused')
+    copyAtomic(copy.from,copy.to)
+    if (!(await valid(copy.to,copy.item))) {
+      // Source changed mid-copy: discard bad copy and queue for CDN download instead of committing corrupt data.
+      try { if (exists(copy.to)) fs.unlinkSync(copy.to) } catch (_) {}
+      verifiedBytes=Math.max(0,verifiedBytes-copy.size)
+      queue.push({name:copy.name,item:copy.item,target:copy.to,size:copy.size,received:0})
+    }
+  }
   for (const copy of pendingCopies) {
     if (signal.aborted) throw Error('paused')
-    mkdir(path.dirname(copy.to))
-    fs.copyFileSync(copy.from,copy.to)
+    copyAtomic(copy.from,copy.to)
   }
+  // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
+  write(targetFile,{id:job.id,version,basis,manifestHash})
   let received=verifiedBytes+partialBytes
   const buildUrl=(host,name)=>{
     const base=typeof api.requestFn==='function' ? new URL(host) : secure(host)
@@ -276,16 +338,17 @@ async function install(job,api,report,signal) {
       onAuthOrMissingRefresh:async ()=>{
         const refreshedDomains=await core.retryMetadata(()=>api.domains(),signal)
         const refreshedHosts=[...new Set([refreshedDomains?.primary_cdn,refreshedDomains?.back_up_cdn].filter(Boolean))]
-        if (refreshedHosts.length) hosts=refreshedHosts
         const refreshedUrl=await core.retryMetadata(()=>api.manifestUrl({version,path:basis}),signal)
         const nextManifestUrl=typeof api.requestFn==='function' ? refreshedUrl : secure(refreshedUrl).href
         const refreshedManifest=await core.retryMetadata(()=>api.manifest(nextManifestUrl),signal)
-        if (refreshedManifest && typeof refreshedManifest.source==='string' &&
-            core.computeManifestHash(refreshedManifest.file)===manifestHash) {
-          manifest.source=refreshedManifest.source
-          return {hosts}
+        if (!refreshedManifest || typeof refreshedManifest.source!=='string' ||
+            core.computeManifestHash(refreshedManifest.file)!==manifestHash) {
+          // Manifest identity changed: abort the stale queue immediately so caller replans cleanly.
+          throw Error('manifest')
         }
-        return refreshedHosts.length ? {hosts} : false
+        if (refreshedHosts.length) hosts=refreshedHosts
+        manifest.source=refreshedManifest.source
+        return {hosts}
       },
       onStateChange:state=>emitProgress(state,true),
       onTaskReset:resetTask,
@@ -297,6 +360,7 @@ async function install(job,api,report,signal) {
           signal:sig,
           requestFn,
           idleTimeoutMs:api.idleTimeoutMs || 30000,
+          verifyFile:file=>valid(file,task.item),
           onReset:()=>resetTask(task),
           onProgress:count=>{
             const delta=count-task.received
@@ -331,7 +395,7 @@ async function install(job,api,report,signal) {
     gameUninstallScript:game.game_uninstall_script||''
   })
   changes.push({name:manifestName},{name:configName})
-  commit(root,stage,changes)
+  commit(root,stage,changes,{id:job.id,version,basis,manifestHash,runId:job.runId||''})
   // Post-commit cleanup is best-effort; never turn a committed install into a failure.
   try {
     if (exists(targetFile)) fs.unlinkSync(targetFile)
@@ -341,7 +405,9 @@ async function install(job,api,report,signal) {
       fs.unlinkSync(owner)
       fs.rmdirSync(stage)
     } else fs.renameSync(owner,idle)
-  } catch (_) {}
+  } catch (_) {
+    try { write(pendingCleanup,{id:job.id,version,runId:job.runId||''}) } catch (_) {}
+  }
   try { predownload.clearObsoletePredownloadCaches(root,version,job.id) } catch (_) {}
   return version
 }
@@ -365,9 +431,10 @@ module.exports = async function run(file,output,api) {
     }
     reporter.report(lastSnapshot,force)
   }
+  let finalPayload=null
   try {
     const version=await install(job,api,report,controller.signal)
-    core.writeFinalResult(output,{state:'done',version,runId,seq:reporter.getSeq()+1})
+    finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
     let reason=String(error.message||error.code||'network')
     if (error.code==='ENOSPC') reason='space'
@@ -375,9 +442,15 @@ module.exports = async function run(file,output,api) {
     else if (!['network','space','access','checksum','path','version','manifest','occupied','size','paused','unavailable'].includes(reason)) {
       reason='network'
     }
-    const finalPayload=controller.signal.aborted
+    finalPayload=controller.signal.aborted
       ? {state:'paused',percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
       : {state:'error',reason,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+  } finally {
+    clearInterval(timer)
+    reporter.stop()
+  }
+  // Never rewrite a succeeded outcome into an error just because writing the receipt failed.
+  try {
     core.writeFinalResult(output,finalPayload)
-  } finally {clearInterval(timer)}
+  } catch (_) {}
 }

@@ -108,13 +108,21 @@ namespace YostarDesktop {
     }
     public void Pause(){
         if(!CanPause)return;
-        state="pausing";
-        BytesPerSec=0.0;
         if(CancelSource!=null){
+            state="pausing";
+            BytesPerSec=0.0;
             try{CancelSource.Cancel();}catch(ObjectDisposedException){}
             return;
         }
-        if(!String.IsNullOrEmpty(PauseFile))File.WriteAllText(PauseFile,"");
+        if(!String.IsNullOrEmpty(PauseFile)){
+            try{
+                File.WriteAllText(PauseFile,"");
+                state="pausing";
+                BytesPerSec=0.0;
+            }catch(Exception ex){
+                DownloadDiagnostics.Write("ui","","","warn","pause_write_failed",ex.Message);
+            }
+        }
     }
  }
  public sealed class OfficialLauncherPackage {
@@ -250,7 +258,10 @@ namespace YostarDesktop {
         }
         FileStream fs=null;
         try{
-            string lockDir=Path.Combine(Profile,"locks");
+            string localApp=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string lockDir=!String.IsNullOrEmpty(localApp)
+                ? Path.Combine(localApp,"YostarLauncher","locks")
+                : Path.Combine(Profile,"locks");
             Directory.CreateDirectory(lockDir);
             string lockFile=Path.Combine(lockDir,hash+".lock");
             fs=new FileStream(lockFile,FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -261,13 +272,34 @@ namespace YostarDesktop {
             return null;
         }
     }
-    static Transfer ReadFinalResult(string resultPath){
-        return Read<Transfer>(resultPath+".final")??Read<Transfer>(resultPath);
+    sealed class InstallReceipt {
+        public string id,version,runId;
+    }
+    static bool IsTerminalState(string state){
+        return state=="done" || state=="paused" || state=="error";
+    }
+    static Transfer ReadFinalResult(string resultPath,string expectedRunId=null){
+        var finalObj=Read<Transfer>(resultPath+".final");
+        if(finalObj!=null && IsTerminalState(finalObj.state)){
+            if(String.IsNullOrEmpty(expectedRunId) || String.IsNullOrEmpty(finalObj.runId) ||
+               String.Equals(finalObj.runId,expectedRunId,StringComparison.Ordinal))
+                return finalObj;
+        }
+        var fallback=Read<Transfer>(resultPath);
+        if(fallback!=null){
+            if(fallback.state==null && fallback.status!=null && fallback.status.ContainsKey("startup"))
+                return fallback;
+            if(IsTerminalState(fallback.state) &&
+               (String.IsNullOrEmpty(expectedRunId) || String.IsNullOrEmpty(fallback.runId) ||
+                String.Equals(fallback.runId,expectedRunId,StringComparison.Ordinal)))
+                return fallback;
+        }
+        return null;
     }
     static void CleanupTransferFiles(params string[] exactFiles){
         foreach(var file in exactFiles){
             if(String.IsNullOrEmpty(file))continue;
-            try{if(File.Exists(file))File.Delete(file);}catch(IOException){}
+            try{if(File.Exists(file))File.Delete(file);}catch(Exception){}
         }
         if(exactFiles.Length>0 && !String.IsNullOrEmpty(exactFiles[0])){
             try{
@@ -275,19 +307,30 @@ namespace YostarDesktop {
                 string prefix=Path.GetFileName(exactFiles[0])+".";
                 if(Directory.Exists(dir)){
                     foreach(var f in Directory.GetFiles(dir,prefix+"*.progress.new"))
-                        try{File.Delete(f);}catch(IOException){}
+                        try{File.Delete(f);}catch(Exception){}
                 }
             }catch(Exception){}
         }
     }
-    static bool VerifyCommittedAfterLostReceipt(Game g){
+    static bool VerifyCommittedAfterLostReceipt(Game g,string expectedRunId){
         try{
             string stage=Path.Combine(g.Folder,".yostar-install");
             if(File.Exists(Path.Combine(stage,"journal.json")))return false;
+            foreach(string name in new[]{"committed.json","pending-cleanup.json"}){
+                string recPath=Path.Combine(stage,name);
+                if(File.Exists(recPath)){
+                    var rec=Read<InstallReceipt>(recPath);
+                    if(rec!=null && !String.IsNullOrEmpty(rec.runId) &&
+                       String.Equals(rec.runId,expectedRunId,StringComparison.Ordinal) &&
+                       String.Equals(rec.id,g.id,StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
             var installed=g.Inspect(g.Folder);
             string expected=g.Current!=null && g.Current.game!=null?g.Current.game.game_latest_version:null;
             return installed!=null && !String.IsNullOrEmpty(expected) &&
-                   String.Equals(installed.version,expected,StringComparison.Ordinal);
+                   String.Equals(installed.version,expected,StringComparison.Ordinal) &&
+                   !File.Exists(Path.Combine(stage,"owner.json"));
         }catch(Exception){return false;}
     }
     public static Version VersionNumber(string value) {
@@ -480,21 +523,22 @@ namespace YostarDesktop {
         string runId=Guid.NewGuid().ToString("N");
         string request=Path.Combine(profile,runId+".json");
         string result=request+".result",pause=request+".pause";
-        var start=Provider(g,profile,result);
-        start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
-        Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,parent=Process.GetCurrentProcess().Id});
-        g.Transfer=new Transfer{PauseFile=pause,runId=runId};
-        var watch=Stopwatch.StartNew();
-        var tracker=new TransferSpeedTracker();
-        long lastSeq=0;
-        string lastLoggedState="";
-        DownloadDiagnostics.Write("formal",g.id,runId,"start","",null);
         Process proc=null;
         Transfer returnResult=null;
         Exception pendingError=null;
         try {
+            var start=Provider(g,profile,result);
+            start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
+            Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,parent=Process.GetCurrentProcess().Id});
+            g.Transfer=new Transfer{PauseFile=pause,runId=runId};
+            var watch=Stopwatch.StartNew();
+            var tracker=new TransferSpeedTracker();
+            long lastSeq=0;
+            string lastLoggedState="";
+            DownloadDiagnostics.Write("formal",g.id,runId,"start","",null);
             try{changed();}catch(Exception){}
             proc=Process.Start(start);
+            if(proc==null)throw new InvalidOperationException("Failed to start download process");
             while(!proc.HasExited){
                 await Task.Delay(350);
                 var progress=Read<Transfer>(result);
@@ -511,12 +555,12 @@ namespace YostarDesktop {
                 }
                 try{changed();}catch(Exception){}
             }
-            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(ReadFinalResult(result)??new Transfer{state="error"});
+            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(ReadFinalResult(result,runId)??new Transfer{state="error"});
             if(finalResult.state==null && finalResult.status!=null && finalResult.status.ContainsKey("startup")){
                 finalResult.state="error";
                 finalResult.reason="startup:"+finalResult.status["startup"];
             }
-            if((finalResult.state==null || (finalResult.state=="error" && String.IsNullOrEmpty(finalResult.reason))) && VerifyCommittedAfterLostReceipt(g)){
+            if((finalResult.state==null || (finalResult.state=="error" && String.IsNullOrEmpty(finalResult.reason))) && VerifyCommittedAfterLostReceipt(g,runId)){
                 finalResult=new Transfer{state="done",version=g.Current.game.game_latest_version,runId=runId};
                 DownloadDiagnostics.Write("formal",g.id,runId,"done","recovered_receipt",finalResult.version);
             } else {
@@ -532,8 +576,11 @@ namespace YostarDesktop {
         }
         bool exited=true;
         if(proc!=null){
+            exited=false;
             try{
-                if(!proc.HasExited){
+                if(proc.HasExited){
+                    exited=true;
+                } else {
                     try{File.WriteAllText(pause,"");}catch(Exception){}
                     exited=await Task.Run(()=>{
                         if(proc.WaitForExit(5000))return true;
@@ -542,21 +589,25 @@ namespace YostarDesktop {
                     if(!exited)
                         DownloadDiagnostics.Write("formal",g.id,runId,"warn","child_still_running","lock held until exit");
                 }
-            }catch(Exception){}
+            }catch(Exception ex){
+                DownloadDiagnostics.Write("formal",g.id,runId,"warn","wait_exit_failed",ex.Message);
+            }
             if(exited)try{proc.Dispose();}catch(Exception){}
         }
         g.Transfer=null;
         if(exited){
+            g.LingeringInstall=false;
             CleanupTransferFiles(result,request,pause,result+".new",result+".final");
             dirLock.Dispose();
         } else {
-            // Keep directory lock alive in background until the child actually terminates.
+            g.LingeringInstall=true;
             var lingeringProc=proc;
             var lingeringLock=dirLock;
             var _=Task.Run(()=>{
                 try{lingeringProc.WaitForExit();}catch(Exception){}
                 try{lingeringProc.Dispose();}catch(Exception){}
                 CleanupTransferFiles(result,request,pause,result+".new",result+".final");
+                g.LingeringInstall=false;
                 lingeringLock.Dispose();
             });
         }
@@ -603,18 +654,17 @@ namespace YostarDesktop {
                 if(proc==null)return null;
                 while(!proc.HasExited){
                     if(ct.IsCancellationRequested){
-                        try{proc.Kill();}catch{}
+                        try{proc.Kill();proc.WaitForExit(3000);}catch{}
                         return null;
                     }
                     await Task.Delay(200).ConfigureAwait(false);
                 }
-                return Read<PredownloadPlan>(result);
+                return Read<PredownloadPlan>(result+".final")??Read<PredownloadPlan>(result);
             }
         }catch(Exception){
             return null;
         }finally{
-            foreach(var file in new[]{request,result,result+".new"})
-                try{File.Delete(file);}catch(IOException){}
+            CleanupTransferFiles(result,request,result+".new",result+".final");
         }
     }
     public static async Task<Transfer> RunPredownloadAsync(Game g,PreloadData target,int speedLimitKb,Action changed){
@@ -627,36 +677,37 @@ namespace YostarDesktop {
         string runId=Guid.NewGuid().ToString("N");
         string request=Path.Combine(profile,runId+".json");
         string result=request+".result",pause=request+".pause",limit=request+".limit";
-        var start=Provider(g,profile,result);
-        start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
-        Save(request,new{
-            mode="download",
-            g.id,
-            folder=g.Folder,
-            version=target.version,
-            basis=target.basis,
-            descriptionUrl=target.description_url??"",
-            speedLimitKb=speedLimitKb>0?PredownloadStore.ClampSpeedLimit(speedLimitKb):0,
-            runId,
-            parent=Process.GetCurrentProcess().Id
-        });
-        g.Predownload.LimitFile=limit;
-        g.Predownload.ActiveVersion=target.version;
-        g.Predownload.ActiveBasis=target.basis;
-        g.Predownload.Status="checking";
-        g.Predownload.ErrorReason=null;
-        g.Predownload.Transfer=new Transfer{state="checking",PauseFile=pause,version=target.version,runId=runId};
-        var watch=Stopwatch.StartNew();
-        var tracker=new TransferSpeedTracker();
-        long lastSeq=0;
-        string lastLoggedState="";
-        DownloadDiagnostics.Write("predownload",g.id,runId,"start","",target.version);
         Process proc=null;
         Transfer returnResult=null;
         Exception pendingError=null;
         try{
+            var start=Provider(g,profile,result);
+            start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
+            Save(request,new{
+                mode="download",
+                g.id,
+                folder=g.Folder,
+                version=target.version,
+                basis=target.basis,
+                descriptionUrl=target.description_url??"",
+                speedLimitKb=speedLimitKb>0?PredownloadStore.ClampSpeedLimit(speedLimitKb):0,
+                runId,
+                parent=Process.GetCurrentProcess().Id
+            });
+            g.Predownload.LimitFile=limit;
+            g.Predownload.ActiveVersion=target.version;
+            g.Predownload.ActiveBasis=target.basis;
+            g.Predownload.Status="checking";
+            g.Predownload.ErrorReason=null;
+            g.Predownload.Transfer=new Transfer{state="checking",PauseFile=pause,version=target.version,runId=runId};
+            var watch=Stopwatch.StartNew();
+            var tracker=new TransferSpeedTracker();
+            long lastSeq=0;
+            string lastLoggedState="";
+            DownloadDiagnostics.Write("predownload",g.id,runId,"start","",target.version);
             if(changed!=null)try{changed();}catch(Exception){}
             proc=Process.Start(start);
+            if(proc==null)throw new InvalidOperationException("Failed to start predownload process");
             while(!proc.HasExited){
                 await Task.Delay(350);
                 var progress=Read<Transfer>(result);
@@ -676,7 +727,7 @@ namespace YostarDesktop {
                 }
                 if(changed!=null)try{changed();}catch(Exception){}
             }
-            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(ReadFinalResult(result)??new Transfer{state="error"});
+            var finalResult=proc.ExitCode==3?new Transfer{state="error",reason="locked"}:(ReadFinalResult(result,runId)??new Transfer{state="error"});
             if(finalResult.state==null && finalResult.status!=null && finalResult.status.ContainsKey("startup")){
                 finalResult.state="error";
                 finalResult.reason="startup:"+finalResult.status["startup"];
@@ -690,8 +741,11 @@ namespace YostarDesktop {
         }
         bool exited=true;
         if(proc!=null){
+            exited=false;
             try{
-                if(!proc.HasExited){
+                if(proc.HasExited){
+                    exited=true;
+                } else {
                     try{File.WriteAllText(pause,"");}catch(Exception){}
                     exited=await Task.Run(()=>{
                         if(proc.WaitForExit(5000))return true;
@@ -700,21 +754,26 @@ namespace YostarDesktop {
                     if(!exited)
                         DownloadDiagnostics.Write("predownload",g.id,runId,"warn","child_still_running","lock held until exit");
                 }
-            }catch(Exception){}
+            }catch(Exception ex){
+                DownloadDiagnostics.Write("predownload",g.id,runId,"warn","wait_exit_failed",ex.Message);
+            }
             if(exited)try{proc.Dispose();}catch(Exception){}
         }
         g.Predownload.Transfer=null;
         g.Predownload.LimitFile=null;
         if(exited){
+            g.Predownload.Lingering=false;
             CleanupTransferFiles(result,request,pause,limit,limit+".new",result+".new",result+".final");
             dirLock.Dispose();
         } else {
+            g.Predownload.Lingering=true;
             var lingeringProc=proc;
             var lingeringLock=dirLock;
             var _=Task.Run(()=>{
                 try{lingeringProc.WaitForExit();}catch(Exception){}
                 try{lingeringProc.Dispose();}catch(Exception){}
                 CleanupTransferFiles(result,request,pause,limit,limit+".new",result+".new",result+".final");
+                g.Predownload.Lingering=false;
                 lingeringLock.Dispose();
             });
         }
@@ -888,13 +947,18 @@ namespace YostarDesktop {
     }
     public static bool IsProviderUpToDate(string packageJsonPath,string displayJsPath,string launcherAsarPath,string rootDir){
         if(!File.Exists(packageJsonPath) || !File.Exists(displayJsPath) || !File.Exists(launcherAsarPath))return false;
+        string mainDir=Path.GetDirectoryName(displayJsPath);
+        if(String.IsNullOrEmpty(mainDir))return false;
+        foreach(string req in new[]{"index.js","download-core.js","install.js","predownload.js"}){
+            if(!File.Exists(Path.Combine(mainDir,req)))return false;
+        }
         var pkg=Read<ProviderPackage>(packageJsonPath);
         if(pkg==null || pkg.yostarProvider==null || pkg.yostarProvider.schema!=ProviderSchemaVersion)return false;
         var asarInfo=new FileInfo(launcherAsarPath);
         long asarMtime=(long)Math.Floor((asarInfo.LastWriteTimeUtc-UnixEpochUtc).TotalSeconds);
         if(pkg.yostarProvider.sourceSize!=asarInfo.Length || pkg.yostarProvider.sourceMtime!=asarMtime)return false;
         string expectedHash=ComputeProviderScriptHash(rootDir);
-        if(expectedHash!=null && !String.Equals(pkg.yostarProvider.scriptHash,expectedHash,StringComparison.OrdinalIgnoreCase))return false;
+        if(expectedHash==null || !String.Equals(pkg.yostarProvider.scriptHash,expectedHash,StringComparison.OrdinalIgnoreCase))return false;
         return true;
     }
     public static async Task<bool> PrepareProviderAsync(Game g,bool force=false){

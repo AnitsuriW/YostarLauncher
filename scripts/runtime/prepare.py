@@ -94,6 +94,10 @@ def build(tag):
         dest = ROOT/'providers'/tag
         app = dest/'resources/app'
         main = app/'out/main'
+        main_old = main.parent / 'main.old'
+        # Recover an interrupted previous swap BEFORE creating an empty main directory.
+        if main_old.exists() and not main.exists():
+            main_old.replace(main)
         main.mkdir(parents=True,exist_ok=True)
         (dest/'locales').mkdir(exist_ok=True)
         for f in runtime.iterdir():
@@ -127,19 +131,24 @@ def build(tag):
             raise RuntimeError('Unexpected telemetry code in display module: '+tag)
         dependency = 'module.paths.unshift('+json.dumps(str(original/'node_modules'))+');\n'
         chunks = collect_local_chunks(pkg, code, tag)
-        for old in main.rglob('*.js'):
-            old.unlink()
+        main_new = main.parent / 'main.new'
+        main_old = main.parent / 'main.old'
+        # Recover an interrupted previous swap before staging a new build.
+        if main_old.exists() and not main.exists():
+            main_old.replace(main)
+        if main_new.exists(): shutil.rmtree(main_new)
+        main_new.mkdir(parents=True, exist_ok=True)
         for rel, raw in chunks.items():
-            target = main / rel
+            target = main_new / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(dependency + raw.decode('utf-8'), 'utf8')
         tail = (ROOT/'scripts/runtime/feed-main.js').read_text('utf8')
         writer = metadata_writer(pkg,code)
-        shutil.copyfile(ROOT/'scripts/runtime/download-core.js',main/'download-core.js')
-        shutil.copyfile(ROOT/'scripts/runtime/install.js',main/'install.js')
-        shutil.copyfile(ROOT/'scripts/runtime/predownload.js',main/'predownload.js')
-        (main/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
-        (main/'index.js').write_text("""const {app,dialog}=require('electron')
+        shutil.copyfile(ROOT/'scripts/runtime/download-core.js',main_new/'download-core.js')
+        shutil.copyfile(ROOT/'scripts/runtime/install.js',main_new/'install.js')
+        shutil.copyfile(ROOT/'scripts/runtime/predownload.js',main_new/'predownload.js')
+        (main_new/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
+        (main_new/'index.js').write_text("""const {app,dialog}=require('electron')
 const fs=require('fs')
 const out=process.env.YOSTAR_PUBLIC_RESULT
 function stop(e) {
@@ -150,6 +159,18 @@ process.on('uncaughtException',stop)
 process.on('unhandledRejection',stop)
 app.whenReady().then(()=>require('./display.js')).catch(stop)
 """,'utf8')
+        for req in ('download-core.js', 'install.js', 'predownload.js', 'display.js', 'index.js'):
+            if not (main_new / req).is_file():
+                raise RuntimeError('Prepared provider missing required file: ' + req)
+        if main_old.exists(): shutil.rmtree(main_old)
+        if main.exists():
+            main.replace(main_old)
+        try:
+            main_new.replace(main)
+        except Exception:
+            if main_old.exists() and not main.exists():
+                main_old.replace(main)
+            raise
         stat = original.stat()
         (app/'package.json').write_text(json.dumps({
             'name': 'yostar-content-' + tag.lower().replace('_', '-'),
@@ -162,6 +183,8 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
                 'scriptHash': script_fingerprint(ROOT),
             },
         }), 'utf8')
+        if main_old.exists():
+            shutil.rmtree(main_old, ignore_errors=True)
         print(tag,version)
     finally:
         pkg.stream.close()

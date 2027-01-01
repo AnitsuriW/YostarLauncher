@@ -79,10 +79,19 @@ namespace YostarDesktop {
     public bool? GameChecked;
     public Transfer Transfer;
     public Transfer LastTransfer;
+    public bool LingeringInstall;
     public PredownloadRuntime Predownload=new PredownloadRuntime();
     public bool HasActivePredownload {get{return Predownload!=null && Predownload.Active;}}
+    public bool HasActiveWriter {get{return Installing || LingeringInstall || HasActivePredownload;}}
     public bool Installing {get{return Transfer!=null;}}
-    public bool Pending {get{return File.Exists(Path.Combine(Folder,".yostar-install","owner.json"));}}
+    public bool Pending {
+        get {
+            string stage=Path.Combine(Folder,".yostar-install");
+            if(File.Exists(Path.Combine(stage,"committed.json")) || File.Exists(Path.Combine(stage,"pending-cleanup.json")))
+                return false;
+            return File.Exists(Path.Combine(stage,"owner.json"));
+        }
+    }
     public string LauncherFolder {get{return Path.Combine(Directory.GetParent(Store.Root).FullName,id+"_Gamelauncher");}}
     public string LauncherExe {get{return Path.Combine(LauncherFolder,id+"_Gamelauncher.exe");}}
     public string LauncherAsar {get{return Path.Combine(LauncherFolder,"resources","app.asar");}}
@@ -242,7 +251,7 @@ namespace YostarDesktop {
                 json=reader.ReadToEnd();
             return new JavaScriptSerializer().Deserialize<T>(json);
         }
-        catch(IOException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
+        catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
     }
     public static void Save(string path,object data) {
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
