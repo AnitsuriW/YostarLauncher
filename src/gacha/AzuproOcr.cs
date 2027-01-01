@@ -747,6 +747,8 @@ namespace YostarDesktop {
         s=s.Replace("()","0").Replace("[)","0").Replace("(]","0").Replace("{}","0");
         s=s.Replace('O','0').Replace('o','0').Replace('〇','0').Replace('○','0');
         s=s.Replace('I','1').Replace('l','1').Replace('|','1');
+        // A slash fragment above the leading 1 can turn a two-digit total into "i2".
+        if(!isLeft && expectMulti && s.Length==2 && s[0]=='i' && Char.IsDigit(s[1]))s="1"+s[1];
         if(s.Length>0 && "]Jー一".IndexOf(s[0])>=0)s="1"+s.Substring(1);
         if(isLeft && expectMulti)s=s.Replace(']','1').Replace('ー','1').Replace('一','1');
         return Regex.Replace(s,@"\D","");
@@ -769,6 +771,21 @@ namespace YostarDesktop {
                page>=1 && total>=page && total<=9999;
     }
 
+    static IEnumerable<PageSplit> PageSplits(Bitmap bmp,Rectangle rect){
+        yield return ExtractPageSides(bmp,rect,380,540);
+        yield return ExtractPageSides(bmp,rect,330,520);
+        yield return ExtractPageSides(bmp,rect,440,560);
+        yield return ExtractPageSides(bmp,rect,340,440);
+        yield return ExtractPageSides(bmp,rect,290,480);
+
+        // A thin diagonal can touch the last digit (notably 3 or 5). Resample only
+        // the page strip to break the pixel bridge before separating the slash again.
+        if(rect.Width<8 || rect.Height<8)yield break;
+        using(var crop=bmp.Clone(rect,PixelFormat.Format32bppArgb))
+        using(var scaled=new Bitmap(crop,(int)Math.Round(rect.Width*0.875),(int)Math.Round(rect.Height*0.875)))
+            yield return ExtractPageSides(scaled,new Rectangle(Point.Empty,scaled.Size),330,520);
+    }
+
     static async Task<Tuple<int,int>> ReadPageNumber(OcrEngine jaEngine,OcrEngine digitEngine,Bitmap bmp,Rectangle hdr,int scale,int expectedTotal){
         double W=hdr.Width;
         int tableBot=hdr.Bottom+(int)Math.Round(W*0.236);
@@ -787,14 +804,8 @@ namespace YostarDesktop {
         };
 
         // 1. Primary pass: connected-component diagonal slash removal + overlap-merged digit counting.
-        foreach(var lcfg in new[]{
-            Tuple.Create(380,540),
-            Tuple.Create(330,520),
-            Tuple.Create(440,560),
-            Tuple.Create(340,440),
-            Tuple.Create(290,480)
-        }){
-            using(var si=ExtractPageSides(bmp,pageRect,lcfg.Item1,lcfg.Item2)){
+        foreach(var split in PageSplits(bmp,pageRect)){
+            using(var si=split){
                 if(si==null)continue;
                 foreach(var cfg in new[]{
                     Tuple.Create(26,1.15),

@@ -174,7 +174,7 @@ namespace YostarDesktop {
             htmlUrl=htmlUri.AbsoluteUri;
         }
 
-        string title=String.IsNullOrWhiteSpace(dto.name)?("v"+normalizedVer):dto.name.Trim();
+        string title=String.IsNullOrWhiteSpace(dto.name)?normalizedVer:dto.name.Trim();
         return new LauncherRelease{
             version=normalizedVer,
             tag=cleanTag,

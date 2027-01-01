@@ -7,15 +7,33 @@
     if (!app.requestSingleInstanceLock()) { app.exit(3); return }
     require('./install')(process.env.YOSTAR_INSTALL,out,{
       ...metadataWriter,
-      game:async()=>{
-        const reply=await Axios.get('/api/launcher/game/config',{timeout:20000})
+      game:async signal=>{
+        const reply=await Axios.get('/api/launcher/game/config',{signal,timeout:20000})
         if (reply?.code!==200 || !reply.data) throw Error('network')
         return reply.data
       },
       manifestUrl:requestManifestUrl,manifest:requestManifest,domains:requestDomain,hash:getFileCrc64
-    }).then(()=>app.exit(0))
+    }).then(delivered=>app.exit(delivered===false?4:0))
     return
   }
+  if (process.env.YOSTAR_PREDOWNLOAD) {
+    if (!app.requestSingleInstanceLock()) { app.exit(3); return }
+    require('./predownload')(process.env.YOSTAR_PREDOWNLOAD,out,{
+      game:async signal=>{
+        const reply=await Axios.get('/api/launcher/game/config',{signal,timeout:20000})
+        if (reply?.code!==200 || !reply.data) throw Error('network')
+        return reply.data
+      },
+      preload:async signal=>{
+        const reply=await Axios.get('/api/launcher/game/config',{signal,params:{version_type:1},timeout:20000})
+        if (reply?.code!==200) throw Error('network')
+        return reply.data ?? null
+      },
+      manifestUrl:requestManifestUrl,manifest:requestManifest,domains:requestDomain,hash:getFileCrc64
+    }).then(delivered=>app.exit(delivered===false?4:0))
+    return
+  }
+  const predownload = require('./predownload')
   const result = {status:{}}
   const routes = {
     base: '/api/launcher/base/config',
@@ -24,7 +42,7 @@
     game: '/api/launcher/game/config'
   }
   function project(name, data) {
-    if (name === 'base') return {launcher_background_img:data.launcher_background_img || ''}
+    if (name === 'base') return {launcher_background_img:data.launcher_background_img || '',preload_desc:data.preload_desc || ''}
     if (name === 'game') return {
       game_latest_version:data.game_latest_version || '',
       game_lowest_version:data.game_lowest_version || '',
@@ -56,18 +74,64 @@
   }
   setTimeout(finish,18000)
   const selected=process.env.YOSTAR_VERSION_ONLY ? {game:routes.game} : routes
-  Promise.all(Object.entries(selected).map(async ([name,route])=>{
-    try {
-      const reply=await Axios.get(route,{timeout:14000,maxRedirects:0,maxContentLength:3000000})
-      if (reply?.code!==200 || !reply.data) {
-        result.status[name]='service'
-        return
+  let preloadRaw=null
+  let preloadFetchStatus='unavailable'
+  const preloadPromise=Axios.get(routes.game,{params:{version_type:1},timeout:14000,maxRedirects:0,maxContentLength:3000000})
+    .then(reply=>{
+      if (reply?.code===200) {
+        if (reply.data) {
+          preloadRaw=reply.data
+          preloadFetchStatus='ok'
+        } else if (reply.data === null) {
+          preloadFetchStatus='none'
+        }
+      } else {
+        preloadFetchStatus='unavailable'
       }
-      result[name]=project(name,reply.data)
-      result.status[name]='ok'
-    } catch(error) {
-      const code=String(error.code||'')
-      result.status[name]=/^[A-Z_]{2,30}$/.test(code)?code:'unavailable'
+    })
+    .catch(()=>{ preloadFetchStatus='unavailable' })
+  Promise.all([
+    ...Object.entries(selected).map(async ([name,route])=>{
+      try {
+        const reply=await Axios.get(route,{timeout:14000,maxRedirects:0,maxContentLength:3000000})
+        if (reply?.code!==200 || !reply.data) {
+          result.status[name]='service'
+          return
+        }
+        result[name]=project(name,reply.data)
+        result.status[name]='ok'
+      } catch(error) {
+        const code=String(error.code||'')
+        result.status[name]=/^[A-Z_]{2,30}$/.test(code)?code:'unavailable'
+      }
+    }),
+    preloadPromise
+  ]).then(()=>{
+    if (preloadFetchStatus==='ok' && preloadRaw && result.game?.game_latest_version) {
+      try {
+        const parsed=predownload.parsePredownloadTarget(
+          preloadRaw,
+          result.game.game_latest_version,
+          result.base?.preload_desc || ''
+        )
+        if (parsed) {
+          result.preload=parsed
+          result.status.preload='ok'
+        } else {
+          const disabled=[preloadRaw.is_online,preloadRaw.is_effective,preloadRaw.is_preload].some(v=>v===0 || v===false)
+          const version=preloadRaw.game_latest_version
+          const released=typeof version==='string' && /^\d+(\.\d+){1,3}$/.test(version) &&
+            predownload.versionCompare(version,result.game.game_latest_version)<=0
+          result.status.preload=disabled || released ? 'none' : 'invalid'
+        }
+      } catch (_) {
+        result.status.preload='invalid'
+      }
+    } else if (preloadFetchStatus==='ok' && !result.game?.game_latest_version) {
+      result.status.preload='unavailable'
+    } else {
+      result.status.preload=preloadFetchStatus
     }
-  })).then(finish)
+    finish()
+  })
 })()

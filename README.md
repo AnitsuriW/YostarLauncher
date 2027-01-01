@@ -24,14 +24,14 @@
 
 ## 快速安装
 
-环境要求：**Windows 11 x64**、**Python 3**（在终端运行 `python --version` 可正常输出版本号），以及系统自带的 **.NET Framework 4.x**、**Microsoft Edge WebView2 Runtime** 和 **PowerShell**（Windows PowerShell 5.1 或 PowerShell 7）。
+环境要求：**Windows 11 x64**，以及系统自带的 **.NET Framework 4.x**、**Microsoft Edge WebView2 Runtime** 和 **PowerShell**（Windows PowerShell 5.1 或 PowerShell 7）。**Python 3**（及 Logo 自动识别所需的 OpenCV / NumPy）为可选环境——若未检测到，程序会自动从官方源下载便携版 Python 3.12 与最小化 `opencv-python-headless` / `numpy` 依赖（均经 SHA-256 校验）并解压至 `runtime/python/`，不修改系统环境、注册表或 PATH。
 
-### 1. 并列放置原版启动器与发布包
+### 1. 解压并打开启动器
 
-1. 先安装至少一款仍受支持的日服官方 PC 启动器。
-2. 前往 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases)，在 **Assets** 中下载 `YostarLauncher-v<版本号>.zip`（内含 `Yostar Launcher.exe`），解压到可写的 `YostarLauncher` 文件夹。
+1. 前往 [GitHub Releases](https://github.com/AnitsuriW/YostarLauncher/releases)，在 **Assets** 中下载 `YostarLauncher-v<版本号>.zip`，解压到可写的 `YostarLauncher` 文件夹。
    > 若下载的是 GitHub 自动生成的 `Source code` 源码包，请改按[从源码构建](#从源码构建)步骤操作。
-3. 将 `YostarLauncher` 与各游戏的官方启动器目录放在**同一父目录**下，并保留所使用的官方启动器文件夹（以《明日方舟》为例）：
+2. 保留随包的 DLL 和子目录，双击 **Yostar Launcher.exe**。即使电脑上没有官方启动器，也可以直接打开。选择游戏，点击右下角的 **下载启动器**，等待安装包通过 SHA-512 校验后按提示安装。
+3. 将官方启动器与 `YostarLauncher` 放在**同一父目录**下。已有官方启动器可直接使用，请保留其目录。以《明日方舟》为例。
 
 ```text
 D:\YostarGames\
@@ -49,20 +49,20 @@ D:\YostarGames\
 | 雀魂 | 雀魂 -じゃんたま- | `MajSoul_JP_Gamelauncher` | — |
 | 蓝色星原：旅遥 | アズールプロミリア | `AZUPRO_JP_Gamelauncher` | 游戏窗口只读 OCR / 截图导入 |
 
-### 2. 初始化并启动
+### 2. 等待初始化并安装游戏
 
-在解压后的 `YostarLauncher` 目录打开终端（PowerShell），运行：
+首次识别到安装完成的官方启动器时，程序会自动运行随包的 `scripts/setup.ps1 -UseBundledLauncher`，生成本机的 `runtime/` 和 `providers/`。若系统未安装 Python 3（或仅有微软商店空占位），会自动从 python.org 下载并校验便携版 Python 3.12 放入 `runtime/python/`（无需管理员权限，也不改动系统 PATH）。
+
+如果初始化文件缺失，点击弹窗中的 **GitHub 链接**或**下载并运行**，程序会从与当前版本对应的仓库提交下载缺失文件，通过 SHA-256 校验后再执行。取消后可点击**安装**重试。
+
+- 若要下载新游戏，点击**安装**，确认游戏目录和可用空间。悬停可查看下载速度和剩余时间，点击可暂停或继续。
+- 若已有游戏，点击左下角四格菜单 → **选择游戏目录**，选中同时包含游戏主程序与 `game-launcher-config.json` 的文件夹。
+
+如果移动过目录，需要手动重新生成组件，请先退出启动器，再在 `YostarLauncher` 目录打开 PowerShell 并运行以下命令。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -UseBundledLauncher
 ```
-
-脚本会读取同级目录中的官方启动器以生成本机 `runtime/` 与 `providers/` 组件，自动跳过未安装或已停止支持的游戏。**首次使用、移动启动器目录或新增某款官方启动器后，均需运行一次**（初始化期间请保持联网，以便按需补齐运行依赖）。
-
-完成后双击 **Yostar Launcher.exe** 启动（请保留主程序同级的 DLL 与子目录）：
-
-- **关联已安装的游戏**：点击左下角四格菜单 → **选择游戏目录**，选中同时包含游戏主程序与 `game-launcher-config.json` 的文件夹。
-- **下载新游戏与官方启动器**：若某款游戏尚未安装官方启动器，可直接点击右下角 **下载启动器** 自动获取悠星官方 `latest.yml` 最新安装包（通过 SHA-512 校验），安装完成后将自动识别并准备本地同步组件；随后点击 **安装**，在深色安装弹窗中确认自动附带的游戏目录名与磁盘可用空间即可开始下载（鼠标悬停按钮可查看实时速率、体积与剩余时间，点击可暂停/继续）。
 
 ## Yostar ID 与充值
 

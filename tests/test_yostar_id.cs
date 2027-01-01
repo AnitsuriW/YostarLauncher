@@ -185,8 +185,211 @@ namespace YostarDesktop {
         await CheckGameSunset();
         await CheckSelfUpdater();
         await CheckOfficialLauncherDownload();
+        await CheckLauncherSetup();
         CheckInstallDialogAndButtons();
         await CheckUninstallSafetyAndFlow();
+        CheckProviderFreshness();
+        CheckPredownloadStateAndCache();
+    }
+
+    internal static void CheckDownloads(){
+        CheckTransferProgress();
+        CheckProviderFreshness();
+        CheckPredownloadStateAndCache();
+        string a=Guid.NewGuid().ToString("N"),b=Guid.NewGuid().ToString("N");
+        using(var formal=new DownloadCoordinator(a,false,Environment.CurrentDirectory))
+        using(var preload=new DownloadCoordinator(b,true,Environment.CurrentDirectory)){
+            var start=new ProcessStartInfo("node","tests/test_download_coordinator.js "+a+" "+b){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+            using(var proc=Process.Start(start)){
+                if(!proc.WaitForExit(20000)){proc.Kill();throw new Exception("Coordinator timed out");}
+                if(proc.ExitCode!=0)throw new Exception(proc.StandardError.ReadToEnd());
+            }
+        }
+    }
+
+    static void CheckPredownloadStateAndCache(){
+        string dirName=PredownloadStore.CacheDirName("1.1.0","prod/AZUPRO_JP/1.1.0");
+        string expectedHex;
+        using(var sha=System.Security.Cryptography.SHA256.Create()){
+            var bytes=sha.ComputeHash(Encoding.UTF8.GetBytes("1.1.0\0prod/AZUPRO_JP/1.1.0"));
+            expectedHex=BitConverter.ToString(bytes).Replace("-","").ToLowerInvariant().Substring(0,16);
+        }
+        if(dirName!="v-1.1.0-"+expectedHex)
+            throw new Exception("Unexpected Predownload CacheDirName: "+dirName);
+        if(PredownloadStore.ClampSpeedLimit(0)!=1 || PredownloadStore.ClampSpeedLimit(500000)!=99999 || PredownloadStore.ClampSpeedLimit(2048)!=2048)
+            throw new Exception("ClampSpeedLimit bounds check failed");
+
+        string tmpRoot=Path.Combine(Path.GetTempPath(),Path.GetRandomFileName());
+        try{
+            string gameDir=Path.Combine(tmpRoot,"AZUPRO_JP");
+            Directory.CreateDirectory(gameDir);
+            var rec=new PredownloadGameRecord();
+            if(!PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Fresh target should auto-prompt");
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0","1.1.0"))
+                throw new Exception("Already prompted in session must not re-prompt");
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.5",null))
+                throw new Exception("Force update must suppress predownload prompt");
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.0.2","prod/1.0.2","1.0.2","1.0.0",null))
+                throw new Exception("Target <= local must not prompt");
+
+            rec.SetIgnored("1.1.0",true);
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Ignored version must not prompt");
+            rec.SetIgnored("1.1.0",false);
+
+            rec.MarkStarted("1.1.0");
+            string cacheDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","prod/1.1.0");
+            Directory.CreateDirectory(cacheDir);
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Started version with existing cache must not auto-prompt");
+
+            if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0") || !Directory.Exists(cacheDir))
+                throw new Exception("Unowned cache without game ID must be preserved");
+            Directory.Delete(cacheDir,false);
+            if(!PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Started version with missing cache dir should recover prompt");
+
+            rec.completedVersion="1.1.0";
+            rec.completedBasis="prod/1.1.0";
+            if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Completed version must not auto-prompt");
+
+            rec.UnmarkStarted("1.1.0");
+            rec.completedVersion=null;
+            if(!PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
+                throw new Exception("Cancelled version should re-prompt");
+
+            string cfgFile=Path.Combine(tmpRoot,"predownload.json");
+            var cfg=new PredownloadConfig{speedLimitEnabled=true,speedLimitKb=4096};
+            cfg.games["AZUPRO_JP"]=rec;
+            PredownloadStore.Save(cfg,cfgFile);
+            var reloaded=PredownloadStore.Load(cfgFile);
+            if(!reloaded.speedLimitEnabled || reloaded.speedLimitKb!=4096 || !reloaded.games.ContainsKey("AZUPRO_JP"))
+                throw new Exception("PredownloadConfig round-trip failed");
+            // Unowned cache without meta.json must be preserved.
+            string oldBasisDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","basis-a");
+            Directory.CreateDirectory(oldBasisDir);
+            if(PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || !Directory.Exists(oldBasisDir))
+                throw new Exception("CleanupSupersededCache must preserve cache without meta.json");
+            // Same-version different-basis owned cache cleanup should delete old basis dir.
+            File.WriteAllText(Path.Combine(oldBasisDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.1.0\",\"basis\":\"basis-a\"}");
+            if(!PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || Directory.Exists(oldBasisDir))
+                throw new Exception("CleanupSupersededCache failed to delete old basis cache");
+            // Ownership mismatch in meta.json must block deletion.
+            string foreignDir=PredownloadStore.CacheVersionDir(gameDir,"1.2.0","basis-x");
+            Directory.CreateDirectory(foreignDir);
+            File.WriteAllText(Path.Combine(foreignDir,"meta.json"),"{\"id\":\"OTHER_GAME\",\"version\":\"1.2.0\",\"basis\":\"basis-x\"}");
+            if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.2.0","basis-x","AZUPRO_JP") || !Directory.Exists(foreignDir))
+                throw new Exception("DeleteCacheVersionSafe deleted cache owned by another game");
+            File.WriteAllText(Path.Combine(foreignDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.2.0\",\"basis\":\"basis-x\"}");
+            if(!PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.2.0","basis-x","AZUPRO_JP") || Directory.Exists(foreignDir))
+                throw new Exception("DeleteCacheVersionSafe failed to delete owned cache");
+            Directory.CreateDirectory(Path.Combine(cacheDir,"data"));
+            Store.Save(Path.Combine(cacheDir,"meta.json"),new{id="AZUPRO_JP",version="1.1.0",basis="prod/1.1.0",
+                manifestHash="abc",trustedPartials=new Dictionary<string,string>{{"owned.bin","abc"}}});
+            string owned=Path.Combine(cacheDir,"data","owned.bin.tmp"), unknown=Path.Combine(cacheDir,"data","notes.tmp");
+            File.WriteAllText(owned,"owned");
+            File.WriteAllText(unknown,"keep");
+            if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0","AZUPRO_JP") ||
+               File.Exists(owned) || File.ReadAllText(unknown)!="keep")
+                throw new Exception("Mixed cache cleanup must preserve unregistered files");
+            // Diagnostic sanitization redacts user profile path and query strings.
+            string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string sanitized=DownloadDiagnostics.Sanitize("err at "+home+"\\secret https://cdn.example.com/a.bin?token=xyz123&sig=abc");
+            if(sanitized.IndexOf("token=xyz123",StringComparison.OrdinalIgnoreCase)>=0 ||
+               (!String.IsNullOrEmpty(home) && sanitized.IndexOf(home,StringComparison.OrdinalIgnoreCase)>=0))
+                throw new Exception("DownloadDiagnostics.Sanitize leaked sensitive data: "+sanitized);
+            sanitized=DownloadDiagnostics.Sanitize(@"token=secret1 account=secret2 Bearer secret3 D:\games\private");
+            if(sanitized.Contains("secret") || sanitized.Contains("private"))
+                throw new Exception("Download diagnostic contains credentials or a full path");
+            // Directory lock prevents concurrent acquisition on normalized path.
+            string oldProfile=Store.Profile;
+            Store.Profile=tmpRoot;
+            try{
+                using(var lk1=Store.AcquireDirectoryLock(gameDir)){
+                    if(lk1==null)throw new Exception("First AcquireDirectoryLock failed");
+                    var lk2=Store.AcquireDirectoryLock(gameDir+"\\");
+                    if(lk2!=null){lk2.Dispose();throw new Exception("Second AcquireDirectoryLock should have failed");}
+                }
+                using(var lk3=Store.AcquireDirectoryLock(gameDir)){
+                    if(lk3==null)throw new Exception("AcquireDirectoryLock after dispose failed");
+                }
+            }finally{Store.Profile=oldProfile;}
+            PredownloadStore.Load();
+        }finally{
+            try{if(Directory.Exists(tmpRoot))Directory.Delete(tmpRoot,true);}catch{}
+        }
+    }
+
+    static void CheckProviderFreshness(){
+        string expectedHash=Store.ComputeProviderScriptHash(Store.Root);
+        if(String.IsNullOrEmpty(expectedHash) || expectedHash.Length!=64 ||
+           !expectedHash.All(c=>(c>='0' && c<='9') || (c>='a' && c<='f')))
+            throw new Exception("ComputeProviderScriptHash returned invalid SHA-256 hex: "+expectedHash);
+        string tmpDir=Path.Combine(Path.GetTempPath(),"yostar-provider-test-"+Guid.NewGuid().ToString("N"));
+        try{
+            Directory.CreateDirectory(tmpDir);
+            string asarPath=Path.Combine(tmpDir,"app.asar");
+            string displayPath=Path.Combine(tmpDir,"display.js");
+            string pkgPath=Path.Combine(tmpDir,"package.json");
+            File.WriteAllBytes(asarPath,new byte[]{1,2,3,4,5,6,7,8});
+            File.WriteAllText(displayPath,"// display");
+            foreach(string req in new[]{"index.js","download-core.js","install.js","predownload.js"})
+                File.WriteAllText(Path.Combine(tmpDir,req),"// "+req);
+            var asarInfo=new FileInfo(asarPath);
+            long mtime=(long)Math.Floor((asarInfo.LastWriteTimeUtc-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds);
+
+            Store.Save(pkgPath,new{name="test",version="1.9.2",main="out/main/index.js"});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Legacy package.json without yostarProvider must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion-1,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=expectedHash}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched provider schema must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length+1,sourceMtime=mtime,scriptHash=expectedHash}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched sourceSize must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime-1,scriptHash=expectedHash}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched sourceMtime must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=new string('0',64)}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Mismatched scriptHash must be stale");
+
+            Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=expectedHash,
+                chunks=new[]{"chunk.js"}}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Missing provider chunk must prevent use");
+            File.WriteAllText(Path.Combine(tmpDir,"chunk.js"),"// chunk");
+            if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Fresh matching provider metadata should be up to date");
+            File.WriteAllText(pkgPath+".new","pending");
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Pending provider switch must prevent use");
+            File.Delete(pkgPath+".new");
+
+            foreach(string req in new[]{"index.js","download-core.js","install.js","predownload.js"}){
+                string reqPath=Path.Combine(tmpDir,req);
+                File.Delete(reqPath);
+                if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                    throw new Exception("Provider missing "+req+" must be stale");
+                File.WriteAllText(reqPath,"// "+req);
+                if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                    throw new Exception("Restored provider after "+req+" should be up to date");
+            }
+        }finally{
+            try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch{}
+        }
     }
 
     static void CheckStellaOcrAndStore(){
@@ -368,6 +571,9 @@ namespace YostarDesktop {
            !AzuproOcr.ParseLeveledPair("Page1ー/14",false,true,true,out pg,out tot) || pg!=11 || tot!=14 ||
            !AzuproOcr.ParseLeveledPair("Page8/J4",false,false,true,out pg,out tot) || pg!=8 || tot!=14 ||
            !AzuproOcr.ParseLeveledPair("Page]/12",true,false,true,out pg,out tot) || pg!=1 || tot!=12 ||
+           !AzuproOcr.ParseLeveledPair("Page3/i2",false,false,true,out pg,out tot) || pg!=3 || tot!=12 ||
+           !AzuproOcr.ParseLeveledPair("Page5／i2",false,false,true,out pg,out tot) || pg!=5 || tot!=12 ||
+           AzuproOcr.ParseLeveledPair("Page23/3",false,true,true,out pg,out tot) ||
            AzuproOcr.ParseLeveledPair("Page1/14",false,true,true,out pg,out tot) ||
            AzuproOcr.ParseLeveledPair("Page1/1",false,false,true,out pg,out tot))
             throw new Exception("Azupro ParseLeveledPair normalization or width guard failed");
@@ -414,6 +620,20 @@ namespace YostarDesktop {
         tracker.Update(t3,3.0);
         if(t3.total!=1073741824L || t3.received!=1073741824L || t3.percent!=100 || t3.Ratio!=1.0 || t3.BytesPerSec!=0.0)
             throw new Exception("Installing state transition failed");
+        var partial=new Transfer{state="downloading",received=60,total=100,networkBytes=0};
+        tracker.Update(partial,4);
+        partial.received=90;
+        partial.networkBytes=10;
+        tracker.Update(partial,5);
+        if(partial.BytesPerSec!=10)throw new Exception("Cached bytes counted as network input");
+        partial.received=80;
+        partial.networkBytes=20;
+        tracker.Update(partial,6);
+        if(partial.BytesPerSec!=0)throw new Exception("Rollback kept stale speed");
+        partial.appliedLimitSeq=1;
+        partial.networkBytes=30;
+        tracker.Update(partial,7);
+        if(partial.BytesPerSec!=0)throw new Exception("Limit change kept stale speed");
     }
 
     sealed class SlowCancelStream : Stream {
@@ -590,6 +810,194 @@ namespace YostarDesktop {
         }
     }
 
+    static async Task CheckLauncherSetup(){
+        var setup=new LauncherSetup();
+        var pending=new TaskCompletionSource<bool>();
+        int starts=0;
+        Func<Task<bool>> start=()=>{starts++;return pending.Task;};
+        var first=setup.EnsureAsync(false,start);
+        if(!setup.Busy || first!=setup.EnsureAsync(true,start) || starts!=1)
+            throw new Exception("Concurrent setup was not coalesced");
+        pending.SetResult(false);
+        if(await setup.EnsureAsync(false,start) || setup.Busy || starts!=1)
+            throw new Exception("A cancelled setup was retried automatically");
+        if(!await setup.EnsureAsync(true,()=>Task.FromResult(true)))
+            throw new Exception("Explicit setup retry was blocked");
+
+        string root=Path.Combine(Store.Root,"work","yostar-id-tests","setup-"+Guid.NewGuid().ToString("N"));
+        string script=Path.Combine(root,"scripts","setup.ps1");
+        string url=LauncherSetup.DownloadUrl("setup.ps1");
+        if(!url.StartsWith("https://raw.githubusercontent.com/AnitsuriW/YostarLauncher/") ||
+           !url.EndsWith("/scripts/setup.ps1"))throw new Exception("Unexpected setup URL");
+        Func<string,Task<bool>> consent=link=>Task.FromResult(link==url);
+        Func<string,Task<byte[]>> fetch=link=>{
+            var file=link.Substring(link.IndexOf("/scripts/",StringComparison.Ordinal)+1);
+            return Task.FromResult(Encoding.UTF8.GetBytes(File.ReadAllText(Path.Combine(Store.Root,file)).Replace("\r\n","\n")));
+        };
+        try{
+            if(await LauncherSetup.EnsureScriptsAsync(root,l=>Task.FromResult(false),l=>{throw new Exception("Unapproved download");}) ||
+               Directory.Exists(root))throw new Exception("Cancellation changed files");
+            try{
+                await LauncherSetup.EnsureScriptsAsync(root,consent,l=>Task.FromResult(Encoding.UTF8.GetBytes("wrong")));
+                throw new Exception("Accepted a mismatched download");
+            }catch(InvalidDataException){}
+            if(File.Exists(script))throw new Exception("Invalid script was saved");
+            if(!await LauncherSetup.EnsureScriptsAsync(root,consent,fetch) || !File.Exists(script))
+                throw new Exception("Could not restore missing setup files");
+            Func<string,Task<bool>> noPrompt=l=>{throw new Exception("Unnecessary download prompt");};
+            if(!await LauncherSetup.EnsureScriptsAsync(root,noPrompt,fetch))
+                throw new Exception("Bundled setup files not recognized");
+            File.WriteAllText(script,"edited");
+            try{
+                await LauncherSetup.EnsureScriptsAsync(root,noPrompt,fetch);
+                throw new Exception("Accepted an altered local script");
+            }catch(InvalidDataException){}
+            if(File.ReadAllText(script)!="edited")throw new Exception("Overwrote a local change");
+
+            // Portable Python detection & fallback tests
+            string pyRoot=Path.Combine(root,"py-test");
+            string fakeSysPy=Path.Combine(pyRoot,"sys","python.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(fakeSysPy));
+            File.WriteAllText(fakeSysPy,"fake");
+            string foundSys=await LauncherSetup.EnsurePythonAsync(
+                pyRoot,
+                u=>{throw new Exception("Should not download when system Python exists");},
+                ()=>fakeSysPy,
+                null,
+                p=>String.Equals(p,fakeSysPy,StringComparison.OrdinalIgnoreCase));
+            if(foundSys!=fakeSysPy)throw new Exception("Did not prefer system Python");
+
+            // Build synthetic zip with python.exe and zip-slip zip
+            byte[] validZip;
+            using(var ms=new MemoryStream()){
+                using(var zip=new ZipArchive(ms,ZipArchiveMode.Create,true)){
+                    var entry=zip.CreateEntry("python.exe");
+                    using(var s=entry.Open()){
+                        var data=Encoding.UTF8.GetBytes("portable");
+                        s.Write(data,0,data.Length);
+                    }
+                }
+                validZip=ms.ToArray();
+            }
+            string validSha;
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                validSha=BitConverter.ToString(sha.ComputeHash(validZip)).Replace("-","").ToLowerInvariant();
+
+            byte[] slipZip;
+            using(var ms=new MemoryStream()){
+                using(var zip=new ZipArchive(ms,ZipArchiveMode.Create,true)){
+                    var entry=zip.CreateEntry("../escape.txt");
+                    using(var s=entry.Open()){
+                        var data=Encoding.UTF8.GetBytes("bad");
+                        s.Write(data,0,data.Length);
+                    }
+                }
+                slipZip=ms.ToArray();
+            }
+            string slipSha;
+            using(var sha=System.Security.Cryptography.SHA256.Create())
+                slipSha=BitConverter.ToString(sha.ComputeHash(slipZip)).Replace("-","").ToLowerInvariant();
+
+            Func<string,bool> portableCheck=p=>File.Exists(p) && File.ReadAllText(p)=="portable";
+            try{
+                await LauncherSetup.EnsurePythonAsync(pyRoot,u=>Task.FromResult(Encoding.UTF8.GetBytes("bad")),()=>null,validSha,portableCheck);
+                throw new Exception("Accepted mismatched Python SHA-256");
+            }catch(InvalidDataException){}
+            if(Directory.Exists(LauncherSetup.PortablePythonDir(pyRoot)))
+                throw new Exception("Created portable Python dir on bad checksum");
+
+            try{
+                await LauncherSetup.EnsurePythonAsync(pyRoot,u=>Task.FromResult(slipZip),()=>null,slipSha,portableCheck);
+                throw new Exception("Accepted zip-slip archive");
+            }catch(InvalidDataException){}
+            if(File.Exists(Path.Combine(pyRoot,"runtime","escape.txt")))
+                throw new Exception("Zip-slip wrote outside target directory");
+
+            int downloads=0;
+            string installed=await LauncherSetup.EnsurePythonAsync(
+                pyRoot,
+                u=>{downloads++;return Task.FromResult(validZip);},
+                ()=>null,
+                validSha,
+                portableCheck);
+            string expectedExe=LauncherSetup.PortablePythonExe(pyRoot);
+            if(downloads!=1 || !String.Equals(installed,expectedExe,StringComparison.OrdinalIgnoreCase) || !File.Exists(expectedExe))
+                throw new Exception("Did not extract portable Python cleanly");
+
+            string reused=await LauncherSetup.EnsurePythonAsync(
+                pyRoot,
+                u=>{downloads++;return Task.FromResult(validZip);},
+                ()=>null,
+                validSha,
+                portableCheck);
+            if(downloads!=1 || !String.Equals(reused,expectedExe,StringComparison.OrdinalIgnoreCase))
+                throw new Exception("Did not reuse existing portable Python");
+
+            // Minimal portable OpenCV + NumPy wheel tests
+            string cvRoot=Path.Combine(root,"cv-test");
+            string existingCv=await LauncherSetup.EnsureOpenCvPythonAsync(
+                cvRoot,
+                u=>{throw new Exception("Should not download when OpenCV Python exists");},
+                ()=>fakeSysPy,
+                portableCheck,
+                p=>String.Equals(p,fakeSysPy,StringComparison.OrdinalIgnoreCase));
+            if(existingCv!=fakeSysPy)throw new Exception("Did not reuse existing OpenCV Python");
+
+            Func<Dictionary<string,string>,byte[]> makeZip=entries=>{
+                using(var ms=new MemoryStream()){
+                    using(var zip=new ZipArchive(ms,ZipArchiveMode.Create,true)){
+                        foreach(var kv in entries){
+                            var e=zip.CreateEntry(kv.Key);
+                            using(var s=e.Open()){
+                                var data=Encoding.UTF8.GetBytes(kv.Value);
+                                s.Write(data,0,data.Length);
+                            }
+                        }
+                    }
+                    return ms.ToArray();
+                }
+            };
+            Func<byte[],string> shaHex=bytes=>{
+                using(var sha=System.Security.Cryptography.SHA256.Create())
+                    return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+            };
+            var cvPyZip=makeZip(new Dictionary<string,string>{{"python.exe","portable"},{"python312._pth","python312.zip\n.\n"}});
+            var numpyWhl=makeZip(new Dictionary<string,string>{{"numpy/__init__.py",""},{"numpy-2.2.6.dist-info/METADATA","x"}});
+            var openCvWhl=makeZip(new Dictionary<string,string>{{"cv2/__init__.py",""},{"opencv_python_headless-4.12.0.88.dist-info/METADATA","y"}});
+            string cvPySha=shaHex(cvPyZip),npSha=shaHex(numpyWhl),cvSha=shaHex(openCvWhl);
+            string cvPyDir=LauncherSetup.PortablePythonDir(cvRoot);
+            string cvSite=Path.Combine(cvPyDir,"site-packages");
+            Func<string,bool> cvCheck=p=>File.Exists(p) && File.Exists(Path.Combine(cvSite,"numpy","__init__.py")) && File.Exists(Path.Combine(cvSite,"cv2","__init__.py"));
+            try{
+                await LauncherSetup.EnsureOpenCvPythonAsync(
+                    cvRoot,
+                    u=>Task.FromResult(u==LauncherSetup.PortablePythonUrl?cvPyZip:Encoding.UTF8.GetBytes("bad")),
+                    ()=>null,portableCheck,cvCheck,cvPySha,npSha,cvSha);
+                throw new Exception("Accepted mismatched wheel SHA-256");
+            }catch(InvalidDataException){}
+            if(Directory.Exists(cvSite))throw new Exception("Created site-packages on bad wheel checksum");
+
+            int cvDownloads=0;
+            Func<string,Task<byte[]>> cvFetch=u=>{
+                cvDownloads++;
+                if(u==LauncherSetup.PortablePythonUrl)return Task.FromResult(cvPyZip);
+                if(u==LauncherSetup.NumpyWheelUrl)return Task.FromResult(numpyWhl);
+                return Task.FromResult(openCvWhl);
+            };
+            string cvExe=await LauncherSetup.EnsureOpenCvPythonAsync(cvRoot,cvFetch,()=>null,portableCheck,cvCheck,cvPySha,npSha,cvSha);
+            string expectedCvExe=LauncherSetup.PortablePythonExe(cvRoot);
+            if(!String.Equals(cvExe,expectedCvExe,StringComparison.OrdinalIgnoreCase) || cvDownloads!=2)
+                throw new Exception("Did not install portable OpenCV wheels cleanly");
+            if(Directory.GetDirectories(cvSite,"*.dist-info").Length!=0)
+                throw new Exception("Did not strip .dist-info metadata from minimal site-packages");
+            if(!File.ReadAllText(Path.Combine(cvPyDir,"python312._pth")).Contains("site-packages"))
+                throw new Exception("Did not enable site-packages in python312._pth");
+            string cvReused=await LauncherSetup.EnsureOpenCvPythonAsync(cvRoot,cvFetch,()=>null,portableCheck,cvCheck,cvPySha,npSha,cvSha);
+            if(cvReused!=expectedCvExe || cvDownloads!=2)
+                throw new Exception("Did not reuse installed portable OpenCV");
+        }finally{if(Directory.Exists(root))Directory.Delete(root,true);}
+    }
+
     static void CheckInstallDialogAndButtons(){
         string arkDict=Path.Combine(Store.Root,"dicts","arknights-i18n.json");
         if(!File.Exists(arkDict) || OperatorName.Load(arkDict).Count<400)
@@ -690,12 +1098,27 @@ namespace YostarDesktop {
             if(!Store.IsSafeGameUninstallFolder(fakeGameDir,fakeGame))
                 throw new Exception("IsSafeGameUninstallFolder rejected valid fake game folder");
 
+            File.SetAttributes(fakeGameDir,FileAttributes.ReadOnly|FileAttributes.Directory);
             await Store.UninstallGameAsync(fakeGame);
             if(Directory.Exists(fakeGameDir))
-                throw new Exception("UninstallGameAsync failed to delete fake game directory");
+                throw new Exception("UninstallGameAsync failed to delete read-only fake game directory");
+
+            var gamesCfg=Store.Read<Game[]>(Path.Combine(Store.Root,"config","games.json"));
+            foreach(var g in gamesCfg){
+                if(!g.HasOfficialLauncher)continue;
+                var psi=Store.ResolveOfficialUninstaller(g);
+                if(psi!=null && String.Equals(psi.WorkingDirectory.TrimEnd('\\','/'),g.LauncherFolder.TrimEnd('\\','/'),StringComparison.OrdinalIgnoreCase))
+                    throw new Exception("Official uninstaller WorkingDirectory still points at LauncherFolder: "+g.id);
+            }
 
             string fakeUninst=Path.Combine(fakeLauncherDir,"Uninstall FakeGame_JP_Gamelauncher.exe");
             File.WriteAllText(fakeUninst,"stub");
+            if(Store.TryDeleteEmptyLauncherFolder(fakeLauncherDir) || !File.Exists(fakeUninst))
+                throw new Exception("TryDeleteEmptyLauncherFolder deleted a non-empty folder");
+            File.Delete(fakeUninst);
+            Directory.CreateDirectory(Path.Combine(fakeLauncherDir,"resources"));
+            if(!Store.TryDeleteEmptyLauncherFolder(fakeLauncherDir) || Directory.Exists(fakeLauncherDir))
+                throw new Exception("TryDeleteEmptyLauncherFolder failed to remove empty launcher shell");
             string providerId=Path.GetFileName(fakeProviderDir);
             Store.CleanupProvider(new Game{id=providerId});
             if(Directory.Exists(fakeProviderDir))
@@ -1614,6 +2037,14 @@ namespace YostarDesktop {
         string work=Path.Combine(Store.Root,"work","yostar-id-tests");
         Directory.CreateDirectory(work);
         string log=Path.Combine(work,"result.txt");
+        if(Array.IndexOf(Environment.GetCommandLineArgs(),"--download-only")>=0){
+            try{
+                Store.Profile=Path.Combine(work,"download-profile");
+                Desktop.CheckDownloads();
+                File.WriteAllText(log,"OK");
+                return 0;
+            }catch(Exception ex){File.WriteAllText(log,ex.ToString());return 1;}
+        }
         File.WriteAllText(log,"Starting");
         var app=new Application();
         var owner=new Window{Width=1000,Height=620,WindowStyle=WindowStyle.None,AllowsTransparency=true,

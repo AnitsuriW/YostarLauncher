@@ -19,8 +19,24 @@ namespace YostarDesktop {
             return BitConverter.ToString(hash.ComputeHash(input)).Replace("-","");
     }
     static string Quote(string s){return "\""+s+"\"";}
+    static string openCvPython;
+    static bool openCvInstallFailed;
+    static string ResolvePython(){
+        if(!String.IsNullOrEmpty(openCvPython) && File.Exists(openCvPython))return openCvPython;
+        string found=LauncherSetup.FindOpenCvPython(Store.Root);
+        if(!String.IsNullOrEmpty(found)){openCvPython=found;return found;}
+        if(!openCvInstallFailed && Store.Config!=null && Store.Config.online){
+            try{
+                found=LauncherSetup.EnsureOpenCvPythonAsync(Store.Root).GetAwaiter().GetResult();
+                if(!String.IsNullOrEmpty(found)){openCvPython=found;return found;}
+            }catch(Exception){openCvInstallFailed=true;}
+        }
+        return null;
+    }
     static string Python(string args,int timeout){
-        var start=new ProcessStartInfo("python.exe","-E -B "+args){
+        string exe=ResolvePython();
+        if(String.IsNullOrEmpty(exe))throw new FileNotFoundException("Python with OpenCV not found");
+        var start=new ProcessStartInfo(exe,"-E -B "+args){
             WorkingDirectory=Store.Root,UseShellExecute=false,CreateNoWindow=true,
             RedirectStandardOutput=true,RedirectStandardError=true
         };
