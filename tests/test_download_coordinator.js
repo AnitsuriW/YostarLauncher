@@ -35,8 +35,34 @@ async function main() {
   await space(formal,0)
   await space(pre,amount)
   await space(pre,0)
+  // Exercise the production queue on both channels. Hold the first six
+  // transports until both workers have been admitted, independent of timing.
+  let peak=0, unblock
+  const barrierReady = new Promise(resolve=>{unblock=resolve})
+  const inflight=[0,0], finished=[0,0]
+  const run=(channel,i)=>core.runDownloadQueue({
+    tasks:Array.from({length:12},(_,n)=>({name:'task'+n})),
+    hosts:['https://worker'+i+'.invalid'],signal,session:{channel},
+    downloadTask:async()=>{
+      inflight[i]++
+      peak=Math.max(peak,inflight[0]+inflight[1])
+      assert(inflight[i]<=4 && peak<=6)
+      if(peak===6)unblock()
+      await barrierReady
+      await new Promise(resolve=>setTimeout(resolve,10))
+      inflight[i]--
+      finished[i]++
+      return {transferredBytes:1}
+    },
+    verifyTask:async()=>true
+  })
+  await Promise.all([run(formal,0),run(pre,1)])
+  assert.equal(peak,6)
+  assert.deepEqual(finished,[12,12])
+  formal.send({op:'restore',host:'restored',retryAfterMs:10000})
   const take = (worker, host) => worker.ask({op:'take',host,origins:['a','b']},signal)
   const first = await take(formal,'a')
+  assert((await take(pre,'restored')).waitMs>0)
   formal.release(first.id,{retryAfterMs:10000})
   const barrier = await take(formal,'b')
   assert.equal(barrier.waitMs,0)
