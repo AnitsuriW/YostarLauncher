@@ -423,6 +423,7 @@ async function install(job,api,report,signal,session) {
     const allowInsecure=typeof api.requestFn==='function'
     await core.runDownloadQueue({
       tasks:queue,
+      manifestHash,
       session,
       requestFn,
       hosts,
@@ -459,6 +460,7 @@ async function install(job,api,report,signal,session) {
           onProgress:count=>{
             const delta=count-task.received
             space.written(delta)
+            session.recovery?.progress(delta)
             received=Math.max(0,Math.min(total,received+delta))
             task.received=count
             emitProgress('downloading',false)
@@ -537,13 +539,13 @@ module.exports = async function run(file,output,api) {
   }
   let finalPayload=null
   try {
-    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller,job)
+    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller,job,file)
     finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
     const {reason,detail}=core.failureDetails(error,lastSnapshot.state)
     finalPayload=reason==='paused' || error.name==='AbortError'
       ? {state:'paused',percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
-      : {state:'error',reason,detail,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+      : {state:'error',reason,detail,exhausted:!!error.exhausted,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
   } finally {
     clearInterval(timer)
     reporter.stop()

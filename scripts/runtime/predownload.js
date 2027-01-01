@@ -582,6 +582,7 @@ async function execute(job, api, report, signal, limiter, session) {
 
   await core.runDownloadQueue({
     tasks: queue,
+    manifestHash,
     session,
     requestFn,
     hosts,
@@ -615,6 +616,7 @@ async function execute(job, api, report, signal, limiter, session) {
         count => {
           const delta = count - task.received
           space.written(delta)
+          session.recovery?.progress(delta)
           received = Math.max(0, Math.min(total, received + delta))
           task.received = count
           emitProgress('downloading', false)
@@ -730,7 +732,7 @@ async function run(file, output, api) {
 
   let finalPayload = null
   try {
-    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller, job)
+    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller, job, file)
     finalPayload = Object.assign({}, result, {runId, seq: reporter.getSeq() + 1})
   } catch (error) {
     if (error.name === 'AbortError' || error.message === 'paused') {
@@ -748,6 +750,7 @@ async function run(file, output, api) {
       finalPayload = {
         state: 'error',
         ...core.failureDetails(error, lastState.state),
+        exhausted: !!error.exhausted,
         version: lastState.version,
         basis: lastState.basis,
         runId,

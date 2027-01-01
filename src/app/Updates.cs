@@ -21,6 +21,7 @@ namespace YostarDesktop {
     public long? received,total;
     public Dictionary<string,string> status;
     public bool IsLauncherInstaller;
+    public bool exhausted;
     internal string PauseFile;
     internal CancellationTokenSource CancelSource;
     public double BytesPerSec;
@@ -540,6 +541,7 @@ namespace YostarDesktop {
         if(!String.IsNullOrEmpty(reason) && reason.StartsWith("startup:",StringComparison.Ordinal))
             return L.F("下载组件启动或运行异常（{0}），请重试","ダウンロードコンポーネント異常（{0}）。再試行してください。","Download component error ({0}). Please retry.",reason.Substring(8));
         switch(reason){
+            case "exhausted":return L.T("本轮重试次数已用完，断点已保留。再次点击重试可开启新一轮。","再試行回数の上限です。再試行で保存済みの位置から再開できます。","Retry limit reached. Retry to start a new round from saved progress.");
             case "receipt":return L.T("无法确认本次安装结果，请重新核验游戏文件。","インストール結果を確認できません。ファイルを再確認してください。","Installation result unknown. Verify the game files.");
             case "files":return L.T("游戏文件操作失败，请检查安装目录。","ゲームファイルの操作に失敗しました。","Game file operation failed. Check the installation folder.");
             case "space":return L.T("磁盘空间不足","ディスク容量が不足しています。","Insufficient disk space.");
@@ -576,7 +578,8 @@ namespace YostarDesktop {
             var start=Provider(g,profile,result);
             start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
             coordinator=new DownloadCoordinator(runId,false,g.Folder);
-            Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,protocol=DownloadCoordinator.Protocol,parent=Process.GetCurrentProcess().Id});
+            Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,protocol=DownloadCoordinator.Protocol,
+                retryRun=g.ExhaustedInstallRun,parent=Process.GetCurrentProcess().Id});
             g.Transfer=new Transfer{PauseFile=pause,runId=runId};
             var watch=Stopwatch.StartNew();
             var tracker=new TransferSpeedTracker();
@@ -617,6 +620,8 @@ namespace YostarDesktop {
                     finalResult=new Transfer{state="error",reason="receipt"};
             }
             LogTransferResult("formal",g.id,runId,finalResult,proc.ExitCode);
+            g.ExhaustedInstallRun=finalResult.exhausted?runId:null;
+            if(finalResult.exhausted && finalResult.reason=="network")finalResult.reason="exhausted";
             if(finalResult.state=="paused" && g.Transfer!=null)
                 g.LastTransfer=new Transfer{state="paused",percent=g.Transfer.percent,received=g.Transfer.received,total=g.Transfer.total};
             else if(finalResult.state=="done"){
@@ -760,6 +765,7 @@ namespace YostarDesktop {
             coordinator=new DownloadCoordinator(runId,true,g.Folder);
             Save(request,new{
                 mode="download",
+                retryRun=g.Predownload.ExhaustedRun,
                 protocol=DownloadCoordinator.Protocol,
                 g.id,
                 folder=g.Folder,
@@ -834,6 +840,8 @@ namespace YostarDesktop {
             if(finalResult.state=="done" && (finalResult.version!=target.version || finalResult.basis!=target.basis))
                 finalResult=new Transfer{state="error",reason="receipt"};
             LogTransferResult("predownload",g.id,runId,finalResult,proc.ExitCode);
+            g.Predownload.ExhaustedRun=finalResult.exhausted?runId:null;
+            if(finalResult.exhausted && finalResult.reason=="network")finalResult.reason="exhausted";
             if(finalResult.received.HasValue)g.Predownload.LastReceived=finalResult.received.Value;
             if(finalResult.total.HasValue)g.Predownload.LastTotal=finalResult.total.Value;
             returnResult=finalResult;

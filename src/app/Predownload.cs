@@ -57,6 +57,7 @@ namespace YostarDesktop {
  public sealed class PredownloadRuntime {
     public Transfer Transfer;
     public string LimitFile,RunId,PlanFolder;
+    public string ExhaustedRun;
     public string Status="idle";
     public string ErrorReason;
     public string ActiveVersion,ActiveBasis;
@@ -276,7 +277,7 @@ namespace YostarDesktop {
     public static string ErrorMessage(string reason){
         switch(reason){
             case "receipt":return L.T("无法确认预下载结果，请重新检查缓存。","事前ダウンロードのキャッシュを再確認してください。","Pre-download result unknown. Recheck the cache.");
-            case "files":case "size":case "manifest":return Store.InstallError(reason);
+            case "exhausted":case "files":case "size":case "manifest":return Store.InstallError(reason);
             case "space":return L.T("磁盘空间不足，无法预下载","ストレージの空き容量が不足しています","Not enough disk space for pre-download");
             case "network":return L.T("网络连接异常，请稍后重试","通信エラーが発生しました。しばらくしてからお試しください","Network error. Please try again later");
             case "unavailable":return L.T("当前预下载版本已失效，请重新检查更新","この事前ダウンロードバージョンは利用できなくなりました","This pre-download version is no longer available");

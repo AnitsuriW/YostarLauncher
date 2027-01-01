@@ -1745,6 +1745,34 @@ assert.deepEqual(attempts,['main','main','main','main','backup','backup','backup
 assert.equal(result.state,'done');
 """)
 
+    def test_persistent_attempts_waits_and_explicit_retry(self):
+        self.exercise("""
+const file=path.join(root,'job'), task={name:job.exe,totalAttempts:0};
+const open=(setup,hash='a')=>core.openRecovery(file,setup,hash,10);
+const a=open(job);
+for(let i=0;i<4;i++){a.reserve(task);task.totalAttempts++;}
+const other={...job,runId:'second'};
+assert.equal(open(other).used(task),4);
+assert.equal(open(other,'b').used(task),0);
+const b=open(other);
+b.block('https://main.invalid/path?secret=1',50000);
+b.block(null,70000);
+for(let i=4;i<10;i++){b.reserve(task);task.totalAttempts++;}
+b.save('exhausted');
+assert(!fs.readFileSync(b.file,'utf8').includes('secret'));
+assert.equal(open({...job,retryRun:'stale'}).used(task),10);
+const restarted=open({...other,retryRun:job.runId});
+assert.equal(restarted.used(task),10);
+restarted.save('exhausted');
+const explicit=open({...job,retryRun:other.runId});
+assert.equal(explicit.used(task),0);
+assert(explicit.delay()>60000);
+assert(explicit.delay('https://main.invalid')>40000);
+save(explicit.file,{schema:99});
+assert.throws(()=>open(job),/files/);
+assert.equal(read(explicit.file).schema,99);
+""")
+
     def test_cdn_order_resumes_from_request_count_and_stops_at_ten(self):
         self.exercise("""
 const seen=[], task={name:'Game.exe'};

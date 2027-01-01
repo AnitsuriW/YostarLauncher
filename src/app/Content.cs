@@ -80,6 +80,7 @@ namespace YostarDesktop {
     public Transfer Transfer;
     public Transfer LastTransfer;
     public bool LingeringInstall,PreparingInstall;
+    public string ExhaustedInstallRun;
     public PredownloadRuntime Predownload=new PredownloadRuntime();
     public bool HasActivePredownload {get{return Predownload!=null && Predownload.Active;}}
     public bool HasActiveWriter {get{return Installing || LingeringInstall || HasActivePredownload;}}
