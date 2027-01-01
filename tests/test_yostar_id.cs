@@ -558,6 +558,9 @@ namespace YostarDesktop {
            !AzuproOcr.ParseLeveledPair("Page1ー/14",false,true,true,out pg,out tot) || pg!=11 || tot!=14 ||
            !AzuproOcr.ParseLeveledPair("Page8/J4",false,false,true,out pg,out tot) || pg!=8 || tot!=14 ||
            !AzuproOcr.ParseLeveledPair("Page]/12",true,false,true,out pg,out tot) || pg!=1 || tot!=12 ||
+           !AzuproOcr.ParseLeveledPair("Page3/i2",false,false,true,out pg,out tot) || pg!=3 || tot!=12 ||
+           !AzuproOcr.ParseLeveledPair("Page5／i2",false,false,true,out pg,out tot) || pg!=5 || tot!=12 ||
+           AzuproOcr.ParseLeveledPair("Page23/3",false,true,true,out pg,out tot) ||
            AzuproOcr.ParseLeveledPair("Page1/14",false,true,true,out pg,out tot) ||
            AzuproOcr.ParseLeveledPair("Page1/1",false,false,true,out pg,out tot))
             throw new Exception("Azupro ParseLeveledPair normalization or width guard failed");
