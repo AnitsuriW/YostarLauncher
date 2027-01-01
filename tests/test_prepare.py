@@ -111,7 +111,7 @@ class PrepareTest(unittest.TestCase):
             prepare.build('AZUPRO_JP')
 
         for expected in ('types-111.js', 'constant-222.js', 'config-333.js', 'cache-3462a023.js', 'helper-999.js',
-                         'display.js', 'install.js', 'predownload.js', 'index.js'):
+                         'display.js', 'download-core.js', 'install.js', 'predownload.js', 'index.js'):
             self.assertTrue((main_dir / expected).is_file(), f'Missing {expected}')
         for unwanted in ('logReport-600fb64e.js', 'worker-6e1e7816.js', 'index-8754e1a9.js', 'old-chunk.js'):
             self.assertFalse((main_dir / unwanted).exists(), f'Unexpected {unwanted}')
@@ -127,6 +127,36 @@ class PrepareTest(unittest.TestCase):
         for name in ('display.js', 'cache-3462a023.js', 'helper-999.js'):
             content = (main_dir / name).read_text('utf-8')
             self.assertTrue(content.startswith(expected_prefix), f'{name} missing module.paths.unshift header')
+
+    def test_package_replace_failure_restores_matching_provider(self):
+        self.write_launcher('AZUPRO_JP', {
+            'out/main/index.js': make_synthetic_entry('const cache = require("./cache.js");\n'),
+            'out/main/types-111.js': 'exports.t = 1;',
+            'out/main/constant-222.js': 'exports.c = 2;',
+            'out/main/config-333.js': 'exports.g = 3;',
+            'out/main/cache.js': 'exports.ok = true;',
+            'out/main/index-worker.js': make_worker_chunk(),
+        })
+        app = self.root / 'providers/AZUPRO_JP/resources/app'
+        main = app / 'out/main'
+        replace = Path.replace
+
+        def interrupt(src, dst):
+            if src.name == 'package.json.new':
+                raise PermissionError('package busy')
+            return replace(src, dst)
+
+        with patch.object(prepare, 'ROOT', self.root):
+            prepare.build('AZUPRO_JP')
+            old = (app / 'package.json').read_bytes()
+            self.assertIn('cache.js', json.loads(old)['yostarProvider']['chunks'])
+            (main / 'marker').write_text('old')
+            with patch.object(Path, 'replace', interrupt), self.assertRaises(PermissionError):
+                prepare.build('AZUPRO_JP')
+            self.assertEqual((app / 'package.json').read_bytes(), old)
+            self.assertEqual((main / 'marker').read_text(), 'old')
+            prepare.build('AZUPRO_JP')
+            self.assertFalse((main / 'marker').exists())
 
     def test_missing_chunk_raises(self):
         self.write_launcher('AZUPRO_JP', {

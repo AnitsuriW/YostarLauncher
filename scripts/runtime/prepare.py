@@ -12,10 +12,10 @@ if _script_dir not in sys.path:
     sys.path.insert(0, _script_dir)
 from seed import Package, ROOT, retired_games
 
-PROVIDER_SCHEMA = 3
+PROVIDER_SCHEMA = 4
 FORBIDDEN = ('log.aliyuncs.com','/api/open/api/config','/api/launcher/advanced/config',
              'reportDeviceInfo','startThreads()', 'putLogs(', 'createWorkerLogReporter')
-SCRIPT_FILES = ('scripts/runtime/prepare.py', 'scripts/runtime/feed-main.js', 'scripts/runtime/install.js', 'scripts/runtime/predownload.js')
+SCRIPT_FILES = ('scripts/runtime/prepare.py', 'scripts/runtime/feed-main.js', 'scripts/runtime/download-core.js', 'scripts/runtime/install.js', 'scripts/runtime/predownload.js')
 
 def script_fingerprint(root=None):
     base = Path(root) if root is not None else ROOT
@@ -86,14 +86,43 @@ def metadata_writer(pkg, code):
     raise RuntimeError('Unsupported game metadata format')
 
 def build(tag):
+    # Both setup.ps1 and the desktop can prepare the same provider.
+    dest = ROOT/'providers'/tag
+    dest.mkdir(parents=True, exist_ok=True)
+    with (dest/'.prepare.lock').open('a+b') as lock:
+        if os.name == 'nt':
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        _build(tag, dest)
+
+def _build(tag, dest):
     original = ROOT.parent/(tag+'_Gamelauncher')/'resources/app.asar'
     pkg = Package(original)
     try:
         version = json.loads(pkg.read('package.json'))['version']
         runtime = ROOT/'runtime'
-        dest = ROOT/'providers'/tag
         app = dest/'resources/app'
         main = app/'out/main'
+        main_old = main.parent / 'main.old'
+        package = app/'package.json'
+        pkg_tmp = app/'package.json.new'
+        backup_dir = main.parent / 'main.rollback'
+        # The pending package stays present until both halves of the swap are ready.
+        if backup_dir.exists():
+            if pkg_tmp.exists() or not main.exists():
+                if main.exists():
+                    shutil.rmtree(main)
+                backup_dir.replace(main)
+            else:
+                shutil.rmtree(backup_dir)
+        pkg_tmp.unlink(missing_ok=True)
+        # Recover an interrupted previous swap BEFORE creating an empty main directory.
+        if main_old.exists() and not main.exists():
+            main_old.replace(main)
         main.mkdir(parents=True,exist_ok=True)
         (dest/'locales').mkdir(exist_ok=True)
         for f in runtime.iterdir():
@@ -127,30 +156,35 @@ def build(tag):
             raise RuntimeError('Unexpected telemetry code in display module: '+tag)
         dependency = 'module.paths.unshift('+json.dumps(str(original/'node_modules'))+');\n'
         chunks = collect_local_chunks(pkg, code, tag)
-        for old in main.rglob('*.js'):
-            old.unlink()
+        main_new = main.parent / 'main.new'
+        if main_new.exists(): shutil.rmtree(main_new)
+        main_new.mkdir(parents=True, exist_ok=True)
         for rel, raw in chunks.items():
-            target = main / rel
+            target = main_new / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(dependency + raw.decode('utf-8'), 'utf8')
         tail = (ROOT/'scripts/runtime/feed-main.js').read_text('utf8')
         writer = metadata_writer(pkg,code)
-        shutil.copyfile(ROOT/'scripts/runtime/install.js',main/'install.js')
-        shutil.copyfile(ROOT/'scripts/runtime/predownload.js',main/'predownload.js')
-        (main/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
-        (main/'index.js').write_text("""const {app,dialog}=require('electron')
+        shutil.copyfile(ROOT/'scripts/runtime/download-core.js',main_new/'download-core.js')
+        shutil.copyfile(ROOT/'scripts/runtime/install.js',main_new/'install.js')
+        shutil.copyfile(ROOT/'scripts/runtime/predownload.js',main_new/'predownload.js')
+        (main_new/'display.js').write_text(dependency+code+'\n'+writer+'\n'+tail,'utf8')
+        (main_new/'index.js').write_text("""const {app,dialog}=require('electron')
 const fs=require('fs')
 const out=process.env.YOSTAR_PUBLIC_RESULT
 function stop(e) {
-  if(out) fs.writeFileSync(out,JSON.stringify({status:{startup:e.code||e.name||'error'}}))
+  try { if(out) fs.writeFileSync(out,JSON.stringify({status:{startup:e.code||e.name||'error'}})) } catch (_) {}
   app.exit(1)
 }
 process.on('uncaughtException',stop)
 process.on('unhandledRejection',stop)
 app.whenReady().then(()=>require('./display.js')).catch(stop)
 """,'utf8')
+        for req in ('download-core.js', 'install.js', 'predownload.js', 'display.js', 'index.js'):
+            if not (main_new / req).is_file():
+                raise RuntimeError('Prepared provider missing required file: ' + req)
         stat = original.stat()
-        (app/'package.json').write_text(json.dumps({
+        pkg_payload = json.dumps({
             'name': 'yostar-content-' + tag.lower().replace('_', '-'),
             'version': version,
             'main': 'out/main/index.js',
@@ -159,8 +193,23 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
                 'sourceSize': stat.st_size,
                 'sourceMtime': int(stat.st_mtime),
                 'scriptHash': script_fingerprint(ROOT),
+                'chunks': sorted(chunks),
             },
-        }), 'utf8')
+        })
+        pkg_tmp.write_text(pkg_payload, 'utf8')
+        main.replace(backup_dir)
+        try:
+            main_new.replace(main)
+            pkg_tmp.replace(package)
+        except Exception:
+            if main.exists():
+                main.replace(main_new)
+            backup_dir.replace(main)
+            pkg_tmp.unlink(missing_ok=True)
+            raise
+        shutil.rmtree(backup_dir, ignore_errors=True)
+        if main_old.exists():
+            shutil.rmtree(main_old, ignore_errors=True)
         print(tag,version)
     finally:
         pkg.stream.close()

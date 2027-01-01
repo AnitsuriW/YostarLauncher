@@ -1,20 +1,17 @@
 const fs = require('fs')
 const path = require('path')
-const https = require('https')
-const {pipeline} = require('stream/promises')
 
 const manifestName = 'manifest.json'
 const configName = 'game-launcher-config.json'
 const stageName = '.yostar-install'
 const predownload = require('./predownload')
+const core = require('./download-core')
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const exists = file => fs.existsSync(file)
 const mkdir = dir => fs.mkdirSync(dir, {recursive:true})
 
 function write(file, data) {
-  if (exists(file+'.new')) fs.unlinkSync(file+'.new')
-  fs.writeFileSync(file+'.new', JSON.stringify(data), {flag:'wx'})
-  fs.renameSync(file+'.new', file)
+  core.writeCriticalJson(file, data)
 }
 
 function relative(name) {
@@ -40,64 +37,81 @@ function move(from, to) {
   fs.renameSync(from,to)
 }
 
-function validate(files) {
-  if (!Array.isArray(files) || !files.length) throw Error('manifest')
-  const names = new Set([configName,manifestName])
-  for (const file of files) {
-    const key = relative(file.path).toLowerCase()
-    if (names.has(key) || !/^\d+$/.test(file.hash) || !/^\d+$/.test(file.size) ||
-        !Number.isSafeInteger(Number(file.size))) throw Error('manifest')
-    names.add(key)
-  }
-  return names
-}
-
 function secure(value) {
-  const url = new URL(value)
-  if (url.protocol !== 'https:' || url.username || url.password) throw Error('network')
-  return url
+  return core.secureUrl(value)
 }
 
-function response(url, start, signal, redirects=0) {
-  return new Promise((resolve,reject)=>{
-    const request = https.get(secure(url), {
-      headers:start ? {Range:'bytes='+start+'-'} : {}, signal
-    }, res=>{
-      if (res.statusCode>=300 && res.statusCode<400 && res.headers.location && redirects<4) {
-        res.resume()
-        resolve(response(new URL(res.headers.location,url),start,signal,redirects+1))
-      } else resolve(res)
-    })
-    request.setTimeout(30000,()=>request.destroy(Error('network')))
-    request.on('error',reject)
-  })
-}
-
-async function download(url, target, size, signal, progress) {
-  let start = fs.statSync(target,{throwIfNoEntry:false})?.size || 0
-  if (start>size) {fs.unlinkSync(target); start=0}
-  if (start===size && exists(target)) return
-  if (!size) {fs.writeFileSync(target,''); return}
-  const res = await response(url,start,signal)
-  if (res.statusCode===200) start=0
-  else if (res.statusCode!==206 || !(res.headers['content-range']||'').startsWith('bytes '+start+'-')) {
-    res.destroy()
-    throw Error('network')
+function extractChanges(record, expectedId = null) {
+  if (!Array.isArray(record) && (!record || record.id !== expectedId ||
+      record.schema !== undefined && record.schema !== 1 ||
+      !record.version || !record.basis || !/^[a-f\d]{64}$/i.test(record.manifestHash) ||
+      record.runId !== undefined && typeof record.runId !== 'string')) return null
+  const list = Array.isArray(record)
+    ? record
+    : (record && typeof record === 'object' && Array.isArray(record.changes) ? record.changes : null)
+  if (!list || !list.length) return null
+  const seen = new Set()
+  const dirs = new Set()
+  for (const change of list) {
+    if (!change || typeof change !== 'object' || typeof change.name !== 'string') return null
+    if (change.remove !== undefined && typeof change.remove !== 'boolean') return null
+    if (change.hadOriginal !== undefined && typeof change.hadOriginal !== 'boolean') return null
+    let key
+    try {
+      key = relative(change.name).toLowerCase()
+    } catch (_) {
+      return null
+    }
+    if (seen.has(key) || dirs.has(key)) return null
+    const parts = key.split('/')
+    for (let i = 1; i < parts.length; i++) {
+      const parent = parts.slice(0, i).join('/')
+      if (seen.has(parent)) return null
+      dirs.add(parent)
+    }
+    seen.add(key)
   }
-  let received=start
-  res.on('data',chunk=>{
-    received+=chunk.length
-    if (received>size) res.destroy(Error('size'))
-    progress(received)
-  })
-  await pipeline(res,fs.createWriteStream(target,{flags:start?'a':'w'}),{signal})
-  if (received!==size) throw Error('network')
+  return list
 }
 
-function rollback(root, stage) {
+async function copyVerifiedCandidate(from, to, verifyFn, signal) {
+  mkdir(path.dirname(to))
+  const tmp = core.tempPath(to)
+  let copied = false
+  try {
+    fs.copyFileSync(from, tmp, fs.constants.COPYFILE_EXCL)
+    copied = true
+    if (!(await verifyFn(tmp))) return false
+    if (signal.aborted) throw Error('paused')
+    fs.renameSync(tmp, to)
+    copied = false
+    return true
+  } finally {
+    if (copied) try { fs.unlinkSync(tmp) } catch (_) {}
+  }
+}
+
+function rollback(root, stage, expectedId = null) {
   const journal=safe(stage,'journal.json')
   if (!exists(journal)) return
-  for (const change of read(journal).reverse()) {
+  const changes=extractChanges(read(journal), expectedId)
+  if (!changes) throw Error('path')
+  // Pre-check every entry before moving any file so rollback never strands or loses an original file.
+  for (const change of changes) {
+    const file=safe(root,change.name)
+    const backup=safe(stage,'old/'+change.name)
+    const pending=safe(stage,'new/'+change.name)
+    for (const p of [file, backup, pending]) {
+      const st=fs.lstatSync(p,{throwIfNoEntry:false})
+      if (st && (st.isSymbolicLink() || !st.isFile())) throw Error('path')
+    }
+    // An untouched (or already restored) replacement still has its pending file.
+    const saved=exists(backup), current=exists(file), staged=exists(pending)
+    if (saved && (change.hadOriginal===false || current && (change.remove || staged))) throw Error('path')
+    if (!saved && change.hadOriginal!==false && (!current || (!change.remove && !staged))) throw Error('path')
+    if (change.hadOriginal===false && (change.remove || current===staged)) throw Error('path')
+  }
+  for (const change of changes.slice().reverse()) {
     const file=safe(root,change.name)
     const backup=safe(stage,'old/'+change.name)
     const pending=safe(stage,'new/'+change.name)
@@ -107,11 +121,21 @@ function rollback(root, stage) {
   fs.unlinkSync(journal)
 }
 
-function finishCommit(stage) {
+function finishCommit(stage, expectedId = null) {
   const receipt=safe(stage,'committed.json')
   if (!exists(receipt)) return
+  const changes=extractChanges(read(receipt), expectedId)
+  if (!changes) throw Error('path')
+  // Validate the entire receipt and every path before deleting the first backup.
+  for (const change of changes) {
+    const file=safe(path.dirname(stage),change.name)
+    const backup=safe(stage,'old/'+change.name)
+    if (exists(safe(stage,'new/'+change.name)) && !change.remove) throw Error('path')
+    if (change.remove ? exists(file) : !fs.statSync(file,{throwIfNoEntry:false})?.isFile()) throw Error('path')
+    if (exists(backup) && (change.hadOriginal===false || !fs.statSync(backup).isFile())) throw Error('path')
+  }
   const dirs=new Set()
-  for (const change of read(receipt)) {
+  for (const change of changes) {
     const backup=safe(stage,'old/'+change.name)
     if (exists(backup)) fs.unlinkSync(backup)
     for (const file of [backup,safe(stage,'new/'+change.name)]) {
@@ -124,11 +148,20 @@ function finishCommit(stage) {
   fs.unlinkSync(receipt)
 }
 
-function commit(root,stage,changes) {
+function commit(root,stage,changes,meta) {
   const journal=safe(stage,'journal.json')
-  write(journal,changes)
+  const trackedChanges=changes.map(change=>{
+    const file=safe(root,change.name)
+    if (exists(safe(stage,'old/'+change.name)) || (exists(file) && !fs.statSync(file).isFile())) throw Error('path')
+    if (change.remove && !exists(file)) throw Error('path')
+    if (!change.remove && !fs.statSync(safe(stage,'new/'+change.name),{throwIfNoEntry:false})?.isFile()) throw Error('path')
+    return Object.assign({},change,{hadOriginal:exists(file)})
+  })
+  const record={schema:1,...meta,changes:trackedChanges}
+  if (!extractChanges(record,meta.id)) throw Error('path')
+  write(journal,record)
   try {
-    for (const change of changes) {
+    for (const change of trackedChanges) {
       const file=safe(root,change.name)
       if (exists(file)) {
         if (!fs.statSync(file).isFile()) throw Error('path')
@@ -138,10 +171,14 @@ function commit(root,stage,changes) {
     }
     fs.renameSync(journal,safe(stage,'committed.json'))
   } catch (error) {
-    rollback(root,stage)
+    rollback(root,stage,meta && meta.id ? meta.id : null)
     throw error
   }
-  finishCommit(stage)
+  // Keep committed.json as the fallback if the durable receipt cannot be published.
+  try {
+    write(safe(stage,'last-receipt.json'),{...meta,state:'done'})
+    finishCommit(stage,meta.id)
+  } catch (_) {}
 }
 
 function older(version, installed) {
@@ -153,120 +190,297 @@ function older(version, installed) {
   return false
 }
 
-async function install(job,api,report,signal) {
+async function install(job,api,report,signal,session) {
   const root=path.resolve(job.folder)
   const stage=path.join(root,stageName)
   mkdir(root)
   if (fs.lstatSync(root).isSymbolicLink()) throw Error('path')
+  const config=safe(root,configName)
+  if (!job.id || (exists(config) && read(config)?.tag!==job.id)) throw Error('path')
   if (!exists(stage)) {
-    fs.mkdirSync(stage)
-    write(path.join(stage,'owner.json'),job.id)
+    const init=fs.mkdtempSync(stage+'.init-')
+    const marker=path.join(init,'owner.json')
+    try {
+      write(marker,job.id)
+      if (exists(stage)) throw Error('path')
+      fs.renameSync(init,stage)
+    } catch (error) {
+      try { fs.unlinkSync(marker) } catch (_) {}
+      try { fs.rmdirSync(init) } catch (_) {}
+      throw error
+    }
   }
   if (fs.lstatSync(stage).isSymbolicLink() || path.dirname(fs.realpathSync(stage))!==fs.realpathSync(root)) throw Error('path')
-  const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json')
-  if (!exists(owner) && exists(idle) && read(idle)===job.id) fs.renameSync(idle,owner)
-  if (!exists(owner) || read(owner)!==job.id) throw Error('path')
-  finishCommit(stage)
-  rollback(root,stage)
+  // Read-only corruption check: never mutate backups or state if committed.json and journal.json coexist.
+  if (exists(safe(stage,'committed.json')) && exists(safe(stage,'journal.json'))) throw Error('path')
+  const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json'), lastReceipt=safe(stage,'last-receipt.json')
+  // Validate ownership before restoring markers or touching any previous transaction.
+  if ((exists(owner) && read(owner)!==job.id) || (exists(idle) && read(idle)!==job.id)) throw Error('path')
+  for (const file of [pendingCleanup,lastReceipt]) {
+    if (exists(file) && read(file)?.id!==job.id) throw Error('path')
+  }
+  if (!exists(owner) && !exists(idle) && !exists(pendingCleanup) && !exists(lastReceipt)) throw Error('path')
+  finishCommit(stage,job.id)
+  rollback(root,stage,job.id)
+  if (exists(pendingCleanup)) fs.unlinkSync(pendingCleanup)
+  if (!exists(owner)) {
+    if (exists(idle)) fs.renameSync(idle,owner)
+    else write(owner,job.id)
+  }
   const oldConfig=exists(safe(root,configName)) ? read(safe(root,configName)) : null
   if (oldConfig && oldConfig.tag!==job.id) throw Error('path')
   report('checking',0)
-  const game=await api.game()
+  const game=await core.retryMetadata(sig=>api.game(sig),signal)
   const version=game.game_latest_version
   const basis=game.game_latest_file_path
   const exe=String(game.game_start_exe_name).replace(/\.exe$/i,'')+'.exe'
   if (!/^\d+(\.\d+){1,3}$/.test(version) || !basis ||
       (oldConfig && older(version,oldConfig.version)) || exe.toLowerCase()!==job.exe.toLowerCase() ||
       JSON.stringify(game.game_start_params||[])!==JSON.stringify(job.args)) throw Error('version')
-  const url=await api.manifestUrl({version,path:basis})
-  const manifest=await api.manifest(secure(url).href)
-  const names=validate(manifest.file)
+  if (session.nextManifest && (session.version!==version || session.basis!==basis)) throw Error('version')
+  Object.assign(session,{version,basis})
+  const fetchManifest=async sig=>{
+    const url=await core.retryMetadata(()=>api.manifestUrl({version,path:basis}),sig)
+    const manifestUrl=typeof api.requestFn==='function' ? url : secure(url).href
+    return core.retryMetadata(()=>api.manifest(manifestUrl),sig)
+  }
+  const rawManifest=session.nextManifest || await fetchManifest(signal)
+  const manifest=predownload.validateManifest(rawManifest)
+  const names=new Set([configName,manifestName,...manifest.file.map(item=>item.path.toLowerCase())])
   if (!names.has(exe.toLowerCase()) || (job.process && !names.has(job.process.toLowerCase()))) throw Error('manifest')
-  const domains=await api.domains()
-  const hosts=[...new Set([domains.primary_cdn,domains.back_up_cdn].filter(Boolean))]
-  if (!hosts.length || typeof manifest.source!=='string') throw Error('manifest')
+  const manifestHash=core.computeManifestHash(manifest.file)
+  const targetFile=safe(stage,'target.json')
+  const savedTarget=exists(targetFile) ? read(targetFile) : null
+  if (savedTarget && savedTarget.id!==job.id) throw Error('path')
+  const targetMatches=!!(savedTarget &&
+    savedTarget.id===job.id &&
+    savedTarget.version===version &&
+    savedTarget.basis===basis &&
+    savedTarget.manifestHash===manifestHash)
+  if (!targetMatches && exists(targetFile)) fs.unlinkSync(targetFile)
+  let preserved
+  const preserveStale=file=>{
+    if (!fs.lstatSync(file).isFile()) throw Error('path')
+    if (!preserved) preserved=fs.mkdtempSync(path.join(stage,'preserved-'))
+    move(file,path.join(preserved,path.relative(path.join(stage,'new'),file)))
+  }
   const valid=async (file,item)=>{
     const info=fs.statSync(file,{throwIfNoEntry:false})
-    return info?.isFile() && info.size===Number(item.size) && String(await api.hash(file))===String(item.hash)
+    if (!info?.isFile() || info.size!==Number(item.size)) return false
+    const hash=await api.hash(file)
+    if (signal.aborted) throw Error('paused')
+    return String(hash)===String(item.hash)
   }
   const changes=[]
   const queue=[]
-  let total=0, checked=0, required=0
+  const pendingCopies=[]
+  const pendingCompleteCopies=[]
+  let total=0, verifiedBytes=0, partialBytes=0, checked=0, required=0
   mkdir(safe(stage,'new'))
+  const cacheDir=predownload.getCacheDirectory(root,{version,basis})
+  const hasCacheDir=exists(predownload.ensureSafePath(root,cacheDir))
+  let cacheMeta=null
+  let cacheMetaMatches=false
+  if (hasCacheDir) {
+    const cacheMetaFile=predownload.ensureSafePath(root,path.join(path.dirname(cacheDir),'meta.json'))
+    if (exists(cacheMetaFile)) {
+      const cm=read(cacheMetaFile)
+      if (!cm || cm.id!==job.id || cm.version!==version || cm.basis!==basis) throw Error('cache_conflict')
+      cacheMeta=cm
+      cacheMetaMatches=cm.manifestHash===manifestHash
+    }
+  }
+  const isCachePartialTrusted=relName=>{
+    if (!cacheMetaMatches || !cacheMeta) return false
+    if (cacheMeta.trustedPartials && typeof cacheMeta.trustedPartials==='object') {
+      return cacheMeta.trustedPartials[relName.toLowerCase()]===manifestHash
+    }
+    return true
+  }
   for (const item of manifest.file) {
     if (signal.aborted) throw Error('paused')
     const name=relative(item.path)
     const local=safe(root,name)
-    report('checking',Math.floor(100*checked++/manifest.file.length))
-    if (await valid(local,item)) continue
-    if (!oldConfig && exists(local)) throw Error('occupied')
     const target=safe(stage,'new/'+name)
-    changes.push({name})
-    if (await valid(target,item)) continue
+    report('checking',Math.floor(100*checked++/manifest.file.length))
+    if (await valid(local,item)) {
+      if (!targetMatches && exists(target)) preserveStale(target)
+      continue
+    }
+    if (!oldConfig && exists(local)) throw Error('occupied')
     const size=Number(item.size)
-    // Reuse compatible official/launcher .predownload cache when available.
-    const cacheDir=predownload.getCacheDirectory(root,{version,basis})
-    const cached=exists(cacheDir)?path.join(cacheDir,name+'.tmp'):null
-    if (cached && exists(cached)) {
-      try {
-        predownload.ensureSafePath(root,cached)
-        const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
-        if (cstat && cstat.isFile()) {
-          if (cstat.size===size && await valid(cached,item)) {
-            mkdir(path.dirname(target))
-            try {
-              if (exists(target)) fs.unlinkSync(target)
-              fs.linkSync(cached,target)
-            } catch (_) {
-              fs.copyFileSync(cached,target)
-            }
-            continue
-          } else if (cstat.size>0 && cstat.size<size) {
-            const curSaved=fs.statSync(target,{throwIfNoEntry:false})?.size||0
-            if (cstat.size>curSaved) {
-              mkdir(path.dirname(target))
-              fs.copyFileSync(cached,target)
+    changes.push({name})
+    total+=size
+    if (await valid(target,item)) {
+      verifiedBytes+=size
+      continue
+    }
+    let curSavedRaw=fs.statSync(target,{throwIfNoEntry:false})?.size||0
+    if (!targetMatches && curSavedRaw>0 && exists(target)) {
+      // Never trust partial prefixes from an unknown/mismatched target identity.
+      preserveStale(target)
+      curSavedRaw=0
+    }
+    const curSaved=curSavedRaw<size?curSavedRaw:0
+    let reusedComplete=false
+    let copyCompleteFrom=null
+    let copyPartialFrom=null
+    let copyPartialSize=0, partialStat
+    if (hasCacheDir) {
+      const cached=path.join(cacheDir,name+'.tmp')
+      if (exists(cached)) {
+        try {
+          predownload.ensureSafePath(root,cached)
+          const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
+          if (cstat && cstat.isFile()) {
+            if (cstat.size===size && await valid(cached,item)) {
+              // Defer complete cache copy until after disk space check (independent copy, no hard-link alias).
+              copyCompleteFrom=cached
+              reusedComplete=true
+            } else if (isCachePartialTrusted(name) && cstat.size>0 && cstat.size<size && cstat.size>curSaved) {
+              copyPartialFrom=cached
+              copyPartialSize=cstat.size
+              partialStat=cstat
             }
           }
+        } catch (error) {
+          if (signal.aborted || error.message==='path') throw error
         }
-      } catch (_) {}
+      }
     }
-    const saved=fs.statSync(target,{throwIfNoEntry:false})?.size||0
-    if (exists(target) && saved>=size) fs.unlinkSync(target)
-    required+=size-(saved<size?saved:0)
-    queue.push({name,item,target,size,received:0})
-    total+=size
+    if (reusedComplete) {
+      required+=size
+      pendingCompleteCopies.push({name,item,from:copyCompleteFrom,to:target,size})
+      verifiedBytes+=size
+      continue
+    }
+    if (copyPartialFrom) {
+      // Account for the full copy delta BEFORE copying so disk check stays accurate.
+      required+=copyPartialSize+(size-copyPartialSize)
+      const task={name,item,target,size,received:curSaved}
+      pendingCopies.push({from:copyPartialFrom,task,partialStat})
+      partialBytes+=curSaved
+      queue.push(task)
+    } else {
+      if (exists(target) && curSavedRaw>=size) fs.unlinkSync(target)
+      required+=size-curSaved
+      partialBytes+=curSaved
+      queue.push({name,item,target,size,received:curSaved})
+    }
   }
   if (fs.statfsSync) {
     const disk=fs.statfsSync(root)
     if (disk.bavail*disk.bsize<required) throw Error('space')
   }
-  let next=0, received=0, failure
-  async function worker() {
-    while (!failure && next<queue.length) {
-      const task=queue[next++]
-      mkdir(path.dirname(task.target))
-      for (let attempt=0;attempt<4;attempt++) {
-        if (signal.aborted) throw Error('paused')
-        const url=secure(hosts[attempt%hosts.length])
-        url.pathname=(manifest.source+'/'+task.name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
-        try {
-          await download(url,task.target,task.size,signal,count=>{
-            received+=count-task.received
-            task.received=count
-            report('downloading',Math.min(100,Math.floor(received*100/(total||1))),received,total)
-          })
-          if (await valid(task.target,task.item)) break
-          fs.unlinkSync(task.target)
-          throw Error('checksum')
-        } catch (error) {
-          if (attempt===3 || error.code==='ENOSPC' || signal.aborted) throw error
-        }
-      }
+  for (const copy of pendingCompleteCopies) {
+    if (signal.aborted) throw Error('paused')
+    const ok=await copyVerifiedCandidate(copy.from,copy.to,file=>valid(file,copy.item),signal)
+    if (!ok) {
+      // Source changed mid-copy: candidate temp was discarded without overwriting any valid partial prefix.
+      verifiedBytes=Math.max(0,verifiedBytes-copy.size)
+      const keepCur=fs.statSync(copy.to,{throwIfNoEntry:false})?.size||0
+      const safeCur=keepCur>0 && keepCur<copy.size?keepCur:0
+      partialBytes+=safeCur
+      queue.push({name:copy.name,item:copy.item,target:copy.to,size:copy.size,received:safeCur})
     }
   }
-  await Promise.all(Array.from({length:Math.min(4,queue.length)},()=>worker().catch(e=>{failure=e})))
-  if (failure) throw failure
+  for (const copy of pendingCopies) {
+    if (signal.aborted) throw Error('paused')
+    const {from,task,partialStat}=copy
+    const ok=await copyVerifiedCandidate(from,task.target,tmp=>{
+      const now=fs.lstatSync(from,{throwIfNoEntry:false})
+      return now?.isFile() && now.ino===partialStat.ino && now.ctimeMs===partialStat.ctimeMs &&
+        now.size===partialStat.size && fs.statSync(tmp).size===now.size
+    },signal)
+    if (ok) {
+      partialBytes+=partialStat.size-task.received
+      task.received=partialStat.size
+    }
+  }
+  // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
+  write(targetFile,{id:job.id,version,basis,manifestHash})
+  let received=verifiedBytes+partialBytes
+  const buildUrl=(host,name)=>{
+    const base=typeof api.requestFn==='function' ? new URL(host) : secure(host)
+    base.pathname=(manifest.source+'/'+name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
+    return base.href
+  }
+  const emitProgress=(state='downloading',force=false)=>{
+    const pct=total>0?Math.min(queue.length?99:100,Math.floor(received*100/total)):100
+    report(state,pct,Math.min(received,total),total,force)
+  }
+  const resetTask=task=>{
+    received=Math.max(0,received-task.received)
+    task.received=0
+  }
+  await core.prepareLocalFiles(queue,task=>valid(task.target,task.item),signal)
+  if (queue.length>0) {
+    const domains=await core.retryMetadata(()=>api.domains(),signal)
+    let hosts=[...new Set([domains?.primary_cdn,domains?.back_up_cdn].filter(Boolean))]
+    if (!hosts.length) throw Error('manifest')
+    emitProgress('downloading',true)
+    const requestFn=api.requestFn || core.defaultRequest
+    const allowInsecure=typeof api.requestFn==='function'
+    await core.runDownloadQueue({
+      tasks:queue,
+      session,
+      requestFn,
+      hosts,
+      signal,
+      allowInsecure,
+      probeHost:api.probeHost || null,
+      probeUrlBuilder:(host,i)=>buildUrl(host,queue[i%queue.length].name),
+      onAuthOrMissingRefresh:async (_err, refreshSignal)=>{
+        const sig=refreshSignal || signal
+        const refreshedDomains=await core.retryMetadata(()=>api.domains(),sig)
+        const refreshedHosts=[...new Set([refreshedDomains?.primary_cdn,refreshedDomains?.back_up_cdn].filter(Boolean))]
+        const nextManifest=await fetchManifest(sig)
+        const refreshedManifest=predownload.validateManifest(nextManifest)
+        if (core.computeManifestHash(refreshedManifest.file)!==manifestHash)
+          throw Object.assign(Error('manifest'),{nextManifest})
+        if (refreshedHosts.length) hosts=refreshedHosts
+        manifest.source=refreshedManifest.source
+        return {hosts}
+      },
+      onStateChange:state=>emitProgress(state,true),
+      onTaskReset:resetTask,
+      downloadTask:async (task,host,sig,request)=>{
+        return await core.downloadFileResilient({
+          url:buildUrl(host,task.name),
+          target:task.target,
+          size:task.size,
+          fullOnly:task.fullOnly,
+          signal:sig,
+          requestFn:request,
+          idleTimeoutMs:api.idleTimeoutMs || 30000,
+          verifyFile:file=>valid(file,task.item),
+          onReset:()=>resetTask(task),
+          onProgress:count=>{
+            const delta=count-task.received
+            received=Math.max(0,Math.min(total,received+delta))
+            task.received=count
+            emitProgress('downloading',false)
+          }
+        })
+      },
+      verifyTask:task=>valid(task.target,task.item),
+      retryBackoffMs:api.retryBackoffMs,
+      hostCooldownMs:api.hostCooldownMs,
+      offlineProbeDelaysMs:api.offlineProbeDelaysMs,
+      offlineBudgetMs:api.offlineBudgetMs
+    })
+  } else if (total>0) {
+    emitProgress('downloading',true)
+  }
+  const changesSet=new Set(changes.filter(c=>!c.remove).map(c=>c.name.toLowerCase()))
+  for (const item of manifest.file) {
+    if (signal.aborted) throw Error('paused')
+    const name=relative(item.path)
+    const targetToVerify=changesSet.has(name.toLowerCase())
+      ? safe(stage,'new/'+name)
+      : safe(root,name)
+    if (!(await valid(targetToVerify,item))) throw Error('checksum')
+  }
   const previous=safe(root,manifestName)
   if (oldConfig && exists(previous)) {
     const old=read(previous)
@@ -276,43 +490,67 @@ async function install(job,api,report,signal) {
     }
   }
   if (signal.aborted) throw Error('paused')
-  report('installing',0)
-  api.writeManifest(safe(stage,'new/'+manifestName),version,basis,job.id,manifest.file)
+  report('installing',0,total,total,true)
+  api.writeManifest(safe(stage,'new/'+manifestName),version,basis,job.id,rawManifest.file)
   api.writeConfig(safe(stage,'new/'+configName),{
     tag:job.id,name:game.game_start_exe_name,params:game.game_start_params||[],version,
     gameUninstallScript:game.game_uninstall_script||''
   })
   changes.push({name:manifestName},{name:configName})
-  commit(root,stage,changes)
-  if (fs.readdirSync(stage).length===1) {
-    fs.unlinkSync(owner)
-    fs.rmdirSync(stage)
-  } else fs.renameSync(owner,idle)
-  try { predownload.clearObsoletePredownloadCaches(root,version) } catch (_) {}
+  commit(root,stage,changes,{id:job.id,version,basis,manifestHash,runId:job.runId||''})
+  // Post-commit cleanup is best-effort; never turn a committed install into a failure.
+  try {
+    if (exists(targetFile)) fs.unlinkSync(targetFile)
+  } catch (_) {}
+  try {
+    if (fs.readdirSync(stage).length===1) {
+      fs.unlinkSync(owner)
+      fs.rmdirSync(stage)
+    } else fs.renameSync(owner,idle)
+  } catch (_) {
+    try { write(pendingCleanup,{id:job.id,version,runId:job.runId||''}) } catch (_) {}
+  }
+  try { predownload.clearObsoletePredownloadCaches(root,version,job.id) } catch (_) {}
   return version
 }
 
 module.exports = async function run(file,output,api) {
   const job=read(file)
+  const runId=job.runId || ''
   const controller=new AbortController()
   const timer=setInterval(()=>{
     if (exists(file+'.pause')) controller.abort()
     try {process.kill(job.parent,0)} catch (e) {if(e.code==='ESRCH') controller.abort()}
   },250)
-  let last=0,phase=''
-  function report(state,percent,received,total) {
-    if (phase===state && Date.now()-last<250) return
-    phase=state
-    last=Date.now()
-    write(output,{state,percent,received,total})
+  const reporter=core.createProgressReporter(output,250,{runId})
+  let lastSnapshot={state:'checking',percent:0,received:0,total:0}
+  function report(state,percent,received,total,force=false) {
+    lastSnapshot={
+      state,
+      percent:percent!=null?percent:lastSnapshot.percent,
+      received:received!=null?received:lastSnapshot.received,
+      total:total!=null?total:lastSnapshot.total
+    }
+    reporter.report(lastSnapshot,force)
   }
+  let finalPayload=null
   try {
-    const version=await install(job,api,report,controller.signal)
-    write(output,{state:'done',version})
+    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller.signal)
+    finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
-    let reason=String(error.message||error.code||'network')
-    if (error.code==='ENOSPC') reason='space'
-    if (['EACCES','EPERM','EBUSY'].includes(error.code)) reason='access'
-    write(output,{state:controller.signal.aborted?'paused':'error',reason})
-  } finally {clearInterval(timer)}
+    const {reason,detail}=core.failureDetails(error,lastSnapshot.state)
+    finalPayload=reason==='paused' || error.name==='AbortError'
+      ? {state:'paused',percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+      : {state:'error',reason,detail,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+  } finally {
+    clearInterval(timer)
+    reporter.stop()
+  }
+  finalPayload.progressWarning=reporter.diagnostics()
+  // Never rewrite a succeeded outcome into an error just because writing the receipt failed.
+  try {
+    return !!core.writeFinalResult(output,finalPayload)
+  } catch (_) {
+    return false
+  }
 }

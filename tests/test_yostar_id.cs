@@ -192,6 +192,12 @@ namespace YostarDesktop {
         CheckPredownloadStateAndCache();
     }
 
+    internal static void CheckDownloads(){
+        CheckTransferProgress();
+        CheckProviderFreshness();
+        CheckPredownloadStateAndCache();
+    }
+
     static void CheckPredownloadStateAndCache(){
         string dirName=PredownloadStore.CacheDirName("1.1.0","prod/AZUPRO_JP/1.1.0");
         string expectedHex;
@@ -204,7 +210,7 @@ namespace YostarDesktop {
         if(PredownloadStore.ClampSpeedLimit(0)!=1 || PredownloadStore.ClampSpeedLimit(500000)!=99999 || PredownloadStore.ClampSpeedLimit(2048)!=2048)
             throw new Exception("ClampSpeedLimit bounds check failed");
 
-        string tmpRoot=Path.Combine(Path.GetTempPath(),"yostar-predownload-test-"+Guid.NewGuid().ToString("N"));
+        string tmpRoot=Path.Combine(Path.GetTempPath(),Path.GetRandomFileName());
         try{
             string gameDir=Path.Combine(tmpRoot,"AZUPRO_JP");
             Directory.CreateDirectory(gameDir);
@@ -229,8 +235,9 @@ namespace YostarDesktop {
             if(PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
                 throw new Exception("Started version with existing cache must not auto-prompt");
 
-            if(!PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0") || Directory.Exists(cacheDir))
-                throw new Exception("DeleteCacheVersionSafe failed to delete valid cache dir");
+            if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0") || !Directory.Exists(cacheDir))
+                throw new Exception("Unowned cache without game ID must be preserved");
+            Directory.Delete(cacheDir,false);
             if(!PredownloadStore.ShouldAutoPrompt(rec,gameDir,"1.1.0","prod/1.1.0","1.0.2","1.0.0",null))
                 throw new Exception("Started version with missing cache dir should recover prompt");
 
@@ -251,6 +258,52 @@ namespace YostarDesktop {
             var reloaded=PredownloadStore.Load(cfgFile);
             if(!reloaded.speedLimitEnabled || reloaded.speedLimitKb!=4096 || !reloaded.games.ContainsKey("AZUPRO_JP"))
                 throw new Exception("PredownloadConfig round-trip failed");
+            // Unowned cache without meta.json must be preserved.
+            string oldBasisDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","basis-a");
+            Directory.CreateDirectory(oldBasisDir);
+            if(PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || !Directory.Exists(oldBasisDir))
+                throw new Exception("CleanupSupersededCache must preserve cache without meta.json");
+            // Same-version different-basis owned cache cleanup should delete old basis dir.
+            File.WriteAllText(Path.Combine(oldBasisDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.1.0\",\"basis\":\"basis-a\"}");
+            if(!PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || Directory.Exists(oldBasisDir))
+                throw new Exception("CleanupSupersededCache failed to delete old basis cache");
+            // Ownership mismatch in meta.json must block deletion.
+            string foreignDir=PredownloadStore.CacheVersionDir(gameDir,"1.2.0","basis-x");
+            Directory.CreateDirectory(foreignDir);
+            File.WriteAllText(Path.Combine(foreignDir,"meta.json"),"{\"id\":\"OTHER_GAME\",\"version\":\"1.2.0\",\"basis\":\"basis-x\"}");
+            if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.2.0","basis-x","AZUPRO_JP") || !Directory.Exists(foreignDir))
+                throw new Exception("DeleteCacheVersionSafe deleted cache owned by another game");
+            File.WriteAllText(Path.Combine(foreignDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.2.0\",\"basis\":\"basis-x\"}");
+            if(!PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.2.0","basis-x","AZUPRO_JP") || Directory.Exists(foreignDir))
+                throw new Exception("DeleteCacheVersionSafe failed to delete owned cache");
+            Directory.CreateDirectory(Path.Combine(cacheDir,"data"));
+            Store.Save(Path.Combine(cacheDir,"meta.json"),new{id="AZUPRO_JP",version="1.1.0",basis="prod/1.1.0",
+                manifestHash="abc",trustedPartials=new Dictionary<string,string>{{"owned.bin","abc"}}});
+            string owned=Path.Combine(cacheDir,"data","owned.bin.tmp"), unknown=Path.Combine(cacheDir,"data","notes.tmp");
+            File.WriteAllText(owned,"owned");
+            File.WriteAllText(unknown,"keep");
+            if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0","AZUPRO_JP") ||
+               File.Exists(owned) || File.ReadAllText(unknown)!="keep")
+                throw new Exception("Mixed cache cleanup must preserve unregistered files");
+            // Diagnostic sanitization redacts user profile path and query strings.
+            string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string sanitized=DownloadDiagnostics.Sanitize("err at "+home+"\\secret https://cdn.example.com/a.bin?token=xyz123&sig=abc");
+            if(sanitized.IndexOf("token=xyz123",StringComparison.OrdinalIgnoreCase)>=0 ||
+               (!String.IsNullOrEmpty(home) && sanitized.IndexOf(home,StringComparison.OrdinalIgnoreCase)>=0))
+                throw new Exception("DownloadDiagnostics.Sanitize leaked sensitive data: "+sanitized);
+            // Directory lock prevents concurrent acquisition on normalized path.
+            string oldProfile=Store.Profile;
+            Store.Profile=tmpRoot;
+            try{
+                using(var lk1=Store.AcquireDirectoryLock(gameDir)){
+                    if(lk1==null)throw new Exception("First AcquireDirectoryLock failed");
+                    var lk2=Store.AcquireDirectoryLock(gameDir+"\\");
+                    if(lk2!=null){lk2.Dispose();throw new Exception("Second AcquireDirectoryLock should have failed");}
+                }
+                using(var lk3=Store.AcquireDirectoryLock(gameDir)){
+                    if(lk3==null)throw new Exception("AcquireDirectoryLock after dispose failed");
+                }
+            }finally{Store.Profile=oldProfile;}
             PredownloadStore.Load();
         }finally{
             try{if(Directory.Exists(tmpRoot))Directory.Delete(tmpRoot,true);}catch{}
@@ -270,6 +323,8 @@ namespace YostarDesktop {
             string pkgPath=Path.Combine(tmpDir,"package.json");
             File.WriteAllBytes(asarPath,new byte[]{1,2,3,4,5,6,7,8});
             File.WriteAllText(displayPath,"// display");
+            foreach(string req in new[]{"index.js","download-core.js","install.js","predownload.js"})
+                File.WriteAllText(Path.Combine(tmpDir,req),"// "+req);
             var asarInfo=new FileInfo(asarPath);
             long mtime=(long)Math.Floor((asarInfo.LastWriteTimeUtc-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds);
 
@@ -298,9 +353,27 @@ namespace YostarDesktop {
                 throw new Exception("Mismatched scriptHash must be stale");
 
             Store.Save(pkgPath,new ProviderPackage{version="1.9.2",yostarProvider=new ProviderMeta{
-                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=expectedHash}});
+                schema=Store.ProviderSchemaVersion,sourceSize=asarInfo.Length,sourceMtime=mtime,scriptHash=expectedHash,
+                chunks=new[]{"chunk.js"}}});
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Missing provider chunk must prevent use");
+            File.WriteAllText(Path.Combine(tmpDir,"chunk.js"),"// chunk");
             if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
                 throw new Exception("Fresh matching provider metadata should be up to date");
+            File.WriteAllText(pkgPath+".new","pending");
+            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                throw new Exception("Pending provider switch must prevent use");
+            File.Delete(pkgPath+".new");
+
+            foreach(string req in new[]{"index.js","download-core.js","install.js","predownload.js"}){
+                string reqPath=Path.Combine(tmpDir,req);
+                File.Delete(reqPath);
+                if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                    throw new Exception("Provider missing "+req+" must be stale");
+                File.WriteAllText(reqPath,"// "+req);
+                if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                    throw new Exception("Restored provider after "+req+" should be up to date");
+            }
         }finally{
             try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch{}
         }
@@ -1934,6 +2007,14 @@ namespace YostarDesktop {
         string work=Path.Combine(Store.Root,"work","yostar-id-tests");
         Directory.CreateDirectory(work);
         string log=Path.Combine(work,"result.txt");
+        if(Array.IndexOf(Environment.GetCommandLineArgs(),"--download-only")>=0){
+            try{
+                Store.Profile=Path.Combine(work,"download-profile");
+                Desktop.CheckDownloads();
+                File.WriteAllText(log,"OK");
+                return 0;
+            }catch(Exception ex){File.WriteAllText(log,ex.ToString());return 1;}
+        }
         File.WriteAllText(log,"Starting");
         var app=new Application();
         var owner=new Window{Width=1000,Height=620,WindowStyle=WindowStyle.None,AllowsTransparency=true,

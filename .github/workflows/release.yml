@@ -48,6 +48,20 @@ jobs:
           "TAG=v$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "Target release: v$ver (AssemblyVersion $ver.0)"
 
+      - name: Check download and recovery paths
+        shell: powershell
+        run: |
+          foreach ($suite in 'test_download_resilience','test_predownload','test_prepare') {
+            python -B -c "import unittest, sys; s=unittest.defaultTestLoader.discover('tests', '$suite.py'); r=unittest.TextTestRunner().run(s); sys.exit(not (r.testsRun and r.wasSuccessful() and not r.skipped))"
+            if ($LASTEXITCODE) { throw "Failed or missing tests in $suite" }
+          }
+          & .\scripts\compile.ps1 -Target "$PWD\DownloadChecks.exe" -TestYostarId -Version $env:VERSION
+          & .\DownloadChecks.exe --download-only | Out-Null
+          if ($LASTEXITCODE) {
+            Get-Content -LiteralPath work\yostar-id-tests\result.txt
+            throw 'Download integration checks failed'
+          }
+
       - name: Build and package release archive
         shell: powershell
         run: |

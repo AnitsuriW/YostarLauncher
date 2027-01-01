@@ -79,10 +79,21 @@ namespace YostarDesktop {
     public bool? GameChecked;
     public Transfer Transfer;
     public Transfer LastTransfer;
+    public bool LingeringInstall,PreparingInstall;
     public PredownloadRuntime Predownload=new PredownloadRuntime();
     public bool HasActivePredownload {get{return Predownload!=null && Predownload.Active;}}
+    public bool HasActiveWriter {get{return Installing || LingeringInstall || HasActivePredownload;}}
     public bool Installing {get{return Transfer!=null;}}
-    public bool Pending {get{return File.Exists(Path.Combine(Folder,".yostar-install","owner.json"));}}
+    public bool Pending {
+        get {
+            string stage=Path.Combine(Folder,".yostar-install");
+            if(File.Exists(Path.Combine(stage,"journal.json")))
+                return true;
+            if(File.Exists(Path.Combine(stage,"committed.json")) || File.Exists(Path.Combine(stage,"pending-cleanup.json")))
+                return false;
+            return File.Exists(Path.Combine(stage,"owner.json"));
+        }
+    }
     public string LauncherFolder {get{return Path.Combine(Directory.GetParent(Store.Root).FullName,id+"_Gamelauncher");}}
     public string LauncherExe {get{return Path.Combine(LauncherFolder,id+"_Gamelauncher.exe");}}
     public string LauncherAsar {get{return Path.Combine(LauncherFolder,"resources","app.asar");}}
@@ -185,7 +196,7 @@ namespace YostarDesktop {
  }
  public sealed class Install { public string tag,name,version,gameUninstallScript; public string[] @params; }
  public sealed class ProviderPackage {public string version;public ProviderMeta yostarProvider;}
- public sealed class ProviderMeta {public int schema;public long sourceSize,sourceMtime;public string scriptHash;}
+ public sealed class ProviderMeta {public int schema;public long sourceSize,sourceMtime;public string scriptHash;public string[] chunks;}
  public sealed class Settings {
     public Dictionary<string,string> logoModes=new Dictionary<string,string>();
     public string selected="Arknights_JP";
@@ -235,12 +246,17 @@ namespace YostarDesktop {
     public static Settings Config;
     public static string SettingsFile {get{return Path.Combine(Profile,"settings.json");}}
     public static T Read<T>(string path) where T:class {
+        return Read<T>(path,2*1024*1024);
+    }
+    public static T Read<T>(string path,int maxLength) where T:class {
         try{
+            string json;
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
             using(var reader=new StreamReader(stream,Encoding.UTF8))
-                return new JavaScriptSerializer().Deserialize<T>(reader.ReadToEnd());
+                json=reader.ReadToEnd();
+            return new JavaScriptSerializer{MaxJsonLength=maxLength}.Deserialize<T>(json);
         }
-        catch(IOException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
+        catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
     }
     public static void Save(string path,object data) {
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
@@ -306,7 +322,7 @@ namespace YostarDesktop {
         return start;
     }
     public static async Task<Content> Fetch(Game g,bool versionsOnly) {
-        if(!g.HasProvider)return null;
+        if(!g.HasProvider || !IsProviderUpToDate(g))return null;
         var profile=Path.Combine(Profile,"content",g.id);
         var output=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json");
         var start=Provider(g,profile,output);
@@ -330,7 +346,9 @@ namespace YostarDesktop {
         g.GameChecked=value!=null && value.game!=null && VersionNumber(value.game.game_latest_version)!=null;
         if(g.GameChecked==true){
             g.Current.game=value.game;
-            g.Current.preload=value.preload;
+            string preloadStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
+            if(preloadStatus=="none" || (preloadStatus=="ok" && value.preload!=null))
+                g.Current.preload=value.preload;
             Save(g.LocalFile,g.Current);
         } else if(value!=null){
             value.game=null;
@@ -344,9 +362,10 @@ namespace YostarDesktop {
                 : L.T("暂时无法获取官方内容 · 显示缓存","公式コンテンツを取得できません · キャッシュを表示","Official content unavailable · Showing cache");
             return;
         }
-        bool complete=value.status.Count==4 && value.status.Values.All(s=>s=="ok");
+        bool complete=value.status.Count>=4 && value.status.Where(kv=>kv.Key!="preload").All(kv=>kv.Value=="ok");
         if(value.news!=null) value.updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-        if(value.game==null)value.preload=g.Current.preload;
+        string pStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
+        if(value.game==null || pStatus!="none" && (pStatus!="ok" || value.preload==null))value.preload=g.Current.preload;
         value.MergeDefaults(g.Current);
         value.status=null;
         var urls=(value.news.operations_banner_list??new Banner[0]).Where(b=>b!=null).Select(b=>g.ImageUrl(b.banner_img))
