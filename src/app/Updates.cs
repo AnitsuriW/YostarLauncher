@@ -568,13 +568,15 @@ namespace YostarDesktop {
         string runId=Guid.NewGuid().ToString("N");
         string request=Path.Combine(profile,runId+".json");
         string result=request+".result",pause=request+".pause";
+        DownloadCoordinator coordinator=null;
         Process proc=null;
         Transfer returnResult=null;
         Exception pendingError=null;
         try {
             var start=Provider(g,profile,result);
             start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
-            Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,parent=Process.GetCurrentProcess().Id});
+            coordinator=new DownloadCoordinator(runId,false);
+            Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,protocol=DownloadCoordinator.Protocol,parent=Process.GetCurrentProcess().Id});
             g.Transfer=new Transfer{PauseFile=pause,runId=runId};
             var watch=Stopwatch.StartNew();
             var tracker=new TransferSpeedTracker();
@@ -648,6 +650,7 @@ namespace YostarDesktop {
         g.LingeringInstall=!exited;
         g.Transfer=null;
         if(exited){
+            if(coordinator!=null)coordinator.Dispose();
             CleanupTransferFiles(result,request,pause,result+".new",result+".final");
             dirLock.Dispose();
         } else {
@@ -657,6 +660,7 @@ namespace YostarDesktop {
             try{lingeringPid=lingeringProc.Id;}catch{}
             var _=Task.Run(()=>{
                 WaitUntilProcessExited(lingeringProc,lingeringPid,"formal",g.id,runId);
+                coordinator.Dispose();
                 try{lingeringProc.Dispose();}catch(Exception){}
                 CleanupTransferFiles(result,request,pause,result+".new",result+".final");
                 lingeringLock.Dispose();
@@ -746,14 +750,17 @@ namespace YostarDesktop {
         string runId=Guid.NewGuid().ToString("N");
         string request=Path.Combine(profile,runId+".json");
         string result=request+".result",pause=request+".pause",limit=request+".limit";
+        DownloadCoordinator coordinator=null;
         Process proc=null;
         Transfer returnResult=null;
         Exception pendingError=null;
         try{
             var start=Provider(g,profile,result);
             start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
+            coordinator=new DownloadCoordinator(runId,true);
             Save(request,new{
                 mode="download",
+                protocol=DownloadCoordinator.Protocol,
                 g.id,
                 folder=g.Folder,
                 version=target.version,
@@ -857,6 +864,7 @@ namespace YostarDesktop {
         g.Predownload.Transfer=null;
         g.Predownload.LimitFile=null;
         if(exited){
+            if(coordinator!=null)coordinator.Dispose();
             CleanupTransferFiles(result,request,pause,limit,limit+".new",limit+".ack",result+".new",result+".final");
             dirLock.Dispose();
         } else {
@@ -866,6 +874,7 @@ namespace YostarDesktop {
             try{lingeringPid=lingeringProc.Id;}catch{}
             var _=Task.Run(()=>{
                 WaitUntilProcessExited(lingeringProc,lingeringPid,"predownload",g.id,runId);
+                coordinator.Dispose();
                 try{lingeringProc.Dispose();}catch(Exception){}
                 CleanupTransferFiles(result,request,pause,limit,limit+".new",limit+".ack",result+".new",result+".final");
                 lingeringLock.Dispose();

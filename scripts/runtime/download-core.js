@@ -692,15 +692,73 @@ async function downloadFileResilient(options) {
   return {transferredBytes}
 }
 
-// Rebuild the plan once, after every writer from the previous queue has settled.
-async function withManifestReplan(run, signal) {
+// This private channel carries resource grants only. Progress and user commands
+// remain independent of the scheduler and can still be read after process exit.
+function connectCoordinator(job, controller) {
+  if (job.protocol !== 1 || !/^[0-9a-f]{32}$/i.test(job.runId)) throw Error('provider')
+  const socket = require('net').connect('\\\\.\\pipe\\YostarDownload-' + job.runId)
+  const pending = new Map()
+  let seq = 0, closed = false
+  function close() {
+    if (closed) return
+    closed = true
+    socket.destroy()
+    for (const callback of [...pending.values()]) callback(null)
+  }
+  function lost() {
+    if (closed) return
+    close()
+    controller.abort()
+  }
+  socket.on('error', lost).on('close', lost)
+  require('readline').createInterface({input:socket}).on('line', line => {
+    try {
+      const response = JSON.parse(line)
+      pending.get(response.id)?.(response)
+    } catch (_) { lost() }
+  })
+  const send = msg => socket.write(JSON.stringify(msg) + '\n')
+  const release = id => { if (!closed) send({op:'release', id}) }
+  function ask(message, signal) {
+    if (signal.aborted || closed) throw Error('paused')
+    return new Promise((resolve, reject) => {
+      const id = ++seq
+      const abort = () => {
+        pending.delete(id)
+        if (message.op === 'take') release(id)
+        reject(Error('paused'))
+      }
+      pending.set(id, response => {
+        pending.delete(id)
+        signal.removeEventListener('abort', abort)
+        if (!response) reject(makeNetError('provider', {fatalLocal:true}))
+        else resolve(response)
+      })
+      signal.addEventListener('abort', abort, {once:true})
+      send({...message, id})
+    })
+  }
+  return {ask, release, close}
+}
+
+async function withManifestReplan(run, controller, job) {
   const session = {}
+  const signal = controller.signal
   try {
+    if (job.protocol != null && job.mode !== 'plan') {
+      const channel = session.channel = connectCoordinator(job, controller)
+      const timeout = setTimeout(channel.close, 10000)
+      try {
+        await channel.ask({op:'hello',runId:job.runId,protocol:job.protocol}, signal)
+      } finally { clearTimeout(timeout) }
+    }
     return await run(session)
   } catch (error) {
     if (!error.nextManifest || signal.aborted) throw error
     session.nextManifest = error.nextManifest
-    return run(session)
+    return await run(session)
+  } finally {
+    session.channel?.close()
   }
 }
 
@@ -743,6 +801,7 @@ async function runDownloadQueue(options) {
     cooldownUntil: 0
   }))
   const session = options.session || {}
+  const channel = session.channel
   const hostRateLimits = session.hostRateLimits || new Map()
   let serviceRateLimitUntil = session.serviceRateLimitUntil || 0
   let addressVersion = 0
@@ -946,7 +1005,10 @@ async function runDownloadQueue(options) {
       const stop = () => probeController.abort()
       const timeout = setTimeout(stop, probeTimeoutMs)
       queueAbort.signal.addEventListener('abort', stop, {once:true})
+      let grant
       try {
+        if (channel) grant = await channel.ask({op:'take'}, probeController.signal)
+        if (probeController.signal.aborted) continue
         if (probeHost) {
           const stopped = new Promise(resolve => probeController.signal.addEventListener('abort', () => resolve(false), {once:true}))
           const ok = await Promise.race([probeHost(entry.host, probeController.signal, probeTimeoutMs), stopped])
@@ -978,6 +1040,7 @@ async function runDownloadQueue(options) {
       } catch (error) {
         if (queueAbort.signal.aborted) throw Error('paused')
       } finally {
+        if (grant) channel.release(grant.id)
         clearTimeout(timeout)
         queueAbort.signal.removeEventListener('abort', stop)
       }
@@ -1105,8 +1168,15 @@ async function runDownloadQueue(options) {
 
           ;(async () => {
             try {
-              if (!options.requestFn) countRequest()
-              const dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal, request)
+              const grant = channel && await channel.ask({op:'take'}, queueAbort.signal)
+              let dlResult
+              try {
+                if (queueAbort.signal.aborted) throw Error('paused')
+                if (!options.requestFn) countRequest()
+                dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal, request)
+              } finally {
+                if (grant) channel.release(grant.id)
+              }
               if (queueAbort.signal.aborted) throw Error('paused')
               const ok = await verifyTask(item.task)
               if (queueAbort.signal.aborted) throw Error('paused')
@@ -1307,6 +1377,7 @@ module.exports = {
   sleep,
   computeManifestHash,
   withManifestReplan,
+  connectCoordinator,
   tempPath,
   prepareLocalFiles,
   writeCriticalJson,

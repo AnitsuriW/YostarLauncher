@@ -730,7 +730,7 @@ async function run(file, output, api) {
 
   let finalPayload = null
   try {
-    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller.signal)
+    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller, job)
     finalPayload = Object.assign({}, result, {runId, seq: reporter.getSeq() + 1})
   } catch (error) {
     if (error.name === 'AbortError' || error.message === 'paused') {

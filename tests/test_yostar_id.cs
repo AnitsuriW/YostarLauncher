@@ -196,6 +196,16 @@ namespace YostarDesktop {
         CheckTransferProgress();
         CheckProviderFreshness();
         CheckPredownloadStateAndCache();
+        string a=Guid.NewGuid().ToString("N"),b=Guid.NewGuid().ToString("N");
+        using(var formal=new DownloadCoordinator(a,false))
+        using(var preload=new DownloadCoordinator(b,true)){
+            var start=new ProcessStartInfo("node","tests/test_download_coordinator.js "+a+" "+b){
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true};
+            using(var proc=Process.Start(start)){
+                if(!proc.WaitForExit(20000)){proc.Kill();throw new Exception("Coordinator timed out");}
+                if(proc.ExitCode!=0)throw new Exception(proc.StandardError.ReadToEnd());
+            }
+        }
     }
 
     static void CheckPredownloadStateAndCache(){

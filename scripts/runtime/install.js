@@ -535,7 +535,7 @@ module.exports = async function run(file,output,api) {
   }
   let finalPayload=null
   try {
-    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller.signal)
+    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller,job)
     finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
     const {reason,detail}=core.failureDetails(error,lastSnapshot.state)
