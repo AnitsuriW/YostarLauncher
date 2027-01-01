@@ -13,7 +13,7 @@ namespace YostarDesktop {
     public long? decompression_size;
  }
  public sealed class PredownloadPlan {
-    public string state,version,basis,reason;
+    public string state,version,basis,reason,runId;
     public long downloadSize,requiredSpace;
     public int fileCount;
     public bool noDownloadRequired,complete;
@@ -261,6 +261,9 @@ namespace YostarDesktop {
             case "access":return L.T("目录权限不足或文件被占用","フォルダーのアクセス権を確認してください","Folder permission denied or file in use");
             case "checksum":return L.T("文件校验失败，请重试","ファイルの検証に失敗しました。再試行してください","File checksum verification failed. Please retry");
             case "locked":return L.T("已有预下载任务正在运行","別の事前ダウンロードが実行中です","Another pre-download task is running");
+            case "cache_conflict":return L.T("预下载缓存目录存在冲突或归属不明，请手动检查 .predownload 目录","事前ダウンロードキャッシュが競合しています。.predownload フォルダを確認してください","Pre-download cache directory conflict detected. Please check the .predownload folder");
+            case "provider":return L.T("下载组件未就绪，请重试或检查官方启动器","ダウンロードコンポーネントの準備ができていません。再試行してください","Download component is not ready. Please retry or check the official launcher");
+            case "rate_limit":return L.T("服务器限流中，请稍后再试","サーバーが混み合っています。しばらくしてから再試行してください","Server is rate-limiting requests. Please try again later");
             default:return L.T("预下载未能完成，请重试","事前ダウンロードに失敗しました。リトライしてください","Pre-download failed. Please retry");
         }
     }

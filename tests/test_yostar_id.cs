@@ -341,13 +341,15 @@ namespace YostarDesktop {
             if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
                 throw new Exception("Fresh matching provider metadata should be up to date");
 
-            string corePath=Path.Combine(tmpDir,"download-core.js");
-            File.Delete(corePath);
-            if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
-                throw new Exception("Provider missing download-core.js must be stale");
-            File.WriteAllText(corePath,"// download-core.js");
-            if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
-                throw new Exception("Restored provider should be up to date");
+            foreach(string req in new[]{"index.js","download-core.js","install.js","predownload.js"}){
+                string reqPath=Path.Combine(tmpDir,req);
+                File.Delete(reqPath);
+                if(Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                    throw new Exception("Provider missing "+req+" must be stale");
+                File.WriteAllText(reqPath,"// "+req);
+                if(!Store.IsProviderUpToDate(pkgPath,displayPath,asarPath,Store.Root))
+                    throw new Exception("Restored provider after "+req+" should be up to date");
+            }
         }finally{
             try{if(Directory.Exists(tmpDir))Directory.Delete(tmpDir,true);}catch{}
         }

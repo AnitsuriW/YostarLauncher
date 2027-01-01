@@ -323,7 +323,7 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
   return removed
 }
 
-async function computePlan(root, target, manifest, validFn, trustPartials = true) {
+async function computePlan(root, target, manifest, validFn, trustPartials = false) {
   const cacheDir = getCacheDirectory(root, target)
   const needDownload = []
   let downloadSize = 0
@@ -357,13 +357,34 @@ async function computePlan(root, target, manifest, validFn, trustPartials = true
     downloadSize,
     requiredSpace,
     cachedBytes,
-    noDownloadRequired: downloadSize === 0,
-    complete: downloadSize > 0 && complete
+    noDownloadRequired: needDownload.length === 0,
+    complete: needDownload.length > 0 && complete
+  }
+}
+
+function removeStaleTempFiles(root, cacheDir, keepSet) {
+  if (!exists(cacheDir)) return
+  ensureSafePath(root, cacheDir)
+  const stack = [cacheDir]
+  while (stack.length > 0) {
+    const cur = stack.pop()
+    for (const entry of fs.readdirSync(cur, {withFileTypes: true})) {
+      const full = path.join(cur, entry.name)
+      ensureSafePath(root, full)
+      if (entry.isDirectory()) {
+        stack.push(full)
+      } else if (entry.isFile() && entry.name.endsWith('.tmp')) {
+        const rel = path.relative(cacheDir, full).split(path.sep).join('/').toLowerCase()
+        if (!keepSet.has(rel)) {
+          fs.unlinkSync(full)
+        }
+      }
+    }
   }
 }
 
 async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile) {
-  await core.downloadFileResilient({
+  return await core.downloadFileResilient({
     url,
     target,
     size,
@@ -423,7 +444,7 @@ async function execute(job, api, report, signal, limiter) {
     }
   } else if (exists(cacheVersionDir) && job.mode === 'download') {
     // Refuse to take over or overwrite an unowned existing cache directory.
-    throw Error('path')
+    throw Error('cache_conflict')
   }
   const trustPartials = !!(existingMeta && existingMeta.manifestHash === manifestHash)
 
@@ -458,14 +479,6 @@ async function execute(job, api, report, signal, limiter) {
   }
 
   ensureSafePath(root, plan.cacheDir)
-  mkdir(plan.cacheDir)
-  if (!trustPartials) {
-    for (const entry of plan.needDownload) {
-      if (entry.complete) continue
-      const stale = ensureSafePath(root, path.join(plan.cacheDir, `${entry.name}.tmp`))
-      if (exists(stale)) fs.unlinkSync(stale)
-    }
-  }
   if (fs.statfsSync) {
     const disk = fs.statfsSync(root)
     if (disk.bavail * disk.bsize < plan.requiredSpace) throw Error('space')
@@ -474,13 +487,44 @@ async function execute(job, api, report, signal, limiter) {
   const domains = await core.retryMetadata(() => api.domains(), signal)
   let hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
   if (!hosts.length) throw Error('manifest')
-  // Write meta.json only after stale partials are removed and disk check passes.
-  core.writeCriticalJson(metaFile, {
-    id: job.id || '',
-    version: target.version,
-    basis: target.basis,
-    manifestHash
-  })
+
+  if (!exists(cacheVersionDir)) {
+    // Initialize a brand-new cache version directory atomically with meta.json so failures never leave an unowned dir.
+    const preRoot = path.dirname(cacheVersionDir)
+    ensureSafePath(root, preRoot)
+    mkdir(preRoot)
+    const initDir = `${cacheVersionDir}.init-${process.pid}-${Date.now().toString(36)}`
+    ensureSafePath(root, initDir)
+    try {
+      if (exists(initDir)) fs.rmSync(initDir, {recursive: true, force: true})
+      mkdir(path.join(initDir, 'data'))
+      core.writeCriticalJson(path.join(initDir, 'meta.json'), {
+        id: job.id || '',
+        version: target.version,
+        basis: target.basis,
+        manifestHash
+      })
+      fs.renameSync(initDir, cacheVersionDir)
+    } catch (err) {
+      try { if (exists(initDir)) fs.rmSync(initDir, {recursive: true, force: true}) } catch (_) {}
+      throw err
+    }
+  } else {
+    mkdir(plan.cacheDir)
+    if (!trustPartials) {
+      const keepSet = new Set(
+        plan.needDownload.filter(entry => entry.complete).map(entry => `${entry.name}.tmp`.toLowerCase())
+      )
+      removeStaleTempFiles(root, plan.cacheDir, keepSet)
+    }
+    // Update meta.json only after stale partials are removed and disk check passes.
+    core.writeCriticalJson(metaFile, {
+      id: job.id || '',
+      version: target.version,
+      basis: target.basis,
+      manifestHash
+    })
+  }
   const requestFn = api.requestFn || defaultRequest
 
   const queue = plan.needDownload.filter(entry => !entry.complete).map(entry => ({
@@ -514,14 +558,15 @@ async function execute(job, api, report, signal, limiter) {
     allowInsecure: typeof api.requestFn === 'function',
     probeHost: api.probeHost || null,
     probeUrlBuilder: host => buildUrl(host, queue[0].name),
-    onAuthOrMissingRefresh: async () => {
-      const refreshedDomains = await core.retryMetadata(() => api.domains(), signal)
+    onAuthOrMissingRefresh: async (_err, refreshSignal) => {
+      const sig = refreshSignal || signal
+      const refreshedDomains = await core.retryMetadata(() => api.domains(), sig)
       const refreshedHosts = [...new Set([refreshedDomains?.primary_cdn, refreshedDomains?.back_up_cdn].filter(Boolean))]
-      const refreshedUrl = await core.retryMetadata(() => api.manifestUrl({version: target.version, path: target.basis}), signal)
+      const refreshedUrl = await core.retryMetadata(() => api.manifestUrl({version: target.version, path: target.basis}), sig)
       if (!refreshedUrl) return false
       const rawNext = await core.retryMetadata(
         () => api.manifest(typeof api.requestFn === 'function' ? refreshedUrl : secure(refreshedUrl).href),
-        signal
+        sig
       )
       const nextManifest = validateManifest(rawNext)
       if (core.computeManifestHash(nextManifest.file) !== manifestHash) {
@@ -534,7 +579,7 @@ async function execute(job, api, report, signal, limiter) {
     onStateChange: state => emitProgress(state, true),
     onTaskReset: resetTask,
     downloadTask: async (task, host, sig) => {
-      await downloadFile(
+      return await downloadFile(
         buildUrl(host, task.name),
         task.target,
         task.size,
@@ -634,9 +679,10 @@ async function run(file, output, api) {
       }
     } else {
       let reason = String(error.message || error.code || 'network')
-      if (error.code === 'ENOSPC' || reason === 'space') reason = 'space'
+      if (error.rateLimitExceeded) reason = 'rate_limit'
+      else if (error.code === 'ENOSPC' || reason === 'space') reason = 'space'
       else if (['EACCES', 'EPERM', 'EBUSY'].includes(error.code)) reason = 'access'
-      else if (!['network', 'unavailable', 'files', 'path', 'manifest', 'checksum', 'size'].includes(reason)) {
+      else if (!['network', 'unavailable', 'files', 'path', 'manifest', 'checksum', 'size', 'cache_conflict', 'rate_limit'].includes(reason)) {
         reason = 'files'
       }
       finalPayload = {
@@ -653,8 +699,10 @@ async function run(file, output, api) {
     reporter.stop()
   }
   try {
-    core.writeFinalResult(output, finalPayload)
-  } catch (_) {}
+    return !!core.writeFinalResult(output, finalPayload)
+  } catch (_) {
+    return false
+  }
 }
 
 module.exports = run

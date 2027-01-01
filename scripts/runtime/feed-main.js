@@ -13,7 +13,7 @@
         return reply.data
       },
       manifestUrl:requestManifestUrl,manifest:requestManifest,domains:requestDomain,hash:getFileCrc64
-    }).then(()=>app.exit(0))
+    }).then(delivered=>app.exit(delivered===false?4:0))
     return
   }
   if (process.env.YOSTAR_PREDOWNLOAD) {
@@ -30,7 +30,7 @@
         return reply.data ?? null
       },
       manifestUrl:requestManifestUrl,manifest:requestManifest,domains:requestDomain,hash:getFileCrc64
-    }).then(()=>app.exit(0))
+    }).then(delivered=>app.exit(delivered===false?4:0))
     return
   }
   const predownload = require('./predownload')

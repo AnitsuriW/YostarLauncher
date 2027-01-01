@@ -56,9 +56,24 @@ function secure(value) {
 let copySeq = 0
 
 function extractChanges(record) {
-  if (Array.isArray(record)) return record
-  if (record && typeof record === 'object' && Array.isArray(record.changes)) return record.changes
-  return null
+  const list = Array.isArray(record)
+    ? record
+    : (record && typeof record === 'object' && Array.isArray(record.changes) ? record.changes : null)
+  if (!list || !list.length) return null
+  const seen = new Set()
+  for (const change of list) {
+    if (!change || typeof change !== 'object' || typeof change.name !== 'string') return null
+    if (change.remove !== undefined && typeof change.remove !== 'boolean') return null
+    let key
+    try {
+      key = relative(change.name).toLowerCase()
+    } catch (_) {
+      return null
+    }
+    if (seen.has(key)) return null
+    seen.add(key)
+  }
+  return list
 }
 
 function copyAtomic(from, to) {
@@ -68,6 +83,24 @@ function copyAtomic(from, to) {
     if (exists(tmp)) fs.unlinkSync(tmp)
     fs.copyFileSync(from, tmp)
     fs.renameSync(tmp, to)
+  } catch (err) {
+    try { if (exists(tmp)) fs.unlinkSync(tmp) } catch (_) {}
+    throw err
+  }
+}
+
+async function copyVerifiedCandidate(from, to, verifyFn) {
+  mkdir(path.dirname(to))
+  const tmp = `${to}.yostar-${process.pid}-${++copySeq}.tmp`
+  try {
+    if (exists(tmp)) fs.unlinkSync(tmp)
+    fs.copyFileSync(from, tmp)
+    if (verifyFn && !(await verifyFn(tmp))) {
+      try { if (exists(tmp)) fs.unlinkSync(tmp) } catch (_) {}
+      return false
+    }
+    fs.renameSync(tmp, to)
+    return true
   } catch (err) {
     try { if (exists(tmp)) fs.unlinkSync(tmp) } catch (_) {}
     throw err
@@ -151,6 +184,8 @@ async function install(job,api,report,signal) {
     write(path.join(stage,'owner.json'),job.id)
   }
   if (fs.lstatSync(stage).isSymbolicLink() || path.dirname(fs.realpathSync(stage))!==fs.realpathSync(root)) throw Error('path')
+  // Read-only corruption check: never mutate backups or state if committed.json and journal.json coexist.
+  if (exists(safe(stage,'committed.json')) && exists(safe(stage,'journal.json'))) throw Error('path')
   const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json')
   if (!exists(owner) && exists(idle) && read(idle)===job.id) fs.renameSync(idle,owner)
   if (!exists(owner) && exists(pendingCleanup)) {
@@ -178,9 +213,7 @@ async function install(job,api,report,signal) {
   const manifest=await core.retryMetadata(()=>api.manifest(manifestUrl),signal)
   const names=validate(manifest.file)
   if (!names.has(exe.toLowerCase()) || (job.process && !names.has(job.process.toLowerCase()))) throw Error('manifest')
-  const domains=await core.retryMetadata(()=>api.domains(),signal)
-  let hosts=[...new Set([domains.primary_cdn,domains.back_up_cdn].filter(Boolean))]
-  if (!hosts.length || typeof manifest.source!=='string') throw Error('manifest')
+  if (typeof manifest.source!=='string') throw Error('manifest')
   const manifestHash=core.computeManifestHash(manifest.file)
   const targetFile=safe(stage,'target.json')
   let savedTarget=null
@@ -296,12 +329,14 @@ async function install(job,api,report,signal) {
   }
   for (const copy of pendingCompleteCopies) {
     if (signal.aborted) throw Error('paused')
-    copyAtomic(copy.from,copy.to)
-    if (!(await valid(copy.to,copy.item))) {
-      // Source changed mid-copy: discard bad copy and queue for CDN download instead of committing corrupt data.
-      try { if (exists(copy.to)) fs.unlinkSync(copy.to) } catch (_) {}
+    const ok=await copyVerifiedCandidate(copy.from,copy.to,file=>valid(file,copy.item))
+    if (!ok) {
+      // Source changed mid-copy: candidate temp was discarded without overwriting any valid partial prefix.
       verifiedBytes=Math.max(0,verifiedBytes-copy.size)
-      queue.push({name:copy.name,item:copy.item,target:copy.to,size:copy.size,received:0})
+      const keepCur=fs.statSync(copy.to,{throwIfNoEntry:false})?.size||0
+      const safeCur=keepCur>0 && keepCur<copy.size?keepCur:0
+      partialBytes+=safeCur
+      queue.push({name:copy.name,item:copy.item,target:copy.to,size:copy.size,received:safeCur})
     }
   }
   for (const copy of pendingCopies) {
@@ -325,6 +360,9 @@ async function install(job,api,report,signal) {
     task.received=0
   }
   if (queue.length>0) {
+    const domains=await core.retryMetadata(()=>api.domains(),signal)
+    let hosts=[...new Set([domains?.primary_cdn,domains?.back_up_cdn].filter(Boolean))]
+    if (!hosts.length) throw Error('manifest')
     emitProgress('downloading',true)
     const requestFn=api.requestFn || core.defaultRequest
     const allowInsecure=typeof api.requestFn==='function'
@@ -335,12 +373,13 @@ async function install(job,api,report,signal) {
       allowInsecure,
       probeHost:api.probeHost || null,
       probeUrlBuilder:host=>buildUrl(host,queue[0].name),
-      onAuthOrMissingRefresh:async ()=>{
-        const refreshedDomains=await core.retryMetadata(()=>api.domains(),signal)
+      onAuthOrMissingRefresh:async (_err, refreshSignal)=>{
+        const sig=refreshSignal || signal
+        const refreshedDomains=await core.retryMetadata(()=>api.domains(),sig)
         const refreshedHosts=[...new Set([refreshedDomains?.primary_cdn,refreshedDomains?.back_up_cdn].filter(Boolean))]
-        const refreshedUrl=await core.retryMetadata(()=>api.manifestUrl({version,path:basis}),signal)
+        const refreshedUrl=await core.retryMetadata(()=>api.manifestUrl({version,path:basis}),sig)
         const nextManifestUrl=typeof api.requestFn==='function' ? refreshedUrl : secure(refreshedUrl).href
-        const refreshedManifest=await core.retryMetadata(()=>api.manifest(nextManifestUrl),signal)
+        const refreshedManifest=await core.retryMetadata(()=>api.manifest(nextManifestUrl),sig)
         if (!refreshedManifest || typeof refreshedManifest.source!=='string' ||
             core.computeManifestHash(refreshedManifest.file)!==manifestHash) {
           // Manifest identity changed: abort the stale queue immediately so caller replans cleanly.
@@ -353,7 +392,7 @@ async function install(job,api,report,signal) {
       onStateChange:state=>emitProgress(state,true),
       onTaskReset:resetTask,
       downloadTask:async (task,host,sig)=>{
-        await core.downloadFileResilient({
+        return await core.downloadFileResilient({
           url:buildUrl(host,task.name),
           target:task.target,
           size:task.size,
@@ -378,6 +417,12 @@ async function install(job,api,report,signal) {
     })
   } else if (total>0) {
     emitProgress('downloading',true)
+  }
+  const manifestByName=new Map(manifest.file.map(item=>[relative(item.path).toLowerCase(),item]))
+  for (const change of changes) {
+    if (change.remove) continue
+    const item=manifestByName.get(change.name.toLowerCase())
+    if (!item || !(await valid(safe(stage,'new/'+change.name),item))) throw Error('checksum')
   }
   const previous=safe(root,manifestName)
   if (oldConfig && exists(previous)) {
@@ -437,9 +482,10 @@ module.exports = async function run(file,output,api) {
     finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
     let reason=String(error.message||error.code||'network')
-    if (error.code==='ENOSPC') reason='space'
+    if (error.rateLimitExceeded) reason='rate_limit'
+    else if (error.code==='ENOSPC') reason='space'
     else if (['EACCES','EPERM','EBUSY'].includes(error.code)) reason='access'
-    else if (!['network','space','access','checksum','path','version','manifest','occupied','size','paused','unavailable'].includes(reason)) {
+    else if (!['network','space','access','checksum','path','version','manifest','occupied','size','paused','unavailable','rate_limit'].includes(reason)) {
       reason='network'
     }
     finalPayload=controller.signal.aborted
@@ -451,6 +497,8 @@ module.exports = async function run(file,output,api) {
   }
   // Never rewrite a succeeded outcome into an error just because writing the receipt failed.
   try {
-    core.writeFinalResult(output,finalPayload)
-  } catch (_) {}
+    return !!core.writeFinalResult(output,finalPayload)
+  } catch (_) {
+    return false
+  }
 }

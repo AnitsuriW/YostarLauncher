@@ -162,17 +162,23 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
         for req in ('download-core.js', 'install.js', 'predownload.js', 'display.js', 'index.js'):
             if not (main_new / req).is_file():
                 raise RuntimeError('Prepared provider missing required file: ' + req)
-        if main_old.exists(): shutil.rmtree(main_old)
+        # Preserve any existing main.old until the new build and package.json commit cleanly.
+        had_prior_old = main_old.exists()
+        backup_dir = main.parent / (f'main.prev-{os.getpid()}' if had_prior_old else 'main.old')
+        if backup_dir.exists() and not had_prior_old:
+            shutil.rmtree(backup_dir)
+        moved_main = False
         if main.exists():
-            main.replace(main_old)
+            main.replace(backup_dir)
+            moved_main = True
         try:
             main_new.replace(main)
         except Exception:
-            if main_old.exists() and not main.exists():
-                main_old.replace(main)
+            if moved_main and backup_dir.exists() and not main.exists():
+                backup_dir.replace(main)
             raise
         stat = original.stat()
-        (app/'package.json').write_text(json.dumps({
+        pkg_payload = json.dumps({
             'name': 'yostar-content-' + tag.lower().replace('_', '-'),
             'version': version,
             'main': 'out/main/index.js',
@@ -182,7 +188,12 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
                 'sourceMtime': int(stat.st_mtime),
                 'scriptHash': script_fingerprint(ROOT),
             },
-        }), 'utf8')
+        })
+        pkg_tmp = app / 'package.json.new'
+        pkg_tmp.write_text(pkg_payload, 'utf8')
+        pkg_tmp.replace(app / 'package.json')
+        if backup_dir.exists():
+            shutil.rmtree(backup_dir, ignore_errors=True)
         if main_old.exists():
             shutil.rmtree(main_old, ignore_errors=True)
         print(tag,version)

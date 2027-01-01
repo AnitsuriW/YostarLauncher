@@ -882,7 +882,366 @@ const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
             self.assertTrue(data['prefixPreserved'])
             self.assertEqual(data['trailingPct'], 55)
             self.assertEqual(data['res4']['state'], 'error')
-            self.assertEqual(data['res4']['reason'], 'path')
+            self.assertEqual(data['res4']['reason'], 'cache_conflict')
+
+    def test_v16_r05_coexisting_receipt_and_journal_and_invalid_last_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const fs = require('fs');
+const path = require('path');
+const install = require({json.dumps(str(INSTALL_JS))});
+
+(async () => {{
+  const root = {json.dumps(tmp)};
+
+  // Case A: committed.json and journal.json coexist -> abort without touching files or backups.
+  const gameA = path.join(root, 'gameA');
+  const stageA = path.join(gameA, '.yostar-install');
+  fs.mkdirSync(path.join(stageA, 'old'), {{recursive: true}});
+  fs.writeFileSync(path.join(stageA, 'owner.json'), JSON.stringify('AZUPRO_JP'));
+  fs.writeFileSync(path.join(stageA, 'old', 'keep.bin'), 'backup');
+  fs.writeFileSync(path.join(stageA, 'committed.json'), JSON.stringify({{changes: [{{name: 'keep.bin'}}]}}));
+  fs.writeFileSync(path.join(stageA, 'journal.json'), JSON.stringify({{changes: [{{name: 'keep.bin'}}]}}));
+  const jobA = path.join(root, 'jobA.json');
+  const outA = path.join(root, 'outA.json');
+  fs.writeFileSync(jobA, JSON.stringify({{id: 'AZUPRO_JP', exe: 'Game.exe', args: [], folder: gameA, runId: 'r05a', parent: process.pid}}));
+  await install(jobA, outA, {{}});
+  const resA = JSON.parse(fs.readFileSync(outA + '.final', 'utf8'));
+
+  // Case B: journal.json with valid first entry and invalid last entry -> abort before rolling back first entry.
+  const gameB = path.join(root, 'gameB');
+  const stageB = path.join(gameB, '.yostar-install');
+  fs.mkdirSync(path.join(stageB, 'old'), {{recursive: true}});
+  fs.writeFileSync(path.join(stageB, 'owner.json'), JSON.stringify('AZUPRO_JP'));
+  fs.writeFileSync(path.join(stageB, 'old', 'a.bin'), 'old-a');
+  fs.writeFileSync(path.join(gameB, 'a.bin'), 'new-a');
+  fs.writeFileSync(path.join(stageB, 'journal.json'), JSON.stringify({{
+    changes: [{{name: 'a.bin'}}, {{name: '../escape.bin'}}]
+  }}));
+  const jobB = path.join(root, 'jobB.json');
+  const outB = path.join(root, 'outB.json');
+  fs.writeFileSync(jobB, JSON.stringify({{id: 'AZUPRO_JP', exe: 'Game.exe', args: [], folder: gameB, runId: 'r05b', parent: process.pid}}));
+  await install(jobB, outB, {{}});
+  const resB = JSON.parse(fs.readFileSync(outB + '.final', 'utf8'));
+
+  console.log(JSON.stringify({{
+    resA,
+    aCommittedKept: fs.existsSync(path.join(stageA, 'committed.json')),
+    aJournalKept: fs.existsSync(path.join(stageA, 'journal.json')),
+    aBackupKept: fs.existsSync(path.join(stageA, 'old', 'keep.bin')),
+    resB,
+    bNewKept: fs.readFileSync(path.join(gameB, 'a.bin'), 'utf8') === 'new-a',
+    bBackupKept: fs.existsSync(path.join(stageB, 'old', 'a.bin')),
+    bJournalKept: fs.existsSync(path.join(stageB, 'journal.json'))
+  }}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['resA']['state'], 'error')
+            self.assertEqual(data['resA']['reason'], 'path')
+            self.assertTrue(data['aCommittedKept'])
+            self.assertTrue(data['aJournalKept'])
+            self.assertTrue(data['aBackupKept'])
+            self.assertEqual(data['resB']['state'], 'error')
+            self.assertEqual(data['resB']['reason'], 'path')
+            self.assertTrue(data['bNewKept'])
+            self.assertTrue(data['bBackupKept'])
+            self.assertTrue(data['bJournalKept'])
+
+    def test_v16_r02_first_create_cdn_failure_leaves_no_unowned_dir_and_retry_succeeds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const fs = require('fs');
+const path = require('path');
+const {{Readable}} = require('stream');
+const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
+
+(async () => {{
+  const root = {json.dumps(tmp)};
+  const game = path.join(root, 'game');
+  fs.mkdirSync(game, {{recursive: true}});
+  fs.writeFileSync(path.join(game, 'game-launcher-config.json'), JSON.stringify({{tag: 'AZUPRO_JP', version: '1.0.0'}}));
+  const payload = Buffer.from('0123456789');
+  const hashBuf = b => String(b.reduce((a, x) => (a + x) >>> 0, 1));
+  const expectedDir = path.dirname(pre.getCacheDirectory(game, {{version: '1.1.0', basis: 'v11'}}));
+
+  const jobFile = path.join(root, 'job.json');
+  const out1 = path.join(root, 'out1.json');
+  const out2 = path.join(root, 'out2.json');
+  fs.writeFileSync(jobFile, JSON.stringify({{
+    mode: 'download', id: 'AZUPRO_JP', folder: game, version: '1.1.0', basis: 'v11', runId: 'r02-1', parent: process.pid
+  }}));
+
+  let failDomains = true;
+  const api = {{
+    game: async () => ({{game_latest_version: '1.0.0'}}),
+    preload: async () => ({{version_type: 1, game_latest_version: '1.1.0', game_latest_file_path: 'v11', size: payload.length}}),
+    manifestUrl: async () => 'http://127.0.0.1/m',
+    manifest: async () => ({{source: '/s', file: [{{path: 'a.bin', size: String(payload.length), hash: hashBuf(payload)}}]}}),
+    domains: async () => {{
+      if (failDomains) {{
+        const e = new Error('network'); e.httpStatus = 403; throw e;
+      }}
+      return {{primary_cdn: 'http://cdn1.local'}};
+    }},
+    hash: async f => hashBuf(fs.readFileSync(f)),
+    requestFn: async () => {{
+      const s = Readable.from([payload]);
+      s.statusCode = 200; s.headers = {{}};
+      return s;
+    }}
+  }};
+
+  await pre(jobFile, out1, api);
+  const res1 = JSON.parse(fs.readFileSync(out1 + '.final', 'utf8'));
+  const dirExistsAfterFail = fs.existsSync(expectedDir);
+  const preRootEntries = fs.existsSync(path.join(game, '.predownload'))
+    ? fs.readdirSync(path.join(game, '.predownload'))
+    : [];
+
+  failDomains = false;
+  fs.writeFileSync(jobFile, JSON.stringify({{
+    mode: 'download', id: 'AZUPRO_JP', folder: game, version: '1.1.0', basis: 'v11', runId: 'r02-2', parent: process.pid
+  }}));
+  await pre(jobFile, out2, api);
+  const res2 = JSON.parse(fs.readFileSync(out2 + '.final', 'utf8'));
+  const metaExistsAfterRetry = fs.existsSync(path.join(expectedDir, 'meta.json'));
+
+  console.log(JSON.stringify({{res1, dirExistsAfterFail, preRootEntries, res2, metaExistsAfterRetry}}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['res1']['state'], 'error')
+            self.assertFalse(data['dirExistsAfterFail'])
+            self.assertEqual(data['preRootEntries'], [])
+            self.assertEqual(data['res2']['state'], 'done')
+            self.assertTrue(data['metaExistsAfterRetry'])
+
+    def test_v16_r03_manifest_change_cleans_stale_tmp_for_skipped_local_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const fs = require('fs');
+const path = require('path');
+const {{Readable}} = require('stream');
+const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
+
+(async () => {{
+  const root = {json.dumps(tmp)};
+  const game = path.join(root, 'game');
+  fs.mkdirSync(game, {{recursive: true}});
+  const xBuf = Buffer.from('local-valid-x');
+  const yBuf = Buffer.from('need-download-y');
+  const hashBuf = b => String(b.reduce((a, x) => (a + x) >>> 0, 1));
+  fs.writeFileSync(path.join(game, 'game-launcher-config.json'), JSON.stringify({{tag: 'AZUPRO_JP', version: '1.0.0'}}));
+  fs.writeFileSync(path.join(game, 'x.bin'), xBuf);
+
+  const cacheDir = pre.getCacheDirectory(game, {{version: '1.1.0', basis: 'v11'}});
+  const verDir = path.dirname(cacheDir);
+  fs.mkdirSync(cacheDir, {{recursive: true}});
+  // Old manifestHash forces !trustPartials.
+  fs.writeFileSync(path.join(verDir, 'meta.json'), JSON.stringify({{
+    id: 'AZUPRO_JP', version: '1.1.0', basis: 'v11', manifestHash: 'oldhash'
+  }}));
+  const staleX = path.join(cacheDir, 'x.bin.tmp');
+  const staleY = path.join(cacheDir, 'y.bin.tmp');
+  fs.writeFileSync(staleX, Buffer.from('stale-x'));
+  fs.writeFileSync(staleY, Buffer.from('stale'));
+
+  const jobFile = path.join(root, 'job.json');
+  const outFile = path.join(root, 'out.json');
+  fs.writeFileSync(jobFile, JSON.stringify({{
+    mode: 'download', id: 'AZUPRO_JP', folder: game, version: '1.1.0', basis: 'v11', runId: 'r03', parent: process.pid
+  }}));
+  await pre(jobFile, outFile, {{
+    game: async () => ({{game_latest_version: '1.0.0'}}),
+    preload: async () => ({{version_type: 1, game_latest_version: '1.1.0', game_latest_file_path: 'v11', size: yBuf.length}}),
+    manifestUrl: async () => 'http://127.0.0.1/m',
+    manifest: async () => ({{
+      source: '/s',
+      file: [
+        {{path: 'x.bin', size: String(xBuf.length), hash: hashBuf(xBuf)}},
+        {{path: 'y.bin', size: String(yBuf.length), hash: hashBuf(yBuf)}}
+      ]
+    }}),
+    domains: async () => ({{primary_cdn: 'http://cdn1.local'}}),
+    hash: async f => hashBuf(fs.readFileSync(f)),
+    requestFn: async () => {{
+      const s = Readable.from([yBuf]);
+      s.statusCode = 200; s.headers = {{}};
+      return s;
+    }}
+  }});
+  const res = JSON.parse(fs.readFileSync(outFile + '.final', 'utf8'));
+  console.log(JSON.stringify({{
+    res,
+    staleXExists: fs.existsSync(staleX),
+    yMatches: fs.readFileSync(staleY).equals(yBuf)
+  }}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['res']['state'], 'done')
+            self.assertFalse(data['staleXExists'])
+            self.assertTrue(data['yMatches'])
+
+    def test_v16_r04_candidate_verified_before_overwriting_valid_prefix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const fs = require('fs');
+const path = require('path');
+const {{Readable}} = require('stream');
+const core = require({json.dumps(str(CORE_JS))});
+const install = require({json.dumps(str(INSTALL_JS))});
+const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
+
+(async () => {{
+  const root = {json.dumps(tmp)};
+  const game = path.join(root, 'game');
+  const stageDir = path.join(game, '.yostar-install');
+  const stageNew = path.join(stageDir, 'new');
+  fs.mkdirSync(stageNew, {{recursive: true}});
+  fs.writeFileSync(path.join(stageDir, 'owner.json'), JSON.stringify('AZUPRO_JP'));
+
+  const exeBuf = Buffer.from('0123456789');
+  const hashBuf = b => String(b.reduce((a, x) => (a + x) >>> 0, 1));
+  const manifestFiles = [{{path: 'Game.exe', size: String(exeBuf.length), hash: hashBuf(exeBuf)}}];
+  fs.writeFileSync(path.join(stageDir, 'target.json'), JSON.stringify({{
+    id: 'AZUPRO_JP', version: '1.0.0', basis: 'v1', manifestHash: core.computeManifestHash(manifestFiles)
+  }}));
+
+  // Valid partial prefix (5 bytes) in stage/new/Game.exe.
+  fs.writeFileSync(path.join(stageNew, 'Game.exe'), exeBuf.subarray(0, 5));
+
+  // Cached complete candidate exists and passes first hash check, then mutates right before copyFileSync.
+  const cacheDir = pre.getCacheDirectory(game, {{version: '1.0.0', basis: 'v1'}});
+  fs.mkdirSync(cacheDir, {{recursive: true}});
+  const cachedFile = path.join(cacheDir, 'Game.exe.tmp');
+  fs.writeFileSync(cachedFile, exeBuf);
+  const origCopy = fs.copyFileSync;
+  fs.copyFileSync = function(src, dst) {{
+    if (path.resolve(src) === path.resolve(cachedFile)) {{
+      fs.writeFileSync(cachedFile, Buffer.from('CORRUPT!!!'));
+    }}
+    return origCopy.call(this, src, dst);
+  }};
+
+  const jobFile = path.join(root, 'job.json');
+  const outFile = path.join(root, 'out.json');
+  fs.writeFileSync(jobFile, JSON.stringify({{
+    id: 'AZUPRO_JP', exe: 'Game.exe', args: [], process: 'Game.exe',
+    folder: game, runId: 'r04', parent: process.pid
+  }}));
+
+  let seenRangeStart = null;
+  await install(jobFile, outFile, {{
+    game: async () => ({{
+      game_latest_version: '1.0.0', game_latest_file_path: 'v1',
+      game_start_exe_name: 'Game.exe', game_start_params: []
+    }}),
+    manifestUrl: async () => 'http://127.0.0.1/m',
+    manifest: async () => ({{source: '/res', file: manifestFiles}}),
+    domains: async () => ({{primary_cdn: 'http://cdn1.local'}}),
+    hash: async f => hashBuf(fs.readFileSync(f)),
+    writeManifest: (f, v, b, id, files) => fs.writeFileSync(f, JSON.stringify({{name: id, version: v, basis: b, files}})),
+    writeConfig: (f, cfg) => fs.writeFileSync(f, JSON.stringify(cfg)),
+    requestFn: async (_url, start) => {{
+      seenRangeStart = start;
+      const body = exeBuf.subarray(start);
+      const s = Readable.from([body]);
+      s.statusCode = start ? 206 : 200;
+      s.headers = start ? {{'content-range': `bytes ${{start}}-${{exeBuf.length - 1}}/${{exeBuf.length}}`}} : {{}};
+      return s;
+    }}
+  }});
+  const res = JSON.parse(fs.readFileSync(outFile + '.final', 'utf8'));
+  const gameMatches = fs.readFileSync(path.join(game, 'Game.exe')).equals(exeBuf);
+  console.log(JSON.stringify({{res, seenRangeStart, gameMatches}}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['res']['state'], 'done')
+            self.assertEqual(data['seenRangeStart'], 5)
+            self.assertTrue(data['gameMatches'])
+
+    def test_v16_r14_low_speed_slices_1024_byte_chunk_incrementally(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const fs = require('fs');
+const path = require('path');
+const {{Readable}} = require('stream');
+const core = require({json.dumps(str(CORE_JS))});
+const {{TokenBucketLimiter}} = require({json.dumps(str(PREDOWNLOAD_JS))});
+
+(async () => {{
+  const target = path.join({json.dumps(tmp)}, 'slow.bin');
+  const data = Buffer.alloc(1024, 42);
+  const limiter = new TokenBucketLimiter(1); // 1 KiB/s -> step = 256 bytes
+  const progressEvents = [];
+  const res = await core.downloadFileResilient({{
+    url: 'http://cdn1.local/slow.bin',
+    target,
+    size: data.length,
+    signal: new AbortController().signal,
+    limiter,
+    requestFn: async () => {{
+      const s = Readable.from([data]);
+      s.statusCode = 200; s.headers = {{}};
+      return s;
+    }},
+    onProgress: count => progressEvents.push(count)
+  }});
+  console.log(JSON.stringify({{progressEvents, res, size: fs.statSync(target).size}}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['size'], 1024)
+            self.assertEqual(data['res']['transferredBytes'], 1024)
+            self.assertIn(256, data['progressEvents'])
+            self.assertIn(512, data['progressEvents'])
+            self.assertIn(768, data['progressEvents'])
+            self.assertEqual(data['progressEvents'][-1], 1024)
+
+    def test_v16_r10_enospc_not_overwritten_by_refresh_manifest_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = f"""
+const path = require('path');
+const core = require({json.dumps(str(CORE_JS))});
+
+(async () => {{
+  const root = {json.dumps(tmp)};
+  let caught = null;
+  try {{
+    await core.runDownloadQueue({{
+      tasks: [
+        {{name: 'diskfull', target: path.join(root, 'a'), size: 10}},
+        {{name: 'missing', target: path.join(root, 'b'), size: 10}}
+      ],
+      hosts: ['http://cdn1.local'],
+      signal: new AbortController().signal,
+      maxConcurrency: 2,
+      onAuthOrMissingRefresh: async (_err, sig) => {{
+        // Trigger ENOSPC from sibling while refresh is in flight.
+        await new Promise(r => setTimeout(r, 80));
+        if (sig && sig.aborted) throw Error('paused');
+        throw Error('manifest');
+      }},
+      downloadTask: async task => {{
+        if (task.name === 'missing') {{
+          const e = new Error('network'); e.httpStatus = 404; e.nonNodeError = true; throw e;
+        }}
+        await new Promise(r => setTimeout(r, 20));
+        const e = new Error('space'); e.code = 'ENOSPC'; throw e;
+      }},
+      verifyTask: async () => true
+    }});
+  }} catch (e) {{
+    caught = e.message;
+  }}
+  console.log(JSON.stringify({{caught}}));
+}})().catch(e => {{ console.error(e); process.exit(1); }});
+"""
+            data = json.loads(run_node(script).strip())
+            self.assertEqual(data['caught'], 'space')
 
 
 if __name__ == '__main__':

@@ -76,11 +76,16 @@ function computeManifestHash(files) {
 
 function writeFinalResult(outputFile, data, retries = 5) {
   const finalFile = outputFile + '.final'
-  writeCriticalJson(finalFile, data, retries)
+  let delivered = false
+  try {
+    writeCriticalJson(finalFile, data, retries)
+    delivered = true
+  } catch (_) {}
   try {
     writeCriticalJson(outputFile, data, 1)
+    delivered = true
   } catch (_) {}
-  return finalFile
+  return delivered
 }
 
 function monotonicMs() {
@@ -198,8 +203,11 @@ function secureUrl(value) {
 function isRetryableMetadataError(error) {
   if (!error) return false
   if (error.message === 'paused' || error.name === 'AbortError') return false
-  if (typeof error.httpStatus === 'number') {
-    return error.httpStatus === 408 || error.httpStatus === 429 || error.httpStatus >= 500
+  const status = typeof error.httpStatus === 'number'
+    ? error.httpStatus
+    : (error.response && typeof error.response.status === 'number' ? error.response.status : null)
+  if (status !== null) {
+    return status === 408 || status === 429 || status >= 500
   }
   if (error.code && TRANSIENT_NET_CODES.has(error.code)) return true
   const msg = String(error.message || '').toLowerCase()
@@ -211,6 +219,7 @@ async function retryMetadata(fn, signal, options = {}) {
   const attempts = options.attempts || 3
   const delays = options.delays || [1000, 3000]
   const jitter = options.jitter != null ? options.jitter : 250
+  const maxRetryWaitMs = options.maxRetryWaitMs != null ? options.maxRetryWaitMs : 60000
   let lastError = null
   for (let i = 0; i < attempts; i++) {
     if (signal && signal.aborted) throw Error('paused')
@@ -220,9 +229,16 @@ async function retryMetadata(fn, signal, options = {}) {
       lastError = error
       if (signal && signal.aborted) throw Error('paused')
       if (i === attempts - 1 || !isRetryableMetadataError(error)) throw error
+      const headerRetryAfter = error && error.response && error.response.headers
+        ? parseRetryAfterMs(error.response.headers['retry-after'])
+        : 0
+      const retryAfterMs = Math.max(error && error.retryAfterMs ? error.retryAfterMs : 0, headerRetryAfter)
+      if (retryAfterMs > maxRetryWaitMs) {
+        throw makeNetError('network', {rateLimitExceeded: true, retryAfterMs})
+      }
       const base = delays[Math.min(i, delays.length - 1)]
       const extra = jitter > 0 ? Math.floor(Math.random() * jitter) : 0
-      await sleep(base + extra, signal)
+      await sleep(Math.max(retryAfterMs, base + extra), signal)
     }
   }
   throw lastError
@@ -233,11 +249,12 @@ function parseRetryAfterMs(headerValue) {
   const raw = String(headerValue).trim()
   if (!raw) return 0
   if (/^\d+(?:\.\d+)?$/.test(raw)) {
-    return Math.max(1000, Math.min(3600000, Math.ceil(Number(raw) * 1000)))
+    const ms = Math.ceil(Number(raw) * 1000)
+    return Number.isFinite(ms) ? Math.max(1000, ms) : 0
   }
   const timestamp = Date.parse(raw)
   if (Number.isFinite(timestamp)) {
-    return Math.max(1000, Math.min(3600000, timestamp - Date.now()))
+    return Math.max(1000, timestamp - Date.now())
   }
   return 0
 }
@@ -388,13 +405,13 @@ async function downloadFileResilient(options) {
   }
   if (start === size && exists(target)) {
     onProgress(size)
-    return
+    return {transferredBytes: 0}
   }
   mkdir(path.dirname(target))
   if (!size) {
     fs.writeFileSync(target, '')
     onProgress(0)
-    return
+    return {transferredBytes: 0}
   }
 
   const res = await requestFn(url, start, signal)
@@ -408,7 +425,7 @@ async function downloadFileResilient(options) {
     const currentSize = fs.statSync(target, {throwIfNoEntry: false})?.size || 0
     if (currentSize === size && (serverTotal === null || serverTotal === size)) {
       onProgress(size)
-      return
+      return {transferredBytes: 0}
     }
     if (currentSize > size || (serverTotal !== null && serverTotal === size)) {
       try { fs.unlinkSync(target) } catch (_) {}
@@ -438,6 +455,23 @@ async function downloadFileResilient(options) {
   if (status === 200) {
     if (start > 0) {
       // Write full restart into a separate temp file so an interrupted 200 does not destroy a valid prefix.
+      if (typeof options.verifyFile !== 'function') {
+        res.destroy()
+        throw makeNetError('checksum', {nonNodeError: true})
+      }
+      if (fs.statfsSync) {
+        let lowSpace = false
+        try {
+          const disk = fs.statfsSync(path.dirname(target))
+          if (disk.bavail * disk.bsize < size) lowSpace = true
+        } catch (_) {}
+        if (lowSpace) {
+          res.destroy()
+          const err = Error('space')
+          err.code = 'ENOSPC'
+          throw err
+        }
+      }
       useTempFull = true
       start = 0
       onReset()
@@ -453,6 +487,7 @@ async function downloadFileResilient(options) {
   }
 
   let received = start
+  let transferredBytes = 0
   onProgress(received)
   const writeTarget = useTempFull
     ? `${target}.yostar-${process.pid}-${Date.now().toString(36)}.tmp`
@@ -490,19 +525,34 @@ async function downloadFileResilient(options) {
     try {
       for await (const chunk of source) {
         clearIdle()
-        if (signal && signal.aborted) throw Error('paused')
-        if (limiter && limiter.rate > 0) {
-          pausedForWait = true
-          try {
-            await limiter.consume(chunk.length, signal)
-          } finally {
-            pausedForWait = false
+        let offset = 0
+        while (offset < chunk.length) {
+          if (signal && signal.aborted) throw Error('paused')
+          if (limiter && limiter.rate > 0) {
+            const step = Math.max(256, Math.min(chunk.length - offset, Math.floor(limiter.rate / 4) || 256))
+            const slice = chunk.subarray(offset, offset + step)
+            pausedForWait = true
+            try {
+              await limiter.consume(slice.length, signal)
+            } finally {
+              pausedForWait = false
+            }
+            offset += slice.length
+            received += slice.length
+            transferredBytes += slice.length
+            if (received > size) throw Error('size')
+            onProgress(received)
+            yield slice
+          } else {
+            const slice = offset === 0 ? chunk : chunk.subarray(offset)
+            offset = chunk.length
+            received += slice.length
+            transferredBytes += slice.length
+            if (received > size) throw Error('size')
+            onProgress(received)
+            yield slice
           }
         }
-        received += chunk.length
-        if (received > size) throw Error('size')
-        onProgress(received)
-        yield chunk
         armIdle()
       }
     } finally {
@@ -534,15 +584,22 @@ async function downloadFileResilient(options) {
     throw makeNetError('network', {code: 'ECONNRESET'})
   }
   if (useTempFull) {
-    if (typeof options.verifyFile === 'function') {
+    try {
+      if (signal && signal.aborted) throw Error('paused')
       const ok = await options.verifyFile(writeTarget)
-      if (!ok) {
-        try { if (exists(writeTarget)) fs.unlinkSync(writeTarget) } catch (_) {}
-        throw makeNetError('checksum', {nonNodeError: true})
+      if (signal && signal.aborted) throw Error('paused')
+      if (!ok) throw makeNetError('checksum', {nonNodeError: true})
+      fs.renameSync(writeTarget, target)
+    } catch (error) {
+      try { if (exists(writeTarget)) fs.unlinkSync(writeTarget) } catch (_) {}
+      if (signal && signal.aborted) throw Error('paused')
+      if (error && TRANSIENT_FS_CODES.has(error.code)) {
+        error.fatalLocal = true
       }
+      throw error
     }
-    fs.renameSync(writeTarget, target)
   }
+  return {transferredBytes}
 }
 
 async function runDownloadQueue(options) {
@@ -622,7 +679,7 @@ async function runDownloadQueue(options) {
     authRefreshAttempted = true
     authRefreshPromise = (async () => {
       try {
-        const res = await onAuthOrMissingRefresh(error)
+        const res = await onAuthOrMissingRefresh(error, queueAbort.signal)
         if (res === false) return false
         if (res && typeof res === 'object' && Array.isArray(res.hosts) && res.hosts.length) {
           syncHosts(res.hosts)
@@ -630,7 +687,7 @@ async function runDownloadQueue(options) {
         addressVersion++
         return true
       } catch (err) {
-        if (err && err.message === 'manifest') throw err
+        if (err && (err.message === 'manifest' || err.message === 'paused' || err.rateLimitExceeded)) throw err
         return false
       } finally {
         authRefreshPromise = null
@@ -652,12 +709,14 @@ async function runDownloadQueue(options) {
     return best
   }
 
-  function recordHostSuccess(entry) {
+  function recordHostSuccess(entry, realNetworkSuccess = true) {
     entry.failures = 0
     entry.cooldownUntil = 0
     // Never clear hostRateLimits or serviceRateLimitUntil; server Retry-After must run its course.
     consecutiveNetFailures = 0
-    offlineWaitUsedMs = 0
+    if (realNetworkSuccess) {
+      offlineWaitUsedMs = 0
+    }
     cleanCompletions++
     if (currentConcurrency < maxConcurrency && monotonicMs() - lastDegradeAt >= 60000 && cleanCompletions >= 4) {
       currentConcurrency = Math.min(maxConcurrency, currentConcurrency * 2)
@@ -696,9 +755,10 @@ async function runDownloadQueue(options) {
     if (error.isRateLimit || error.httpStatus === 429 || error.retryAfterMs > 0) return false
     if (error.httpStatus === 503 && hostState.length > 1 && consecutiveNetFailures < 2) return false
     const now = monotonicMs()
-    recentOfflineHosts.set(task.lastHostIndex, now)
-    for (const [idx, ts] of recentOfflineHosts) {
-      if (now - ts > 15000) recentOfflineHosts.delete(idx)
+    const hostKey = task.lastHost || String(task.lastHostIndex)
+    recentOfflineHosts.set(hostKey, now)
+    for (const [key, ts] of recentOfflineHosts) {
+      if (now - ts > 65000) recentOfflineHosts.delete(key)
     }
     const allHostsHit = recentOfflineHosts.size >= hostState.length
     if (allHostsHit && consecutiveNetFailures >= Math.max(2, hostState.length)) {
@@ -729,7 +789,14 @@ async function runDownloadQueue(options) {
           if (offlineWaitUsedMs + (monotonicMs() - startedAt) >= offlineBudgetMs) {
             throw makeNetError('network', {offlineExhausted: true})
           }
-          const ok = await probeAnyHost(probeUrlBuilder)
+          const remainingBudgetMs = Math.max(0, offlineBudgetMs - (offlineWaitUsedMs + (monotonicMs() - startedAt)))
+          if (remainingBudgetMs <= 0) {
+            throw makeNetError('network', {offlineExhausted: true})
+          }
+          const ok = await probeAnyHost(probeUrlBuilder, remainingBudgetMs)
+          if (offlineWaitUsedMs + (monotonicMs() - startedAt) >= offlineBudgetMs) {
+            throw makeNetError('network', {offlineExhausted: true})
+          }
           if (ok) {
             offlineWaitUsedMs += monotonicMs() - startedAt
             recentOfflineHosts.clear()
@@ -755,8 +822,10 @@ async function runDownloadQueue(options) {
     return offlinePromise
   }
 
-  async function probeAnyHost(probeUrlBuilder) {
+  async function probeAnyHost(probeUrlBuilder, remainingBudgetMs = 5000) {
     const now = monotonicMs()
+    const probeTimeoutMs = Math.max(500, Math.min(5000, Math.floor(remainingBudgetMs)))
+    if (remainingBudgetMs <= 0) return false
     for (const entry of hostState) {
       if (queueAbort.signal.aborted) throw Error('paused')
       // Respect active server Retry-After limits even during probes.
@@ -764,11 +833,12 @@ async function runDownloadQueue(options) {
       if (rlUntil > now) continue
       try {
         if (probeHost) {
-          if (await probeHost(entry.host, queueAbort.signal)) return true
+          if (await probeHost(entry.host, queueAbort.signal, probeTimeoutMs)) return true
         } else if (probeUrlBuilder) {
           const url = probeUrlBuilder(entry.host)
           const res = await defaultRequest(url, 0, queueAbort.signal, 0, {
-            connectTimeoutMs: 5000,
+            connectTimeoutMs: probeTimeoutMs,
+            responseTimeoutMs: probeTimeoutMs,
             allowInsecure: options.allowInsecure === true
           })
           if (res.statusCode === 429 || res.statusCode === 503) {
@@ -846,7 +916,7 @@ async function runDownloadQueue(options) {
         if (ready.length > 0 && soonestBlocked > now && active === 0) {
           const waitRemaining = soonestBlocked - now
           if (waitRemaining > offlineBudgetMs) {
-            fatalError = makeNetError('network', {rateLimitExceeded: true})
+            if (!fatalError) fatalError = makeNetError('network', {rateLimitExceeded: true})
             finish(fatalError)
             return
           }
@@ -862,6 +932,11 @@ async function runDownloadQueue(options) {
           if (hostState.every(h => hostBlockedUntil(h) > loopNow)) {
             if (active === 0) {
               const rem = Math.min(...hostState.map(hostBlockedUntil)) - loopNow
+              if (rem > offlineBudgetMs) {
+                if (!fatalError) fatalError = makeNetError('network', {rateLimitExceeded: true})
+                finish(fatalError)
+                return
+              }
               clearWake()
               wakeTimer = setTimeout(() => { wakeTimer = null; schedule() }, Math.max(20, rem))
             }
@@ -888,6 +963,7 @@ async function runDownloadQueue(options) {
           const item = ready.splice(pickIdx, 1)[0]
           const hostEntry = pickHost(item.task.nextHostIndex || 0)
           const reqAddressVersion = addressVersion
+          item.task.lastHost = hostEntry.host
           item.task.lastHostIndex = hostEntry.index
           item.task.nextHostIndex = (hostEntry.index + 1) % hostState.length
           // Every actual resource request consumes budget BEFORE dispatch.
@@ -897,21 +973,26 @@ async function runDownloadQueue(options) {
 
           ;(async () => {
             try {
-              await downloadTask(item.task, hostEntry.host, queueAbort.signal)
+              const dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal)
               const ok = await verifyTask(item.task)
               if (!ok) {
                 try { if (exists(item.task.target)) fs.unlinkSync(item.task.target) } catch (_) {}
                 onTaskReset(item.task)
                 throw makeNetError('checksum', {nonNodeError: true})
               }
-              recordHostSuccess(hostEntry)
+              const realNetworkSuccess = !dlResult || typeof dlResult !== 'object'
+                ? true
+                : dlResult.transferredBytes > 0
+              recordHostSuccess(hostEntry, realNetworkSuccess)
             } catch (error) {
               if (fatalError) {
                 return
               }
               if (isFatalError(error)) {
-                fatalError = (signal && signal.aborted) ? Error('paused') : error
-                queueAbort.abort()
+                if (!fatalError) {
+                  fatalError = (signal && signal.aborted) ? Error('paused') : error
+                  queueAbort.abort()
+                }
                 return
               }
               recordHostFailure(hostEntry, error)
@@ -934,8 +1015,10 @@ async function runDownloadQueue(options) {
                     refreshed = await tryMergedAuthRefresh(error)
                   } catch (refreshErr) {
                     if (isFatalError(refreshErr)) {
-                      fatalError = (signal && signal.aborted) ? Error('paused') : refreshErr
-                      queueAbort.abort()
+                      if (!fatalError) {
+                        fatalError = (signal && signal.aborted) ? Error('paused') : refreshErr
+                        queueAbort.abort()
+                      }
                       return
                     }
                     refreshed = false
