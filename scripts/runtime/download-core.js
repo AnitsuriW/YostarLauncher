@@ -718,7 +718,9 @@ function connectCoordinator(job, controller) {
     } catch (_) { lost() }
   })
   const send = msg => socket.write(JSON.stringify(msg) + '\n')
-  const release = id => { if (!closed) send({op:'release', id}) }
+  const release = (id, error) => {
+    if (!closed) send({op:'release', id, retryAfterMs:Math.ceil(error?.retryAfterMs || 0), service:!!error?.isRateLimit})
+  }
   function ask(message, signal) {
     if (signal.aborted || closed) throw Error('paused')
     return new Promise((resolve, reject) => {
@@ -860,6 +862,18 @@ async function runDownloadQueue(options) {
       }
     })()
     return authRefreshPromise
+  }
+
+  async function acquire(entry, signal) {
+    const grant = await channel.ask({op:'take', host:new URL(entry.host).origin,
+      origins:hostState.map(h => new URL(h.host).origin)}, signal)
+    if (grant.waitMs > 0) {
+      const until = monotonicMs() + grant.waitMs
+      if (grant.service) serviceRateLimitUntil = Math.max(serviceRateLimitUntil, until)
+      else hostRateLimits.set(entry.host, Math.max(hostRateLimits.get(entry.host) || 0, until))
+      return null
+    }
+    return grant
   }
 
   function pickHost(attemptsUsed) {
@@ -1005,9 +1019,12 @@ async function runDownloadQueue(options) {
       const stop = () => probeController.abort()
       const timeout = setTimeout(stop, probeTimeoutMs)
       queueAbort.signal.addEventListener('abort', stop, {once:true})
-      let grant
+      let grant, limited
       try {
-        if (channel) grant = await channel.ask({op:'take'}, probeController.signal)
+        if (channel) {
+          grant = await acquire(entry, probeController.signal)
+          if (!grant) continue
+        }
         if (probeController.signal.aborted) continue
         if (probeHost) {
           const stopped = new Promise(resolve => probeController.signal.addEventListener('abort', () => resolve(false), {once:true}))
@@ -1023,6 +1040,7 @@ async function runDownloadQueue(options) {
           if (res.statusCode === 429 || res.statusCode === 503) {
             const ra = parseRetryAfterMs(res.headers && res.headers['retry-after'])
             if (ra > 0) {
+              limited = {retryAfterMs:ra, isRateLimit:res.statusCode === 429}
               const until = monotonicMs() + ra
               hostRateLimits.set(entry.host, Math.max(hostRateLimits.get(entry.host) || 0, until))
               if (res.statusCode === 429) {
@@ -1040,7 +1058,7 @@ async function runDownloadQueue(options) {
       } catch (error) {
         if (queueAbort.signal.aborted) throw Error('paused')
       } finally {
-        if (grant) channel.release(grant.id)
+        if (grant) channel.release(grant.id, limited)
         clearTimeout(timeout)
         queueAbort.signal.removeEventListener('abort', stop)
       }
@@ -1168,14 +1186,22 @@ async function runDownloadQueue(options) {
 
           ;(async () => {
             try {
-              const grant = channel && await channel.ask({op:'take'}, queueAbort.signal)
-              let dlResult
+              const grant = channel && await acquire(hostEntry, queueAbort.signal)
+              let dlResult, failure
               try {
                 if (queueAbort.signal.aborted) throw Error('paused')
+                if (channel && (!grant || offlineActive || reqAddressVersion !== addressVersion ||
+                    hostBlockedUntil(hostEntry) > monotonicMs())) {
+                  ready.unshift(item)
+                  return
+                }
                 if (!options.requestFn) countRequest()
                 dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal, request)
+              } catch (error) {
+                failure = error
+                throw error
               } finally {
-                if (grant) channel.release(grant.id)
+                if (grant) channel.release(grant.id, failure)
               }
               if (queueAbort.signal.aborted) throw Error('paused')
               const ok = await verifyTask(item.task)

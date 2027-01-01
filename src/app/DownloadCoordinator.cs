@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Linq;
@@ -16,16 +17,24 @@ namespace YostarDesktop {
     const int GlobalLimit=6, WorkerLimit=4;
     static readonly List<DownloadCoordinator> Jobs=new List<DownloadCoordinator>();
     static readonly List<Ticket> Waiting=new List<Ticket>();
+    static readonly Stopwatch Clock=Stopwatch.StartNew();
+    static readonly Dictionary<string,long> Hosts=new Dictionary<string,long>(), Services=new Dictionary<string,long>();
     sealed class Ticket {
         public DownloadCoordinator owner;
         public int id;
+        public string host;
+        public string[] origins;
     }
     sealed class Message {
         public string op,runId;
         public int id,protocol;
+        public string host;
+        public string[] origins;
+        public long retryAfterMs;
+        public bool service;
     }
     readonly NamedPipeServerStream pipe;
-    readonly HashSet<int> active=new HashSet<int>();
+    readonly Dictionary<int,Ticket> active=new Dictionary<int,Ticket>();
     readonly string runId;
     readonly bool preload;
     bool closed;
@@ -62,12 +71,19 @@ namespace YostarDesktop {
                         ready=true;
                         Reply(msg.id);
                     }else if(msg.op=="release"){
+                        Ticket grant;
+                        if(msg.retryAfterMs>0 && active.TryGetValue(msg.id,out grant)){
+                            var limits=msg.service?Services:Hosts;
+                            long until=Clock.ElapsedMilliseconds+Math.Min(msg.retryAfterMs,9007199254740991L);
+                            foreach(string key in msg.service?grant.origins:new[]{grant.host})
+                                limits[key]=Math.Max(Deadline(limits,key),until);
+                        }
                         active.Remove(msg.id);
                         Waiting.RemoveAll(t=>t.owner==this && t.id==msg.id);
                         Dispatch();
                     }else if(msg.op=="take" && msg.id>lastId && active.Count+Waiting.Count(t=>t.owner==this)<WorkerLimit){
                         lastId=msg.id;
-                        Waiting.Add(new Ticket{owner=this,id=msg.id});
+                        Waiting.Add(new Ticket{owner=this,id=msg.id,host=msg.host??"",origins=msg.origins??new string[0]});
                         Dispatch();
                     }else return;
                 }
@@ -81,11 +97,19 @@ namespace YostarDesktop {
         }
     }
     // Called under Jobs. Never block the scheduler on a reader or on the UI thread.
-    void Reply(int id){
+    void Reply(int id,long waitMs=0,bool service=false){
+        string line=new JavaScriptSerializer().Serialize(new{id,waitMs,service});
         writes=writes.ContinueWith(_=>{
-            try{writer.WriteLine("{\"id\":"+id+"}");}
+            try{writer.WriteLine(line);}
             catch(Exception){pipe.Dispose();}
         },TaskScheduler.Default);
+    }
+    static long Deadline(Dictionary<string,long> limits,string key){
+        long until;
+        if(!limits.TryGetValue(key,out until))return 0;
+        if(until>Clock.ElapsedMilliseconds)return until;
+        limits.Remove(key);
+        return 0;
     }
     static void Dispatch(){
         while(Waiting.Count>0 && Jobs.Sum(j=>j.active.Count)<GlobalLimit){
@@ -94,7 +118,14 @@ namespace YostarDesktop {
             if(i<0)i=0;
             var ticket=Waiting[i];
             Waiting.RemoveAt(i);
-            ticket.owner.active.Add(ticket.id);
+            long service=ticket.origins.Select(o=>Deadline(Services,o)).DefaultIfEmpty().Max();
+            long host=Deadline(Hosts,ticket.host);
+            long wait=Math.Max(service,host)-Clock.ElapsedMilliseconds;
+            if(wait>0){
+                ticket.owner.Reply(ticket.id,wait,service>=host);
+                continue;
+            }
+            ticket.owner.active.Add(ticket.id,ticket);
             ticket.owner.Reply(ticket.id);
         }
     }
