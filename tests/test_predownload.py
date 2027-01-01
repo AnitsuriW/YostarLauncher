@@ -41,7 +41,8 @@ class PredownloadRuntimeTest(unittest.TestCase):
                 console.log(dir);
                 """
             )
-            self.assertEqual(Path(out), Path(tmp).resolve() / '.predownload' / expected_leaf / 'data')
+            # Match Node's path.resolve(), which preserves Windows 8.3 names in TEMP.
+            self.assertEqual(Path(out), Path(tmp).absolute() / '.predownload' / expected_leaf / 'data')
 
     def test_parse_predownload_target_filtering(self):
         out = run_node(
