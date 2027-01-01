@@ -128,6 +128,25 @@ class PrepareTest(unittest.TestCase):
             content = (main_dir / name).read_text('utf-8')
             self.assertTrue(content.startswith(expected_prefix), f'{name} missing module.paths.unshift header')
 
+    def test_provider_rename_retries_only_transient_windows_errors(self):
+        source, target = self.root / 'main.new', self.root / 'main'
+        source.mkdir()
+        denied = PermissionError('temporary Windows handle')
+        denied.winerror = 5
+        with patch.object(prepare.time, 'sleep') as delay:
+            with patch.object(Path, 'replace', side_effect=[denied, denied, target]) as rename:
+                self.assertEqual(prepare.replace_provider(source, target), target)
+                self.assertEqual(rename.call_count, 3)
+                self.assertEqual(delay.call_count, 2)
+            with patch.object(Path, 'replace', side_effect=denied) as rename:
+                with self.assertRaises(PermissionError):
+                    prepare.replace_provider(source, target)
+                self.assertEqual(rename.call_count, 4)
+            with patch.object(Path, 'replace', side_effect=FileNotFoundError()) as rename:
+                with self.assertRaises(FileNotFoundError):
+                    prepare.replace_provider(source, target)
+                self.assertEqual(rename.call_count, 1)
+
     def test_package_replace_failure_restores_matching_provider(self):
         self.write_launcher('AZUPRO_JP', {
             'out/main/index.js': make_synthetic_entry('const cache = require("./cache.js");\n'),
