@@ -1756,13 +1756,16 @@ const open=(setup,hash='a')=>core.openRecovery(file,setup,hash,10);
 const a=open(job);
 for(let i=0;i<4;i++){a.reserve(task);task.totalAttempts++;}
 const other={...job,runId:'second'};
+fs.appendFileSync(a.file,'["torn');
 assert.equal(open(other).used(task),4);
 assert.equal(open(other,'b').used(task),0);
 const b=open(other);
 b.block('https://main.invalid/path?secret=1',50000);
 b.block(null,70000);
 for(let i=4;i<10;i++){b.reserve(task);task.totalAttempts++;}
+b.progress(5,task,5);
 b.save('exhausted');
+assert.equal(read(b.file).offsets[0][1],5);
 assert(!fs.readFileSync(b.file,'utf8').includes('secret'));
 assert.equal(open({...job,retryRun:'stale'}).used(task),10);
 const restarted=open({...other,retryRun:job.runId});

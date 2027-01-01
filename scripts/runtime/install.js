@@ -461,7 +461,7 @@ async function install(job,api,report,signal,session) {
           onProgress:count=>{
             const delta=count-task.received
             space.written(delta)
-            session.recovery?.progress(delta)
+            session.recovery?.progress(delta,task,count)
             received=Math.max(0,Math.min(total,received+delta))
             task.received=count
             emitProgress('downloading',false)

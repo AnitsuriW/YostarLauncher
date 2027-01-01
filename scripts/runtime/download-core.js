@@ -43,10 +43,13 @@ function tempPath(file) {
   return path.join(path.dirname(file), '.yostar-' + crypto.randomBytes(12).toString('hex') + '.tmp')
 }
 
-function publishExclusive(tmp, file, payload) {
+function publishExclusive(tmp, file, payload, durable = false) {
   const fd = fs.openSync(tmp, 'wx')
   try {
-    try { fs.writeFileSync(fd, payload) } finally { fs.closeSync(fd) }
+    try {
+      fs.writeFileSync(fd, payload)
+      if (durable) fs.fdatasyncSync(fd)
+    } finally { fs.closeSync(fd) }
     fs.renameSync(tmp, file)
   } catch (error) {
     try { fs.unlinkSync(tmp) } catch (_) {}
@@ -54,14 +57,14 @@ function publishExclusive(tmp, file, payload) {
   }
 }
 
-function writeCriticalJson(file, data, retries = 5) {
+function writeCriticalJson(file, data, retries = 5, durable = false) {
   const payload = JSON.stringify(data)
   const dir = path.dirname(file)
   mkdir(dir)
   let lastError = null
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      publishExclusive(tempPath(file), file, payload)
+      publishExclusive(tempPath(file), file, payload, durable)
       return
     } catch (error) {
       lastError = error
@@ -854,14 +857,16 @@ function openRecovery(file, job, manifestHash, maxAttempts, target=job) {
   const key = hash(JSON.stringify([job.id,fs.realpathSync(job.folder).toLowerCase(),
     job.mode || 'install',target.version,target.basis,manifestHash]))
   const ledger = path.join(path.dirname(file), 'recovery-' + key + '.jsonl')
-  const attempts = new Map(), waits = new Map()
+  const attempts = new Map(), waits = new Map(), offsets = new Map(), verified = new Set()
   let state = {schema:1,key,manifestHash}
   if (fs.lstatSync(ledger,{throwIfNoEntry:false})) {
     if (!fs.lstatSync(ledger).isFile()) throw Error('path')
-    const lines = fs.readFileSync(ledger,'utf8').trimEnd().split('\n')
+    const lines = fs.readFileSync(ledger,'utf8').split('\n')
     state = JSON.parse(lines.shift())
     if (state?.schema !== 1 || state.key !== key || state.manifestHash !== manifestHash) throw Error('files')
-    for (const [k,n] of [...state.attempts,...lines.map(line=>JSON.parse(line))]) {
+    // Only a torn final append can precede fsync and hence cannot have dispatched a request.
+    if (lines.length && lines.at(-1) && !lines.at(-1).endsWith(']')) lines.pop()
+    for (const [k,n] of [...state.attempts,...lines.filter(Boolean).map(line=>JSON.parse(line))]) {
       if (!/^[a-f0-9]{64}$/.test(k) || !Number.isSafeInteger(n) || n<1) throw Error('files')
       attempts.set(k,Math.max(attempts.get(k)||0,n))
     }
@@ -877,7 +882,8 @@ function openRecovery(file, job, manifestHash, maxAttempts, target=job) {
   const id = task => hash(task.name.toLowerCase())
   function save(status) {
     writeCriticalJson(ledger,{schema:1,key,manifestHash,runId:job.runId,status,
-      attempts:[...attempts], waits:[...waits], updated:Date.now()})
+      attempts:[...attempts], waits:[...waits], offsets:[...offsets], verified:[...verified],
+      updated:Date.now()},5,true)
     lastSave = monotonicMs()
     dirtyBytes = 0
   }
@@ -890,13 +896,19 @@ function openRecovery(file, job, manifestHash, maxAttempts, target=job) {
       // A crash between reservation and dispatch may cost one attempt but never refunds one.
       const fd = fs.openSync(ledger,'a')
       try {
-        fs.writeFileSync(fd,'\n'+JSON.stringify(entry))
+        fs.writeFileSync(fd,'\n'+JSON.stringify(entry)+'\n')
         fs.fdatasyncSync(fd)
       } finally {fs.closeSync(fd)}
       attempts.set(...entry)
     },
-    verified(task) { attempts.delete(id(task)) },
-    progress(bytes) {
+    verified(task) {
+      const k = id(task)
+      verified.add(k)
+      offsets.delete(k)
+      attempts.delete(k)
+    },
+    progress(bytes, task, count) {
+      if (task) offsets.set(task.recoveryId ||= id(task), count)
       dirtyBytes += Math.max(0,bytes)
       const elapsed = monotonicMs() - lastSave
       if (elapsed>=15000 || (elapsed>=5000 && dirtyBytes>=64*1024*1024)) {
@@ -961,9 +973,12 @@ async function runDownloadQueue(options) {
   const recovery = session.recovery = session.file && options.manifestHash
     ? openRecovery(session.file, session.job, options.manifestHash, maxTotalAttempts, session) : null
   if (recovery) {
-    serviceRateLimitUntil = Math.max(serviceRateLimitUntil,monotonicMs()+recovery.delay())
+    const serviceDelay = recovery.delay()
+    serviceRateLimitUntil = Math.max(serviceRateLimitUntil,monotonicMs()+serviceDelay)
+    if (channel && serviceDelay) channel.send({op:'restore',origins:hosts.map(h=>new URL(h).origin),retryAfterMs:serviceDelay})
     for (const host of hosts) {
       const delay = recovery.delay(host)
+      if (channel && delay) channel.send({op:'restore',host:new URL(host).origin,retryAfterMs:delay})
       if (delay) hostRateLimits.set(host,Math.max(hostRateLimits.get(host)||0,monotonicMs()+delay))
     }
   }
@@ -1200,17 +1215,18 @@ async function runDownloadQueue(options) {
             allowInsecure: options.allowInsecure === true
           })
           if (res.statusCode === 429 || res.statusCode === 503) {
+            res.destroy()
             const ra = parseRetryAfterMs(res.headers && res.headers['retry-after'])
             if (ra > 0) {
               limited = {retryAfterMs:ra, isRateLimit:res.statusCode === 429}
-              recovery?.block(limited.isRateLimit ? null : entry.host, ra)
+              try { recovery?.block(limited.isRateLimit ? null : entry.host, ra) }
+              catch (error) { error.fatalLocal=true; throw error }
               const until = monotonicMs() + ra
               hostRateLimits.set(entry.host, Math.max(hostRateLimits.get(entry.host) || 0, until))
               if (res.statusCode === 429) {
                 serviceRateLimitUntil = Math.max(serviceRateLimitUntil, until)
               }
             }
-            res.destroy()
             continue
           }
           res.destroy()
@@ -1220,6 +1236,7 @@ async function runDownloadQueue(options) {
         }
       } catch (error) {
         if (queueAbort.signal.aborted) throw Error('paused')
+        if (error.fatalLocal) throw error
       } finally {
         if (grant) channel.release(grant.id, limited)
         clearTimeout(timeout)
@@ -1531,6 +1548,8 @@ async function runDownloadQueue(options) {
     const probeUrlBuilder = options.probeUrlBuilder || null
     let remaining = tasks.slice()
     for (const task of remaining) {
+      // Rebuild offsets from the caller's fresh disk/manifest checks, never from a stale snapshot.
+      if (recovery) recovery.progress(0,task,task.received || 0)
       task.totalAttempts = Math.max(session.attempts?.get(task.name.toLowerCase()) || 0, task.totalAttempts || 0, recovery?.used(task) || 0)
     }
 

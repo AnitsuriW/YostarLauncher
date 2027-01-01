@@ -95,13 +95,13 @@ namespace YostarDesktop {
                         Reply(msg.id,0,false,error);
                     }else if(msg.op=="reduce"){
                         if(msg.bytes>=0 && msg.bytes<=reserved)reserved=msg.bytes;
+                    }else if(msg.op=="restore" && msg.retryAfterMs>0){
+                        // A restarted worker republishes still-active Retry-After deadlines.
+                        Remember(msg.host,msg.origins,msg.retryAfterMs,msg.origins!=null);
                     }else if(msg.op=="release"){
                         Ticket grant;
                         if(msg.retryAfterMs>0 && active.TryGetValue(msg.id,out grant)){
-                            var limits=msg.service?Services:Hosts;
-                            long until=Clock.ElapsedMilliseconds+Math.Min(msg.retryAfterMs,9007199254740991L);
-                            foreach(string key in msg.service?grant.origins:new[]{grant.host})
-                                limits[key]=Math.Max(Deadline(limits,key),until);
+                            Remember(grant.host,grant.origins,msg.retryAfterMs,msg.service);
                         }
                         active.Remove(msg.id);
                         Waiting.RemoveAll(t=>t.owner==this && t.id==msg.id);
@@ -128,6 +128,12 @@ namespace YostarDesktop {
             try{writer.WriteLine(line);}
             catch(Exception){pipe.Dispose();}
         },TaskScheduler.Default);
+    }
+    static void Remember(string host,string[] origins,long milliseconds,bool service){
+        var limits=service?Services:Hosts;
+        long until=Clock.ElapsedMilliseconds+Math.Min(milliseconds,9007199254740991L);
+        foreach(string key in service?origins:new[]{host})
+            if(!String.IsNullOrEmpty(key))limits[key]=Math.Max(Deadline(limits,key),until);
     }
     static long Deadline(Dictionary<string,long> limits,string key){
         long until;
