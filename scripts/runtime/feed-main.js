@@ -7,8 +7,8 @@
     if (!app.requestSingleInstanceLock()) { app.exit(3); return }
     require('./install')(process.env.YOSTAR_INSTALL,out,{
       ...metadataWriter,
-      game:async()=>{
-        const reply=await Axios.get('/api/launcher/game/config',{timeout:20000})
+      game:async signal=>{
+        const reply=await Axios.get('/api/launcher/game/config',{signal,timeout:20000})
         if (reply?.code!==200 || !reply.data) throw Error('network')
         return reply.data
       },
@@ -19,13 +19,13 @@
   if (process.env.YOSTAR_PREDOWNLOAD) {
     if (!app.requestSingleInstanceLock()) { app.exit(3); return }
     require('./predownload')(process.env.YOSTAR_PREDOWNLOAD,out,{
-      game:async()=>{
-        const reply=await Axios.get('/api/launcher/game/config',{timeout:20000})
+      game:async signal=>{
+        const reply=await Axios.get('/api/launcher/game/config',{signal,timeout:20000})
         if (reply?.code!==200 || !reply.data) throw Error('network')
         return reply.data
       },
-      preload:async()=>{
-        const reply=await Axios.get('/api/launcher/game/config',{params:{version_type:1},timeout:20000})
+      preload:async signal=>{
+        const reply=await Axios.get('/api/launcher/game/config',{signal,params:{version_type:1},timeout:20000})
         if (reply?.code!==200) throw Error('network')
         return reply.data ?? null
       },
@@ -82,7 +82,7 @@
         if (reply.data) {
           preloadRaw=reply.data
           preloadFetchStatus='ok'
-        } else {
+        } else if (reply.data === null) {
           preloadFetchStatus='none'
         }
       } else {
@@ -118,7 +118,11 @@
           result.preload=parsed
           result.status.preload='ok'
         } else {
-          result.status.preload='none'
+          const disabled=[preloadRaw.is_online,preloadRaw.is_effective,preloadRaw.is_preload].some(v=>v===0 || v===false)
+          const version=preloadRaw.game_latest_version
+          const released=typeof version==='string' && /^\d+(\.\d+){1,3}$/.test(version) &&
+            predownload.versionCompare(version,result.game.game_latest_version)<=0
+          result.status.preload=disabled || released ? 'none' : 'invalid'
         }
       } catch (_) {
         result.status.preload='invalid'

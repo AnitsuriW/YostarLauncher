@@ -483,6 +483,13 @@ namespace YostarDesktop {
         Bind("PredownloadDialogClose",ClosePredownloadDialog);
         Bind("PredownloadStartBtn",()=>{
             var targetGame=predownloadDialogGame;
+            if(!check && targetGame!=null){
+                var plan=targetGame.Predownload.Plan;
+                if(plan==null || plan.state!="plan" || !SamePredownload(targetGame,targetGame.Predownload.PlanFolder,plan.version,plan.basis)){
+                    OpenPredownloadDialogAsync(targetGame);
+                    return;
+                }
+            }
             ClosePredownloadDialog();
             if(targetGame!=null)StartPredownloadAsync(targetGame);
         });
@@ -508,21 +515,21 @@ namespace YostarDesktop {
             if(g==null || g.Current==null || g.Current.preload==null)return;
             var rec=PredownloadStore.GetRecord(g.id);
             rec.SetIgnored(g.Current.preload.version,Get<CheckBox>("PredownloadIgnoreCheck").IsChecked==true);
-            if(!check)PredownloadStore.Save();
+            if(!check)SavePredownload();
         };
         SyncPredownloadLimitControls();
         Get<RadioButton>("PredownloadUnlimited").Checked+=(s,e)=>{
             if(updatingPredownloadLimitUi)return;
             PredownloadStore.Config.speedLimitEnabled=false;
             Get<TextBox>("PredownloadLimitInput").IsEnabled=false;
-            if(!check)PredownloadStore.Save();
+            if(!check)SavePredownload();
             BroadcastPredownloadLimit();
         };
         Get<RadioButton>("PredownloadLimited").Checked+=(s,e)=>{
             if(updatingPredownloadLimitUi)return;
             PredownloadStore.Config.speedLimitEnabled=true;
             Get<TextBox>("PredownloadLimitInput").IsEnabled=true;
-            if(!check)PredownloadStore.Save();
+            if(!check)SavePredownload();
             BroadcastPredownloadLimit();
         };
         Get<TextBox>("PredownloadLimitInput").PreviewTextInput+=(s,e)=>{
@@ -533,7 +540,7 @@ namespace YostarDesktop {
             int val;
             if(Int32.TryParse(Get<TextBox>("PredownloadLimitInput").Text,out val) && val>=1 && val<=99999){
                 PredownloadStore.Config.speedLimitKb=val;
-                if(!check)PredownloadStore.Save();
+                if(!check)SavePredownload();
                 BroadcastPredownloadLimit();
             }
         };
@@ -610,6 +617,10 @@ namespace YostarDesktop {
             e.Cancel=true;closing=true;
             foreach(var g in jobs)g.Transfer.Pause();
             foreach(var g in preJobs)g.Predownload.Transfer.Pause();
+            if(jobs.Any(g=>g.Transfer.CanPause) || preJobs.Any(g=>g.Predownload.Transfer.CanPause)){
+                closing=false;
+                Warn(L.T("暂停请求发送失败，请重试。","一時停止の要求に失敗しました。","Could not request a pause. Please retry."));
+            }
             PlayState();
         };
         window.PreviewKeyDown+=(s,e)=>{
@@ -931,17 +942,18 @@ namespace YostarDesktop {
         var launcher=Store.CheckLauncher(g);
         if(active==g){Status();PlayState();}
         try{
-            if(g.HasOfficialLauncher && !Store.IsProviderUpToDate(g) && await EnsureRuntimeAsync(g,false))
-                await Store.PrepareProviderAsync(g,true);
+            if(g.HasOfficialLauncher && !Store.IsProviderUpToDate(g) &&
+               (!await EnsureRuntimeAsync(g,false) || !await Store.PrepareProviderAsync(g,true) || !Store.IsProviderUpToDate(g)))
+                throw new InvalidOperationException(Store.InstallError("provider"));
             await Store.Refresh(g,versionsOnly,()=>{if(active==g&&!closing)PlayState();});
         }
         catch(Exception){g.GameChecked=false;g.Status=L.T("官方内容暂不可用 · 显示缓存","公式コンテンツは一時利用不可 · キャッシュを表示","Official content temporarily unavailable · Showing cache");}
         await launcher;
         g.Busy=false;
         if(!versionsOnly)g.Checked=DateTime.UtcNow;
+        if(!closing && g.GameChecked==true)SyncPredownloadStateAfterRefresh(g,versionsOnly);
         if(active==g && !closing){
             Paint();
-            SyncPredownloadStateAfterRefresh(g,versionsOnly);
             if(versionsOnly && DateTime.UtcNow-g.Checked>TimeSpan.FromMinutes(10))Refresh(g);
         }
     }
@@ -1256,8 +1268,10 @@ namespace YostarDesktop {
         UpdateDownloadCard();
     }
     void Play(){
+        if(active.LingeringInstall)return;
         var config=active.Inspect(active.Folder);
-        if(active.Installing){active.Transfer.Pause();PlayState();Status();return;}
+        if(active.Installing){PauseInstall(active.Transfer);return;}
+        if(active.PreparingInstall || active.Uninstalling)return;
         if(!active.HasOfficialLauncher && (config==null || Store.Newer(active.Current.game.game_lowest_version,config.version) || active.PendingLauncher)){
             DownloadOfficialLauncherFlow(active);return;
         }
@@ -1397,14 +1411,22 @@ namespace YostarDesktop {
             if(closing && !games.Any(item=>item.Installing) && !games.Any(item=>item.Predownload.Active))window.Close();
         }
     }
+    void PauseInstall(Transfer transfer){
+        transfer.Pause();
+        if(transfer.CanPause)Warn(L.T("无法暂停下载，请重试。","一時停止できませんでした。","Could not pause download. Please retry."));
+        PlayState();
+        Status();
+    }
     async void Install(Game g){
-        if(g.Installing){g.Transfer.Pause();PlayState();Status();return;}
+        if(g.Installing){PauseInstall(g.Transfer);return;}
         if(g.LingeringInstall){
             Warn(L.T("上一个下载进程仍在退出，请稍后再试。","前回のダウンロードプロセスが終了中です。しばらくしてから再試行してください。","The previous download process is still exiting. Please try again shortly."));
             return;
         }
-        if(check||closing||!Store.Config.online||g.Running())return;
+        if(check||closing||!Store.Config.online||g.Running()||g.Uninstalling)return;
         if(!g.HasOfficialLauncher){DownloadOfficialLauncherFlow(g);return;}
+        if(g.PreparingInstall)return;
+        g.PreparingInstall=true;
         try {
             if(!await EnsureRuntimeAsync(g,true) || active!=g || !Store.Config.online)return;
             if(!Store.IsProviderUpToDate(g)){
@@ -1422,10 +1444,12 @@ namespace YostarDesktop {
                 }
             }
             if(!g.Pending && g.Inspect(g.Folder)==null && !await ShowInstallDialogAsync(g))return;
+            string folder=g.Folder;
             if(g.Predownload.Active && !await Store.PausePredownloadAndWaitAsync(g)){
                 Warn(L.T("正在等待预下载停止，请稍后再试。","事前ダウンロードの停止を待っています。しばらくしてから再試行してください。","Still waiting for predownload to stop. Please try again shortly."));
                 return;
             }
+            if(closing || g.HasActiveWriter || g.Uninstalling || g.Running() || g.Folder!=folder)return;
             string lastTransferState=null;
             var result=await Store.InstallGame(g,()=>{
                 if(active!=g)return;
@@ -1456,12 +1480,13 @@ namespace YostarDesktop {
             } else if(result.state!="paused" && !closing)Warn(Store.InstallError(result.reason));
         }catch(Exception error){if(!closing)Warn(error.Message);}
         finally {
+            g.PreparingInstall=false;
             if(active==g)Paint();
             if(closing && !games.Any(item=>item.HasActiveWriter))window.Close();
         }
     }
     void Locate(){
-        if(active.HasActiveWriter || active.Uninstalling)return;
+        if(active.HasActiveWriter || active.PreparingInstall || active.Predownload.Preparing || active.Uninstalling)return;
         using(var dialog=new Forms.FolderBrowserDialog{Description=L.F("选择 {0} 的游戏安装目录","{0} のゲームフォルダを選択","Select {0} installation folder",active.DisplayName),SelectedPath=active.Folder,ShowNewFolderButton=false}){
             if(dialog.ShowDialog()!=Forms.DialogResult.OK)return;
             if(active.Inspect(dialog.SelectedPath)==null){Warn(L.T("请选择包含正确游戏程序和 game-launcher-config.json 的安装目录。","正しいゲーム実行ファイルと game-launcher-config.json を含むフォルダを選択してください。","Select a folder containing the game executable and game-launcher-config.json."));return;}
@@ -1469,7 +1494,8 @@ namespace YostarDesktop {
         }
     }
     async void UninstallGameFlow(Game g){
-        if(g==null || check || closing || g.Installing || g.LingeringInstall || g.Busy || g.Uninstalling)return;
+        if(g==null || check || closing || g.Installing || g.LingeringInstall || g.PreparingInstall || g.Busy || g.Uninstalling)return;
+        string folder=g.Folder,runId=g.Predownload.RunId;
         if(g.Inspect(g.Folder)==null){PlayState();Status();return;}
         if(g.Running()){
             Warn(L.T("游戏正在运行，请先关闭游戏后再卸载。","ゲームが起動中です。終了してからアンインストールしてください。","The game is currently running. Please close it before uninstalling."));
@@ -1486,7 +1512,8 @@ namespace YostarDesktop {
                 "This will permanently delete game files in:\n{0}\n\nGacha history, account session, and settings inside Yostar Launcher will be kept.",g.Folder),
             L.T("卸载游戏","ゲームを削除","Uninstall Game"),
             L.Cancel,true);
-        if(!ok || closing || g.Installing || g.Busy || g.Uninstalling)return;
+        if(!ok || closing || g.Installing || g.LingeringInstall || g.PreparingInstall || g.Busy || g.Uninstalling ||
+           g.Folder!=folder || g.Predownload.RunId!=runId)return;
         g.Uninstalling=true;
         g.Status=L.T("正在卸载游戏…","ゲームをアンインストール中…","Uninstalling game…");
         if(active==g){PlayState();Status();}
@@ -1495,6 +1522,7 @@ namespace YostarDesktop {
                 Warn(L.T("正在等待预下载停止，请稍后再试。","事前ダウンロードの停止を待っています。しばらくしてから再試行してください。","Still waiting for predownload to stop. Please try again shortly."));
                 return;
             }
+            if(closing || g.HasActiveWriter || g.Folder!=folder || g.Predownload.RunId!=runId)return;
             await Store.UninstallGameAsync(g);
             g.GameChecked=null;
             g.LastTransfer=null;
@@ -1508,7 +1536,11 @@ namespace YostarDesktop {
         }
     }
     async void UninstallLauncherFlow(Game g){
-        if(g==null || check || closing || g.Installing || g.Busy || g.Uninstalling || !g.HasOfficialLauncher)return;
+        if(g==null || check || closing || g.Busy || g.Uninstalling || !g.HasOfficialLauncher)return;
+        if(g.HasActiveWriter || g.PreparingInstall || g.Predownload.Preparing){
+            Warn(Store.InstallError("locked"));
+            return;
+        }
         if(g.LauncherRunning()){
             Warn(L.T("官方启动器正在运行，请先关闭后再卸载。","公式ランチャーが起動中です。終了してからアンインストールしてください。","The official launcher is currently running. Please close it before uninstalling."));
             return;
@@ -1525,7 +1557,8 @@ namespace YostarDesktop {
                 "Launch the official launcher uninstaller:\n{0}\n\nGame files will not be deleted. Local sync components will be cleaned up automatically after uninstall.",g.LauncherFolder),
             L.T("卸载启动器","ランチャーを削除","Uninstall Launcher"),
             L.Cancel,true);
-        if(!ok || closing || g.Installing || g.Busy || g.Uninstalling || !g.HasOfficialLauncher)return;
+        if(!ok || closing || g.HasActiveWriter || g.PreparingInstall || g.Predownload.Preparing ||
+           g.Busy || g.Uninstalling || !g.HasOfficialLauncher || g.LauncherRunning())return;
         Process uninstProc=null;
         try{
             uninstProc=Process.Start(psi);
@@ -1553,10 +1586,21 @@ namespace YostarDesktop {
             updatingPredownloadLimitUi=false;
         }
     }
+    void SavePredownload(){
+        try{PredownloadStore.Save();}
+        catch(Exception ex){
+            DownloadDiagnostics.Write("predownload","","","warn","settings_save_failed",ex.Message);
+            if(!closing && appDialogResult==null)Warn(L.T("预下载设置或状态未能保存。","事前ダウンロードの設定または状態を保存できませんでした。","Could not save pre-download settings or status."));
+        }
+    }
+    static bool SamePredownload(Game g,string folder,string version,string basis){
+        return g.Folder==folder && g.Current!=null && PredownloadStore.IsSameTarget(g.Current.preload,version,basis);
+    }
     void BroadcastPredownloadLimit(){
         int kb=PredownloadStore.EffectiveSpeedLimitKb;
         foreach(var g in games){
-            if(g.Predownload.Active)Store.UpdatePredownloadSpeedLimit(g,kb);
+            if(g.Predownload.Transfer!=null && !Store.UpdatePredownloadSpeedLimit(g,kb))
+                Warn(L.T("限速未能应用，请重试。","速度制限を適用できませんでした。","Could not apply speed limit. Please retry."));
         }
         UpdatePredownloadUi();
     }
@@ -1574,13 +1618,17 @@ namespace YostarDesktop {
             rec.lastTotal=0;
             return;
         }
-        if(!String.IsNullOrEmpty(rec.completedVersion)){
-            g.Predownload.Status="completed";
+        if(!String.Equals(g.Folder,rec.gameFolder,StringComparison.OrdinalIgnoreCase))return;
+        if(!String.IsNullOrEmpty(rec.completedVersion) && g.Current!=null &&
+           PredownloadStore.IsSameTarget(g.Current.preload,rec.completedVersion,rec.completedBasis) &&
+           installed!=null){
+            // Restore the identity only. A directory can survive missing or corrupt files.
+            g.Predownload.Status="idle";
             g.Predownload.ActiveVersion=rec.completedVersion;
             g.Predownload.ActiveBasis=rec.completedBasis;
             return;
         }
-        if(rec.paused && g.Current!=null && g.Current.preload!=null && rec.HasStarted(g.Current.preload.version)){
+        if(rec.paused && g.Current!=null && PredownloadStore.IsSameTarget(g.Current.preload,rec.pausedVersion,rec.pausedBasis)){
             if(installed!=null && Directory.Exists(PredownloadStore.CacheVersionDir(g.Folder,g.Current.preload.version,g.Current.preload.basis))){
                 g.Predownload.Status="paused";
                 g.Predownload.ActiveVersion=g.Current.preload.version;
@@ -1592,6 +1640,7 @@ namespace YostarDesktop {
     }
     async void SyncPredownloadStateAfterRefresh(Game g,bool versionsOnly){
         if(g==null || closing)return;
+        string folder=g.Folder,runId=g.Predownload.RunId;
         var installed=g.Inspect(g.Folder);
         var remote=g.Current!=null?g.Current.game:null;
         var target=g.Current!=null?g.Current.preload:null;
@@ -1618,6 +1667,31 @@ namespace YostarDesktop {
             dirty=true;
         }
         if(target!=null && Store.Newer(target.version,localVer)){
+            var rt=g.Predownload;
+            if(!check && rt.Status=="idle" && !rt.PlanCalculating && !rt.Preparing && !g.HasActiveWriter &&
+               !g.PreparingInstall && !g.Uninstalling && predownloadDialogGame!=g &&
+               PredownloadStore.IsSameTarget(target,rt.ActiveVersion,rt.ActiveBasis) &&
+               PredownloadStore.IsSameTarget(target,rec.completedVersion,rec.completedBasis)){
+                rt.PlanCalculating=true;
+                PredownloadPlan plan;
+                try{plan=await Store.PlanPredownloadAsync(g,target,CancellationToken.None);}
+                catch(Exception ex){
+                    DownloadDiagnostics.Write("predownload",g.id,runId,"warn","restore_check_failed",ex.Message);
+                    return;
+                }finally{rt.PlanCalculating=false;}
+                if(closing || rt.RunId!=runId || rt.Status!="idle" || g.HasActiveWriter || g.Uninstalling ||
+                   !SamePredownload(g,folder,target.version,target.basis) ||
+                   !PredownloadStore.IsSameTarget(target,rec.completedVersion,rec.completedBasis))return;
+                if(plan!=null && plan.state=="plan"){
+                    if(plan.complete || plan.noDownloadRequired)rt.Status="completed";
+                    else{
+                        rec.completedVersion=rec.completedBasis=null;
+                        rec.completionNotified=rec.completionDismissed=false;
+                        rec.UnmarkStarted(target.version);
+                        dirty=true;
+                    }
+                }
+            }
             if(!String.IsNullOrEmpty(g.Predownload.ActiveVersion) &&
                !PredownloadStore.IsSameTarget(target,g.Predownload.ActiveVersion,g.Predownload.ActiveBasis)){
                 string oldVer=g.Predownload.ActiveVersion;
@@ -1627,7 +1701,7 @@ namespace YostarDesktop {
                     return;
                 }
                 var latestTarget=g.Current!=null?g.Current.preload:null;
-                if(latestTarget==null || !PredownloadStore.IsSameTarget(latestTarget,target.version,target.basis)){
+                if(g.Folder!=folder || g.Predownload.RunId!=runId || closing || !PredownloadStore.IsSameTarget(latestTarget,target.version,target.basis)){
                     if(active==g && !closing)UpdatePredownloadUi();
                     return;
                 }
@@ -1652,7 +1726,7 @@ namespace YostarDesktop {
                 rec.paused=false;
                 dirty=true;
             }
-            if(dirty && !check)PredownloadStore.Save();
+            if(dirty && !check)SavePredownload();
             if(active==g && !closing)UpdatePredownloadUi();
             bool busyUi=Get<Grid>("Panel").Visibility==Visibility.Visible ||
                         Get<Border>("AccountShade").Visibility==Visibility.Visible ||
@@ -1672,6 +1746,7 @@ namespace YostarDesktop {
             if(active==g && !closing)UpdatePredownloadUi();
             return;
         }
+        if(g.Folder!=folder || g.Predownload.RunId!=runId || closing)return;
         var recheckTarget=g.Current!=null?g.Current.preload:null;
         if(recheckTarget!=null && Store.Newer(recheckTarget.version,localVer)){
             if(active==g && !closing)UpdatePredownloadUi();
@@ -1688,7 +1763,7 @@ namespace YostarDesktop {
             rec.paused=false;
             dirty=true;
         }
-        if(dirty && !check)PredownloadStore.Save();
+        if(dirty && !check)SavePredownload();
         if(active==g && !closing)UpdatePredownloadUi();
     }
     void SetPredownloadIcon(string mode){
@@ -1734,8 +1809,8 @@ namespace YostarDesktop {
         if(g==null || g.Current==null || g.Current.preload==null || closing)return;
         var target=g.Current.preload;
         string st=g.Predownload.Status;
-        if(st=="checking" || st=="pausing")return;
-        if(st=="downloading" || st=="paused"){
+        if(st=="pausing")return;
+        if(st=="downloading" || st=="paused" || st=="checking"){
             TogglePredownload(g);
             return;
         }
@@ -1770,7 +1845,8 @@ namespace YostarDesktop {
         }
         var target=active.Current!=null?active.Current.preload:null;
         var remote=active.Current!=null?active.Current.game:null;
-        string localVer=(check && predownloadPreviewLocalVersion!=null)?predownloadPreviewLocalVersion:(active.Inspect(active.Folder)!=null?active.Inspect(active.Folder).version:null);
+        var installed=active.Inspect(active.Folder);
+        string localVer=(check && predownloadPreviewLocalVersion!=null)?predownloadPreviewLocalVersion:(installed!=null?installed.version:null);
         bool forceUpdate=!String.IsNullOrEmpty(localVer) && remote!=null && !String.IsNullOrEmpty(remote.game_lowest_version) && Store.Newer(remote.game_lowest_version,localVer);
         if(String.IsNullOrEmpty(localVer) || forceUpdate || target==null || !Store.Newer(target.version,localVer)){
             Show("PredownloadBtnHost",false);
@@ -1825,7 +1901,7 @@ namespace YostarDesktop {
                 SetPredownloadIcon(btnHover?"pause":"cloud");
                 UpdatePredownloadArc(ratio,true,"#FFDD1F");
             }
-            btn.IsEnabled=!isChecking && !isPausing && !closing;
+            btn.IsEnabled=!isPausing && !closing;
             btn.ToolTip=null;
             Text("PredownloadCardTitle").Text=isPaused
                 ? L.F("预下载已暂停 · {0}","一時停止中 · {0}","Paused · {0}",target.version)
@@ -1843,9 +1919,10 @@ namespace YostarDesktop {
             double trackW=track.ActualWidth>0?track.ActualWidth:276.0;
             Get<Border>("PredownloadFill").Width=Math.Round(trackW*ratio,1);
             string speedText=t!=null?Transfer.FormatSpeed(t.BytesPerSec):"--";
-            string limitSuffix=PredownloadStore.Config.speedLimitEnabled
-                ? L.F(" (限速 {0} KB/s)"," (制限 {0} KB/s)"," (limit {0} KB/s)",PredownloadStore.Config.speedLimitKb)
-                : "";
+            int limit=t!=null?rt.AppliedLimitKb:PredownloadStore.EffectiveSpeedLimitKb;
+            string limitSuffix=limit>0?L.F(" (限速 {0} KB/s)"," (制限 {0} KB/s)"," (limit {0} KB/s)",limit):"";
+            if(t!=null && rt.PendingLimitSeq>rt.AppliedLimitSeq)
+                limitSuffix+=L.T("（待确认）","（確認待ち）"," (pending)");
             Text("PredownloadSpeedText").Text=speedText+limitSuffix;
             Text("PredownloadEtaText").Text=t!=null?Transfer.FormatEta(t.RemainingSeconds):"--";
             Text("PredownloadCardHint").Text=isPaused
@@ -1853,7 +1930,7 @@ namespace YostarDesktop {
                 : isChecking
                     ? L.T("正在校验本地文件，请稍候…","ローカルファイルを確認しています…","Verifying local files…")
                     : L.T("点击圆形按钮暂停 · 预下载期间可正常游玩","丸ボタンをクリックして一時停止 · プレイ可能","Click the round button to pause · Playable while downloading");
-            Btn("PredownloadCancelBtn").IsEnabled=!isChecking && !closing;
+            Btn("PredownloadCancelBtn").IsEnabled=!isPausing && !closing;
         }else{
             circleBg.Fill=BrushOf(predownloadBtnHovered?"#FFE75F":"#FFDD1F");
             SetPredownloadIcon("cloud");
@@ -1896,6 +1973,9 @@ namespace YostarDesktop {
             return;
         }
         if(plan.noDownloadRequired || plan.complete){
+            Text("PredownloadNoDownloadText").Text=plan.complete
+                ? L.T("预下载缓存已齐，等待版本上线。","事前ダウンロード済みです。公開をお待ちください。","Pre-download ready. Waiting for release.")
+                : L.T("本地游戏文件已满足要求，无需预下载。","事前ダウンロードは不要です。","Local files are up to date. No pre-download needed.");
             Show("PredownloadInfoStack",false);
             Show("PredownloadNoDownloadText",true);
             Show("PredownloadDialogErrorRow",false);
@@ -1916,6 +1996,9 @@ namespace YostarDesktop {
     }
     async void FetchPredownloadPlanAsync(Game g){
         if(g==null || g.Current==null || g.Current.preload==null || check)return;
+        var target=g.Current.preload;
+        string folder=g.Folder;
+        g.Predownload.Plan=null;
         if(predownloadPlanCts!=null){try{predownloadPlanCts.Cancel();}catch{}predownloadPlanCts.Dispose();}
         predownloadPlanCts=new CancellationTokenSource();
         var ct=predownloadPlanCts.Token;
@@ -1923,20 +2006,27 @@ namespace YostarDesktop {
         Show("PredownloadDialogErrorRow",false);
         Btn("PredownloadStartBtn").IsEnabled=false;
         try{
-            if(!g.HasOfficialLauncher || !await EnsureRuntimeAsync(g,true) || ct.IsCancellationRequested)return;
+            if(!g.HasOfficialLauncher || !await EnsureRuntimeAsync(g,true) || ct.IsCancellationRequested){
+                if(!ct.IsCancellationRequested)ApplyPredownloadPlanUi(g,null,"provider");
+                return;
+            }
             if(!Store.IsProviderUpToDate(g)){
                 bool ok=await Store.PrepareProviderAsync(g,true);
+                if(ct.IsCancellationRequested)return;
                 if(!ok || !Store.IsProviderUpToDate(g)){
                     ApplyPredownloadPlanUi(g,null,"provider");
                     return;
                 }
             }
-            var plan=await Store.PlanPredownloadAsync(g,g.Current.preload,ct);
+            if(!SamePredownload(g,folder,target.version,target.basis)){ApplyPredownloadPlanUi(g,null,"unavailable");return;}
+            var plan=await Store.PlanPredownloadAsync(g,target,ct);
             if(ct.IsCancellationRequested)return;
+            if(!SamePredownload(g,folder,target.version,target.basis)){ApplyPredownloadPlanUi(g,null,"unavailable");return;}
+            g.Predownload.PlanFolder=folder;
             g.Predownload.Plan=plan;
-            ApplyPredownloadPlanUi(g,plan,plan!=null?plan.reason:"network");
+            ApplyPredownloadPlanUi(g,plan,plan!=null?plan.reason:"receipt");
         }catch(Exception){
-            if(!ct.IsCancellationRequested)ApplyPredownloadPlanUi(g,null,"network");
+            if(!ct.IsCancellationRequested)ApplyPredownloadPlanUi(g,null,"files");
         }
     }
     void ClosePredownloadDialog(){
@@ -1947,6 +2037,10 @@ namespace YostarDesktop {
     }
     async void StartPredownloadAsync(Game g){
         if(g==null || g.Current==null || g.Current.preload==null || check || closing || g.Installing || g.Uninstalling || g.Predownload.Active)return;
+        if(g.Predownload.Preparing || g.PreparingInstall || g.LingeringInstall)return;
+        g.Predownload.Preparing=true;
+        bool resultReceived=false;
+        string folder=g.Folder;
         var target=g.Current.preload;
         var rec=PredownloadStore.GetRecord(g.id);
         try{
@@ -1959,12 +2053,7 @@ namespace YostarDesktop {
                     return;
                 }
             }
-            if(closing || g.Installing || g.Uninstalling || g.Predownload.Active)return;
-            rec.MarkStarted(target.version);
-            rec.paused=false;
-            rec.completionDismissed=false;
-            rec.gameFolder=g.Folder;
-            PredownloadStore.Save();
+            if(closing || g.HasActiveWriter || g.PreparingInstall || g.Uninstalling || !SamePredownload(g,folder,target.version,target.basis))return;
             string lastPreState=null;
             DateTime lastPreUiUtc=DateTime.MinValue;
             var result=await Store.RunPredownloadAsync(g,target,PredownloadStore.EffectiveSpeedLimitKb,()=>{
@@ -1982,7 +2071,15 @@ namespace YostarDesktop {
                     if(active==g && !closing)UpdatePredownloadUi();
                     if(closing && !games.Any(item=>item.HasActiveWriter))window.Close();
                 });
+            },()=>{
+                rec.MarkStarted(target.version);
+                rec.paused=false;
+                rec.completionDismissed=false;
+                rec.gameFolder=folder;
+                SavePredownload();
             });
+            if(!SamePredownload(g,folder,target.version,target.basis))return;
+            resultReceived=true;
             if(result.state=="done"){
                 g.Predownload.Status="completed";
                 g.Predownload.ActiveVersion=target.version;
@@ -1992,7 +2089,7 @@ namespace YostarDesktop {
                 rec.completionDismissed=false;
                 rec.completionNotified=false;
                 rec.paused=false;
-                PredownloadStore.Save();
+                SavePredownload();
                 if(active==g && !closing)UpdatePredownloadUi();
                 bool busyUi=Get<Grid>("Panel").Visibility==Visibility.Visible ||
                             Get<Border>("AccountShade").Visibility==Visibility.Visible ||
@@ -2001,31 +2098,40 @@ namespace YostarDesktop {
                             Get<Grid>("PredownloadDialog").Visibility==Visibility.Visible ||
                             Get<Grid>("AppDialog").Visibility==Visibility.Visible;
                 if(!closing && !busyUi){
-                    rec.completionNotified=true;
-                    PredownloadStore.Save();
-                    await ShowAppDialogAsync(
+                    bool shown=await ShowAppDialogAsync(
                         L.T("预下载完成","事前ダウンロード完了","Pre-download Complete"),
                         L.F("{0} 已完成预下载，新版本上线后可直接快速更新游玩。",
                             "{0} のダウンロードが完了しました。新バージョン公開後、すぐに更新してプレイできます。",
                             "{0} has finished pre-downloading. You can update quickly when the new version goes live.",target.version),
                         L.Ok,null,false);
+                    if(shown && SamePredownload(g,folder,target.version,target.basis) && rec.completedVersion==target.version && rec.completedBasis==target.basis){
+                        rec.completionNotified=true;
+                        SavePredownload();
+                    }
                 }
             }else if(result.state=="paused"){
                 g.Predownload.Status="paused";
                 rec.paused=true;
+                rec.pausedVersion=target.version;
+                rec.pausedBasis=target.basis;
                 rec.lastReceived=g.Predownload.LastReceived;
                 rec.lastTotal=g.Predownload.LastTotal;
-                PredownloadStore.Save();
+                SavePredownload();
             }else{
                 g.Predownload.Status="failed";
                 g.Predownload.ErrorReason=result.reason??"files";
                 rec.paused=false;
-                PredownloadStore.Save();
+                SavePredownload();
             }
-        }catch(Exception){
+        }catch(Exception ex){
+            if(resultReceived){
+                DownloadDiagnostics.Write("predownload",g.id,"","warn","notification_failed",ex.Message);
+                return;
+            }
             g.Predownload.Status="failed";
             g.Predownload.ErrorReason="files";
         }finally{
+            g.Predownload.Preparing=false;
             if(active==g && !closing)UpdatePredownloadUi();
             if(closing && !games.Any(item=>item.HasActiveWriter))window.Close();
         }
@@ -2053,6 +2159,9 @@ namespace YostarDesktop {
         if(g==null || g.Current==null || g.Current.preload==null || closing)return;
         string boundFolder=g.Folder;
         var boundTarget=g.Current.preload;
+        string runId=g.Predownload.RunId;
+        Func<bool> stillCurrent=()=>!closing && g.Predownload.RunId==runId &&
+            SamePredownload(g,boundFolder,boundTarget.version,boundTarget.basis);
         bool ok=await ShowAppDialogAsync(
             L.T("取消预下载","事前ダウンロードをキャンセル","Cancel Pre-download"),
             L.T("取消将删除已下载的预下载缓存文件，是否继续？",
@@ -2060,12 +2169,13 @@ namespace YostarDesktop {
                 "Canceling will delete all files downloaded for this pre-download. Continue?"),
             L.T("确认取消","キャンセルする","Cancel Pre-download"),
             L.Cancel,true);
-        if(!ok || closing)return;
+        if(!ok || !stillCurrent())return;
         bool sameActive=PredownloadStore.IsSameTarget(boundTarget,g.Predownload.ActiveVersion,g.Predownload.ActiveBasis);
         if(sameActive && g.Predownload.Active && !await Store.PausePredownloadAndWaitAsync(g)){
             Warn(L.T("正在等待预下载停止，请稍后再试。","事前ダウンロードの停止を待っています。しばらくしてから再試行してください。","Still waiting for predownload to stop. Please try again shortly."));
             return;
         }
+        if(!stillCurrent() || g.HasActiveWriter || g.Uninstalling || g.PreparingInstall)return;
         bool deleted;
         using(var dirLock=Store.AcquireDirectoryLock(boundFolder)){
             if(dirLock==null){
@@ -2075,7 +2185,7 @@ namespace YostarDesktop {
             deleted=PredownloadStore.DeleteCacheVersionSafe(boundFolder,boundTarget.version,boundTarget.basis,g.id);
         }
         if(!deleted){
-            Warn(L.T("预下载缓存目录正被占用或无法删除，请稍后重试。","事前ダウンロードキャッシュが使用中か削除できません。しばらくしてから再試行してください。","The pre-download cache folder is in use or could not be deleted. Please try again later."));
+            Warn(L.T("部分缓存被占用或归属不明，已保留。","使用中または所有元不明のファイルを保持しました。","Busy or unrecognized cache files were preserved."));
             return;
         }
         var rec=PredownloadStore.GetRecord(g.id);
@@ -2097,14 +2207,14 @@ namespace YostarDesktop {
             g.Predownload.LastReceived=0;
             g.Predownload.LastTotal=0;
         }
-        if(!check)PredownloadStore.Save();
+        if(!check)SavePredownload();
         if(active==g)UpdatePredownloadUi();
     }
     void DismissPredownloadComplete(Game g){
         if(g==null)return;
         var rec=PredownloadStore.GetRecord(g.id);
         rec.completionDismissed=true;
-        if(!check)PredownloadStore.Save();
+        if(!check)SavePredownload();
         if(active==g)UpdatePredownloadUi();
     }
     async void WatchLauncherUninstallAsync(Game g,Process proc){
@@ -2118,6 +2228,7 @@ namespace YostarDesktop {
                         await Task.Delay(300);
                     }
                     if(closing)return;
+                    if(g.HasActiveWriter || g.PreparingInstall || g.Predownload.Preparing || g.Busy)return;
                     Store.CleanupProvider(g);
                     await Task.Run(()=>Store.TryDeleteEmptyLauncherFolder(g.LauncherFolder));
                     g.LauncherLatest=null;

@@ -262,8 +262,11 @@ class PredownloadRuntimeTest(unittest.TestCase):
                   fs.writeFileSync(path.join(oldCache, 'obsolete.tmp'), 'old');
                   fs.writeFileSync(path.join(futureCache, 'keep.tmp'), 'future');
                   fs.writeFileSync(path.join(unknownCache, 'unknown.tmp'), 'unowned');
-                  fs.writeFileSync(path.join(path.dirname(oldCache), 'meta.json'), JSON.stringify({{id: 'AZUPRO_JP', version: oldTarget.version, basis: oldTarget.basis}}));
-                  fs.writeFileSync(path.join(path.dirname(newCache), 'meta.json'), JSON.stringify({{id: 'AZUPRO_JP', version: newTarget.version, basis: newTarget.basis}}));
+                  // Only individually registered files are eligible for cleanup.
+                  fs.writeFileSync(path.join(path.dirname(oldCache), 'meta.json'), JSON.stringify({{id: 'AZUPRO_JP', ...oldTarget,
+                    manifestHash:'old', trustedPartials:{{'obsolete':'old'}}}}));
+                  fs.writeFileSync(path.join(path.dirname(newCache), 'meta.json'), JSON.stringify({{id: 'AZUPRO_JP', ...newTarget,
+                    manifestHash:'new', trustedPartials:{{'AzurPromiliaJP.exe':'new','data/big.pak':'new'}}}}));
 
                   const jobFile = path.join({json.dumps(tmp)}, 'install.json');
                   const outFile = path.join({json.dumps(tmp)}, 'install.out.json');
@@ -286,8 +289,7 @@ class PredownloadRuntimeTest(unittest.TestCase):
                         {{path: 'data/big.pak', size: String(pakBuf.length), hash: hashOf(pakBuf)}}
                       ]
                     }}),
-                    // Use unreachable CDN domain: proves 100% cache reuse without network
-                    domains: async () => ({{primary_cdn: 'https://should-not-download.invalid'}}),
+                    domains: async () => {{throw Error('unexpected node lookup');}},
                     hash: async file => hashOf(fs.readFileSync(file)),
                     writeManifest: (file, v, b, name, files) => fs.writeFileSync(file, JSON.stringify({{version: v, basis: b, name, files}})),
                     writeConfig: (file, data) => fs.writeFileSync(file, JSON.stringify(data)),

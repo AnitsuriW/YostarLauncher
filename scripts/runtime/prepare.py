@@ -86,15 +86,40 @@ def metadata_writer(pkg, code):
     raise RuntimeError('Unsupported game metadata format')
 
 def build(tag):
+    # Both setup.ps1 and the desktop can prepare the same provider.
+    dest = ROOT/'providers'/tag
+    dest.mkdir(parents=True, exist_ok=True)
+    with (dest/'.prepare.lock').open('a+b') as lock:
+        if os.name == 'nt':
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        _build(tag, dest)
+
+def _build(tag, dest):
     original = ROOT.parent/(tag+'_Gamelauncher')/'resources/app.asar'
     pkg = Package(original)
     try:
         version = json.loads(pkg.read('package.json'))['version']
         runtime = ROOT/'runtime'
-        dest = ROOT/'providers'/tag
         app = dest/'resources/app'
         main = app/'out/main'
         main_old = main.parent / 'main.old'
+        package = app/'package.json'
+        pkg_tmp = app/'package.json.new'
+        backup_dir = main.parent / 'main.rollback'
+        # The pending package stays present until both halves of the swap are ready.
+        if backup_dir.exists():
+            if pkg_tmp.exists() or not main.exists():
+                if main.exists():
+                    shutil.rmtree(main)
+                backup_dir.replace(main)
+            else:
+                shutil.rmtree(backup_dir)
+        pkg_tmp.unlink(missing_ok=True)
         # Recover an interrupted previous swap BEFORE creating an empty main directory.
         if main_old.exists() and not main.exists():
             main_old.replace(main)
@@ -132,10 +157,6 @@ def build(tag):
         dependency = 'module.paths.unshift('+json.dumps(str(original/'node_modules'))+');\n'
         chunks = collect_local_chunks(pkg, code, tag)
         main_new = main.parent / 'main.new'
-        main_old = main.parent / 'main.old'
-        # Recover an interrupted previous swap before staging a new build.
-        if main_old.exists() and not main.exists():
-            main_old.replace(main)
         if main_new.exists(): shutil.rmtree(main_new)
         main_new.mkdir(parents=True, exist_ok=True)
         for rel, raw in chunks.items():
@@ -152,7 +173,7 @@ def build(tag):
 const fs=require('fs')
 const out=process.env.YOSTAR_PUBLIC_RESULT
 function stop(e) {
-  if(out) fs.writeFileSync(out,JSON.stringify({status:{startup:e.code||e.name||'error'}}))
+  try { if(out) fs.writeFileSync(out,JSON.stringify({status:{startup:e.code||e.name||'error'}})) } catch (_) {}
   app.exit(1)
 }
 process.on('uncaughtException',stop)
@@ -162,21 +183,6 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
         for req in ('download-core.js', 'install.js', 'predownload.js', 'display.js', 'index.js'):
             if not (main_new / req).is_file():
                 raise RuntimeError('Prepared provider missing required file: ' + req)
-        # Preserve any existing main.old until the new build and package.json commit cleanly.
-        had_prior_old = main_old.exists()
-        backup_dir = main.parent / (f'main.prev-{os.getpid()}' if had_prior_old else 'main.old')
-        if backup_dir.exists() and not had_prior_old:
-            shutil.rmtree(backup_dir)
-        moved_main = False
-        if main.exists():
-            main.replace(backup_dir)
-            moved_main = True
-        try:
-            main_new.replace(main)
-        except Exception:
-            if moved_main and backup_dir.exists() and not main.exists():
-                backup_dir.replace(main)
-            raise
         stat = original.stat()
         pkg_payload = json.dumps({
             'name': 'yostar-content-' + tag.lower().replace('_', '-'),
@@ -187,13 +193,21 @@ app.whenReady().then(()=>require('./display.js')).catch(stop)
                 'sourceSize': stat.st_size,
                 'sourceMtime': int(stat.st_mtime),
                 'scriptHash': script_fingerprint(ROOT),
+                'chunks': sorted(chunks),
             },
         })
-        pkg_tmp = app / 'package.json.new'
         pkg_tmp.write_text(pkg_payload, 'utf8')
-        pkg_tmp.replace(app / 'package.json')
-        if backup_dir.exists():
-            shutil.rmtree(backup_dir, ignore_errors=True)
+        main.replace(backup_dir)
+        try:
+            main_new.replace(main)
+            pkg_tmp.replace(package)
+        except Exception:
+            if main.exists():
+                main.replace(main_new)
+            backup_dir.replace(main)
+            pkg_tmp.unlink(missing_ok=True)
+            raise
+        shutil.rmtree(backup_dir, ignore_errors=True)
         if main_old.exists():
             shutil.rmtree(main_old, ignore_errors=True)
         print(tag,version)

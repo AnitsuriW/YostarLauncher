@@ -212,6 +212,7 @@ const install = require({json.dumps(str(INSTALL_JS))});
             data = json.loads(run_node(script).strip())
             self.assertEqual(data['finalState']['state'], 'done')
             self.assertGreater(data['blockedProgress'], 0)
+            self.assertIn("progress=EPERM", data['finalState']['progressWarning'])
 
     def test_failover_offline_recovery_and_catchup_in_queue(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -908,7 +909,7 @@ const install = require({json.dumps(str(INSTALL_JS))});
   await install(jobA, outA, {{}});
   const resA = JSON.parse(fs.readFileSync(outA + '.final', 'utf8'));
 
-  // Case B: journal.json with valid first entry and invalid last entry -> abort before rolling back first entry.
+  // Case B: the first entry in reverse order is valid. A late error must not move it.
   const gameB = path.join(root, 'gameB');
   const stageB = path.join(gameB, '.yostar-install');
   fs.mkdirSync(path.join(stageB, 'old'), {{recursive: true}});
@@ -916,7 +917,8 @@ const install = require({json.dumps(str(INSTALL_JS))});
   fs.writeFileSync(path.join(stageB, 'old', 'a.bin'), 'old-a');
   fs.writeFileSync(path.join(gameB, 'a.bin'), 'new-a');
   fs.writeFileSync(path.join(stageB, 'journal.json'), JSON.stringify({{
-    changes: [{{name: 'a.bin'}}, {{name: '../escape.bin'}}]
+    id: 'AZUPRO_JP', version: '1.0', basis: 'v1', manifestHash: 'ab'.repeat(32),
+    changes: [{{name: '../escape.bin'}}, {{name: 'a.bin', hadOriginal:true}}]
   }}));
   const jobB = path.join(root, 'jobB.json');
   const outB = path.join(root, 'outB.json');
@@ -1142,11 +1144,13 @@ const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
   const cachedFile = path.join(cacheDir, 'Game.exe.tmp');
   fs.writeFileSync(cachedFile, exeBuf);
   const origCopy = fs.copyFileSync;
-  fs.copyFileSync = function(src, dst) {{
+  let mutations = 0;
+  fs.copyFileSync = function(src, dst, ...args) {{
     if (path.resolve(src) === path.resolve(cachedFile)) {{
+      mutations++;
       fs.writeFileSync(cachedFile, Buffer.from('CORRUPT!!!'));
     }}
-    return origCopy.call(this, src, dst);
+    return origCopy.call(this, src, dst, ...args);
   }};
 
   const jobFile = path.join(root, 'job.json');
@@ -1179,11 +1183,12 @@ const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
   }});
   const res = JSON.parse(fs.readFileSync(outFile + '.final', 'utf8'));
   const gameMatches = fs.readFileSync(path.join(game, 'Game.exe')).equals(exeBuf);
-  console.log(JSON.stringify({{res, seenRangeStart, gameMatches}}));
+  console.log(JSON.stringify({{res, seenRangeStart, gameMatches, mutations}}));
 }})().catch(e => {{ console.error(e); process.exit(1); }});
 """
             data = json.loads(run_node(script).strip())
             self.assertEqual(data['res']['state'], 'done')
+            self.assertEqual(data['mutations'], 1)
             self.assertEqual(data['seenRangeStart'], 5)
             self.assertTrue(data['gameMatches'])
 
@@ -1233,7 +1238,8 @@ const core = require({json.dumps(str(CORE_JS))});
 
 (async () => {{
   const root = {json.dumps(tmp)};
-  let caught = null;
+  let caught = null, entered, late = false;
+  const refreshing = new Promise(r => {{ entered = r; }});
   try {{
     await core.runDownloadQueue({{
       tasks: [
@@ -1245,15 +1251,16 @@ const core = require({json.dumps(str(CORE_JS))});
       maxConcurrency: 2,
       onAuthOrMissingRefresh: async (_err, sig) => {{
         // Trigger ENOSPC from sibling while refresh is in flight.
-        await new Promise(r => setTimeout(r, 80));
-        if (sig && sig.aborted) throw Error('paused');
+        entered();
+        await new Promise(r => sig.addEventListener('abort', r, {{once:true}}));
+        late = true;
         throw Error('manifest');
       }},
       downloadTask: async task => {{
         if (task.name === 'missing') {{
           const e = new Error('network'); e.httpStatus = 404; e.nonNodeError = true; throw e;
         }}
-        await new Promise(r => setTimeout(r, 20));
+        await refreshing;
         const e = new Error('space'); e.code = 'ENOSPC'; throw e;
       }},
       verifyTask: async () => true
@@ -1261,10 +1268,11 @@ const core = require({json.dumps(str(CORE_JS))});
   }} catch (e) {{
     caught = e.message;
   }}
-  console.log(JSON.stringify({{caught}}));
+  console.log(JSON.stringify({{caught, late}}));
 }})().catch(e => {{ console.error(e); process.exit(1); }});
 """
             data = json.loads(run_node(script).strip())
+            self.assertTrue(data['late'])
             self.assertEqual(data['caught'], 'space')
 
     def test_p0_rollback_preserves_original_when_backup_missing_and_rejects_parent_child_conflict(self):
@@ -1284,7 +1292,7 @@ const install = require({json.dumps(str(INSTALL_JS))});
   fs.writeFileSync(path.join(s1, 'owner.json'), JSON.stringify('AZUPRO_JP'));
   fs.writeFileSync(path.join(g1, 'keep.bin'), 'only-copy');
   fs.writeFileSync(path.join(s1, 'journal.json'), JSON.stringify({{
-    id: 'AZUPRO_JP',
+    id: 'AZUPRO_JP', version:'1.0', basis:'v1', manifestHash:'ab'.repeat(32),
     changes: [{{name: 'keep.bin', hadOriginal: true}}]
   }}));
   const j1 = path.join(root, 'j1.json'), o1 = path.join(root, 'o1.json');
@@ -1298,7 +1306,7 @@ const install = require({json.dumps(str(INSTALL_JS))});
   fs.mkdirSync(s2, {{recursive: true}});
   fs.writeFileSync(path.join(s2, 'owner.json'), JSON.stringify('AZUPRO_JP'));
   fs.writeFileSync(path.join(s2, 'journal.json'), JSON.stringify({{
-    id: 'AZUPRO_JP',
+    id: 'AZUPRO_JP', version:'1.0', basis:'v1', manifestHash:'ab'.repeat(32),
     changes: [{{name: 'dir'}}, {{name: 'dir/file.bin'}}]
   }}));
   const j2 = path.join(root, 'j2.json'), o2 = path.join(root, 'o2.json');
@@ -1483,6 +1491,298 @@ const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
             self.assertEqual(data['r1']['reason'], 'checksum')
             self.assertEqual(data['r2']['state'], 'error')
             self.assertEqual(data['r2']['reason'], 'checksum')
+
+    def exercise(self, body):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = run_node(f"""
+const fs = require('fs'), path = require('path'), assert = require('assert/strict');
+const core = require({json.dumps(str(CORE_JS))});
+const install = require({json.dumps(str(INSTALL_JS))});
+const pre = require({json.dumps(str(PREDOWNLOAD_JS))});
+const root = {json.dumps(tmp)}, stage = path.join(root, '.yostar-install');
+const save = (file, data) => fs.writeFileSync(file, JSON.stringify(data));
+const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const job = {{folder:root, id:'TEST', exe:'Game.exe', args:[], runId:'run', parent:process.pid}};
+const target = {{version:'2.0', basis:'v2'}}, cache = pre.getCacheDirectory(root, target);
+const cfg = path.join(root, 'game-launcher-config.json');
+save(cfg, {{tag:job.id, version:'1.0'}});
+const files = [{{path:job.exe, size:'10', hash:'10'}}];
+const api = {{
+  game:async()=>({{game_latest_version:'2.0',game_latest_file_path:'v2',game_start_exe_name:job.exe,game_start_params:[]}}),
+  preload:async()=>({{game_latest_version:'3.0',game_latest_file_path:'v3'}}),
+  manifestUrl:async()=>'https://test.invalid/m', manifest:async()=>({{file:files,source:'/s'}}),
+  domains:async()=>({{primary_cdn:'https://test.invalid'}}),
+  hash:async f=>String(fs.statSync(f).size),
+  requestFn:async(_,start)=>Object.assign(require('stream').Readable.from([Buffer.from('0123456789'.slice(start))]),
+    {{statusCode:start?206:200,headers:start?{{'content-range':'bytes '+start+'-9/10'}}:{{}}}}),
+  writeManifest:(f,v,b,id,items)=>save(f,{{name:id,files:items}}), writeConfig:save
+}};
+async function run(fn, data=job) {{
+  const request=path.join(root,'request'), result=path.join(root,'result');
+  save(request,data);
+  await fn(request,result,api);
+  return read(result+'.final');
+}}
+(async()=>{{
+{body}
+console.log('finished');
+}})().catch(e=>{{console.error(e); process.exitCode=1;}});
+""")
+            self.assertEqual(result.strip(), 'finished')
+
+    def test_rollback_mid_commit_with_untouched_config_and_retry(self):
+        self.exercise("""
+const exe=path.join(root,job.exe), manifest=path.join(root,'manifest.json');
+fs.writeFileSync(exe,'old');
+save(manifest,{name:job.id,files:[]});
+const rename=fs.renameSync;
+let hit=0;
+fs.renameSync=(a,b)=>{
+  if(a===manifest && !hit++) throw Object.assign(Error('locked'),{code:'EPERM'});
+  rename(a,b);
+};
+assert.equal((await run(install)).reason,'access');
+assert.equal(hit,1);
+assert.equal(fs.readFileSync(exe,'utf8'),'old');
+assert.equal(read(cfg).version,'1.0');
+assert(!fs.existsSync(path.join(stage,'journal.json')));
+assert.equal((await run(install)).state,'done');
+assert.equal(read(cfg).version,'2.0');
+""")
+
+    def test_legacy_missing_backup_and_foreign_cleanup_are_read_only(self):
+        self.exercise("""
+fs.mkdirSync(stage);
+save(path.join(stage,'idle.json'),job.id);
+const file=path.join(root,job.exe), journal=path.join(stage,'journal.json');
+fs.writeFileSync(file,'only-copy');
+save(journal,[{name:job.exe}]);
+assert.equal((await run(install)).reason,'path');
+assert.equal(fs.readFileSync(file,'utf8'),'only-copy');
+assert(fs.existsSync(journal));
+assert(fs.existsSync(path.join(stage,'idle.json')));
+fs.unlinkSync(journal);
+save(path.join(stage,'pending-cleanup.json'),{id:'other'});
+assert.equal((await run(install)).reason,'path');
+assert.equal(read(path.join(stage,'pending-cleanup.json')).id,'other');
+""")
+
+    def test_durable_receipt_failure_keeps_committed_journal(self):
+        self.exercise("""
+const rename=fs.renameSync;
+fs.renameSync=(a,b)=>{
+  if(b.endsWith('last-receipt.json')) throw Error('receipt refused');
+  rename(a,b);
+};
+assert.equal((await run(install)).state,'done');
+assert.equal(read(path.join(stage,'committed.json')).runId,job.runId);
+""")
+
+    def test_shrinking_cache_cannot_replace_longer_formal_prefix(self):
+        self.exercise("""
+const meta={...target,id:job.id,manifestHash:core.computeManifestHash(files)};
+fs.mkdirSync(path.join(stage,'new'),{recursive:true});
+save(path.join(stage,'owner.json'),job.id);
+save(path.join(stage,'target.json'),meta);
+fs.writeFileSync(path.join(stage,'new',job.exe),'01234');
+fs.mkdirSync(cache,{recursive:true});
+save(path.join(cache,'..','meta.json'),meta);
+const src=path.join(cache,job.exe+'.tmp');
+fs.writeFileSync(src,'01234567');
+let hit=0, offset=-1;
+const copy=fs.copyFileSync, request=api.requestFn;
+fs.copyFileSync=(from,...args)=>{
+  if(from===src){hit++;fs.truncateSync(src,2);}
+  copy(from,...args);
+};
+api.requestFn=(url,start)=>{offset=start;return request(url,start);};
+assert.equal((await run(install)).state,'done');
+assert.equal(hit,1);
+assert.equal(offset,5);
+""")
+
+    def test_empty_files_need_no_cdn_in_either_mode(self):
+        self.exercise("""
+fs.writeFileSync(path.join(root,job.exe),'0123456789');
+files.push({path:'empty',size:'0',hash:'0'});
+let calls=0;
+api.domains=async()=>{calls++;throw Error('unexpected CDN request');};
+assert.equal((await run(pre,{...job,mode:'download'})).state,'done');
+assert.equal(fs.statSync(path.join(pre.getCacheDirectory(root,{version:'3.0',basis:'v3'}),'empty.tmp')).size,0);
+files.push({path:'another',size:'0',hash:'0'});
+assert.equal((await run(install)).state,'done');
+assert.equal(fs.statSync(path.join(root,'another')).size,0);
+assert.equal(calls,0);
+""")
+
+    def test_late_cache_owner_and_mixed_contents_are_protected(self):
+        self.exercise("""
+const next={version:'3.0',basis:'v3'};
+const dir=pre.getCacheDirectory(root,next), meta=path.join(dir,'..','meta.json');
+api.domains=async()=>{
+  fs.mkdirSync(dir,{recursive:true});
+  save(meta,{...next,id:'other'});
+  return {primary_cdn:'https://test.invalid'};
+};
+assert.equal((await run(pre,{...job,mode:'download'})).reason,'cache_conflict');
+assert.equal(read(meta).id,'other');
+save(meta,{...next,id:job.id,manifestHash:'old',trustedPartials:{'game.exe':'old'}});
+fs.writeFileSync(path.join(dir,'notes.tmp'),'personal');
+fs.writeFileSync(path.join(dir,'game.exe.tmp'),'owned');
+pre.clearObsoletePredownloadCaches(root,'3.0',job.id);
+assert.equal(fs.readFileSync(path.join(dir,'notes.tmp'),'utf8'),'personal');
+assert(!fs.existsSync(path.join(dir,'game.exe.tmp')));
+""")
+
+    def test_completion_rechecks_cache_hits_without_network(self):
+        self.exercise("""
+const exe=path.join(root,job.exe), data=path.join(root,'data.bin');
+files.push({path:'data.bin',size:1,hash:1});
+fs.writeFileSync(exe,'0123456789');
+fs.writeFileSync(data,'x');
+api.hash=async file=>{
+  if(file===data && fs.existsSync(exe))fs.unlinkSync(exe);
+  return String(fs.statSync(file).size);
+};
+api.domains=async()=>{throw Error('unexpected CDN lookup');};
+assert.equal((await run(pre)).reason,'checksum');
+""")
+
+    def test_manifest_replan_is_bounded_in_both_modes(self):
+        for worker in ('install', 'pre'):
+            with self.subTest(worker=worker):
+                self.exercise("const worker=" + worker + ";"+"""
+const request=api.requestFn, seen=[];
+let manifests=0;
+api.manifest=async()=>++manifests===1 ?
+  {source:'/old',file:[{path:job.exe,hash:'20',size:20}]} :
+  {source:'/new',file:[{path:'/Game.exe',hash:'10',size:10,extra:'kept'}]};
+api.requestFn=async(url,start)=>{
+  seen.push(new URL(url).pathname);
+  if(seen.length===1)throw Object.assign(Error('network'),{httpStatus:403});
+  return request(url,start);
+};
+assert.equal((await run(worker)).state,'done');
+assert.deepEqual(seen,['/old/Game.exe','/new/Game.exe']);
+if(worker===install)assert.equal(read(path.join(root,'manifest.json')).files[0].extra,'kept');
+manifests=0;
+api.manifest=async()=>({source:'/another',file:[{path:job.exe,hash:'20',size:20+(++manifests)}]});
+api.requestFn=async()=>{throw Object.assign(Error('network'),{httpStatus:404});};
+assert.equal((await run(worker)).reason,'manifest');
+assert.equal(manifests,3);
+""")
+
+    def test_range_rejection_preserves_prefix_and_only_tries_one_full_body(self):
+        self.exercise("""
+fs.mkdirSync(path.join(stage,'new'),{recursive:true});
+save(path.join(stage,'owner.json'),job.id);
+save(path.join(stage,'target.json'),{id:job.id,...target,manifestHash:core.computeManifestHash(files)});
+const file=path.join(stage,'new',job.exe), starts=[], request=api.requestFn;
+fs.writeFileSync(file,'01234');
+api.retryBackoffMs=[0];
+api.requestFn=async(url,start)=>{
+  starts.push(start);
+  assert.equal(fs.readFileSync(file,'utf8'),'01234');
+  if(starts.length===4)return request(url,start);
+  return {statusCode:416,headers:{'content-range':'bytes */10'},destroy(){}};
+};
+assert.equal((await run(install)).reason,'manifest');
+assert.deepEqual(starts,[5,0]);
+assert.equal(fs.readFileSync(file,'utf8'),'01234');
+assert.equal((await run(install)).state,'done');
+assert.deepEqual(starts,[5,0,5,0]);
+assert.equal(fs.readFileSync(path.join(root,job.exe),'utf8'),'0123456789');
+""")
+
+    def test_same_private_diagnostics_for_both_download_modes(self):
+        self.exercise("""
+for(const worker of [pre,install]){
+  for(const [code,reason] of [['ECONNRESET','network'],['EPERM','access'],['EIO','files']]){
+    api.game=async()=>{throw Object.assign(Error('private/path?token=secret'),{code,syscall:'read'});};
+    const original=core.retryMetadata;
+    core.retryMetadata=(fn,sig)=>original(fn,sig,{attempts:1});
+    const result=await run(worker);
+    core.retryMetadata=original;
+    assert.equal(result.reason,reason);
+    assert.equal(result.detail,'phase=checking code='+code+' op=read');
+    assert(!JSON.stringify(result).includes('secret'));
+  }
+}
+""")
+
+    def test_retry_after_scope_and_eighth_failure(self):
+        self.exercise("""
+const hosts=['primary','backup'], seen=[];
+const queue={hosts,retryBackoffMs:[0],offlineBudgetMs:50,verifyTask:async()=>true};
+await core.runDownloadQueue({...queue,tasks:[{name:'x'}],downloadTask:async(_,host)=>{
+  seen.push(host);
+  if(host==='primary')throw Object.assign(Error('network'),{httpStatus:503,retryAfterMs:3600000});
+}});
+assert.deepEqual(seen,hosts);
+let calls=0,refreshes=0;
+await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'x',totalAttempts:7}],
+  onAuthOrMissingRefresh:async()=>{refreshes++;},
+  downloadTask:async()=>{calls++;throw Object.assign(Error('network'),{httpStatus:404});}
+}),/manifest/);
+assert.equal(calls,1);
+assert.equal(refreshes,0);
+const pause=new AbortController();
+await assert.rejects(core.runDownloadQueue({...queue,tasks:[{name:'y'}],signal:pause.signal,
+  offlineBudgetMs:10000, downloadTask:async()=>{
+    setTimeout(()=>pause.abort(),20);
+    throw Object.assign(Error('network'),{httpStatus:429,retryAfterMs:5000,isRateLimit:true});
+  }
+}),/paused/);
+""")
+
+    def test_probe_deadline_and_limit_acknowledgement(self):
+        self.exercise("""
+let calls=0,probes=0;
+await assert.rejects(core.runDownloadQueue({
+  tasks:[{name:'x'}], hosts:['a','b'], offlineBudgetMs:40, offlineProbeDelaysMs:[1], retryBackoffMs:[0],
+  downloadTask:async()=>{calls++;throw Object.assign(Error('network'),{code:'ECONNRESET'});},
+  verifyTask:async()=>true, probeHost:async(_,sig,ms)=>{
+    probes++;
+    assert(ms<=40);
+    return new Promise(()=>{});
+  }
+}),e=>e.offlineExhausted);
+assert.equal(calls,2);
+assert.equal(probes,1);
+const limit=path.join(root,'request.limit'), ack=limit+'.ack';
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const game=api.game;
+let actual;
+api.game=async()=>{
+  fs.writeFileSync(limit,'2:100000');
+  for(let i=0;i<40&&!fs.existsSync(ack);i++)await sleep(50);
+  fs.writeFileSync(limit,'1:22');
+  await sleep(400);
+  actual=read(ack);
+  return game();
+};
+assert.equal((await run(pre)).state,'done');
+assert.deepEqual(actual,{runId:job.runId,appliedLimitSeq:2,appliedLimitKb:99999});
+""")
+
+    def test_exhausted_budget_and_cancelled_metadata_never_restart(self):
+        self.exercise("""
+let calls=0;
+await assert.rejects(core.runDownloadQueue({
+  tasks:[{name:'x',totalAttempts:8}],hosts:['https://test.invalid'],
+  downloadTask:async()=>{calls++;},verifyTask:async()=>true
+}));
+assert.equal(calls,0);
+const controller=new AbortController();
+await assert.rejects(core.retryMetadata(async()=>{controller.abort();return 123;},controller.signal),/paused/);
+const blocked=new AbortController();
+const waiting=core.retryMetadata(()=>new Promise(()=>{}),blocked.signal);
+blocked.abort();
+await assert.rejects(waiting,/paused/);
+await assert.rejects(core.retryMetadata(async()=>{
+  throw {response:{status:429,headers:{'retry-after':'7200'}}};
+},null,{attempts:1}),e=>e.rateLimitExceeded && e.retryAfterMs===7200000);
+""")
 
 
 if __name__ == '__main__':

@@ -26,7 +26,7 @@ namespace YostarDesktop {
  public sealed class PredownloadGameRecord {
     public List<string> ignoredVersions=new List<string>();
     public List<string> startedVersions=new List<string>();
-    public string completedVersion,completedBasis,gameFolder;
+    public string completedVersion,completedBasis,gameFolder,pausedVersion,pausedBasis;
     public bool completionDismissed,completionNotified,paused;
     public long lastReceived,lastTotal;
 
@@ -56,7 +56,7 @@ namespace YostarDesktop {
  }
  public sealed class PredownloadRuntime {
     public Transfer Transfer;
-    public string LimitFile;
+    public string LimitFile,RunId,PlanFolder;
     public string Status="idle";
     public string ErrorReason;
     public string ActiveVersion,ActiveBasis;
@@ -65,7 +65,7 @@ namespace YostarDesktop {
     public bool PlanCalculating;
     public string PlanError;
     public string AutoPromptedKey;
-    public bool Lingering;
+    public bool Lingering,Preparing;
     public int AppliedLimitKb;
     public long AppliedLimitSeq,PendingLimitSeq;
     public bool Active {get{return Transfer!=null || Lingering;}}
@@ -192,6 +192,7 @@ namespace YostarDesktop {
     }
     sealed class CacheMeta {
         public string id,version,basis,manifestHash;
+        public Dictionary<string,string> trustedPartials;
     }
     sealed class GameConfigOwner {
         public string tag;
@@ -221,7 +222,8 @@ namespace YostarDesktop {
             string targetDir=Path.Combine(preRoot,CacheDirName(version,basis));
             if(!Directory.Exists(targetDir))return true;
             if(HasReparsePoint(fullRoot,targetDir) || HasReparsePointDeep(targetDir))return false;
-            if(!String.IsNullOrEmpty(expectedGameId)){
+            if(String.IsNullOrEmpty(expectedGameId))return false;
+            {
                 string configFile=Path.Combine(fullRoot,"game-launcher-config.json");
                 if(File.Exists(configFile)){
                     var cfg=Store.Read<GameConfigOwner>(configFile);
@@ -230,14 +232,31 @@ namespace YostarDesktop {
                 }
                 string metaFile=Path.Combine(targetDir,"meta.json");
                 if(!File.Exists(metaFile))return false;
-                var meta=Store.Read<CacheMeta>(metaFile);
+                var meta=Store.Read<CacheMeta>(metaFile,64*1024*1024);
                 if(meta==null ||
                    String.IsNullOrEmpty(meta.id) || !String.Equals(meta.id,expectedGameId,StringComparison.OrdinalIgnoreCase) ||
                    String.IsNullOrEmpty(meta.version) || !String.Equals(meta.version,version,StringComparison.Ordinal) ||
                    meta.basis==null || !String.Equals(meta.basis,basis??"",StringComparison.Ordinal))
                     return false;
+                // Only delete entries the download worker actually registered.
+                string data=Path.Combine(targetDir,"data");
+                if(meta.trustedPartials!=null && !String.IsNullOrEmpty(meta.manifestHash)){
+                    foreach(var item in meta.trustedPartials){
+                        if(item.Value!=meta.manifestHash || String.IsNullOrEmpty(item.Key) ||
+                           item.Key.Split('/').Any(p=>p.Length==0 || p=="." || p==".." ||
+                               p.EndsWith(".") || p.EndsWith(" ") || p.IndexOfAny(Path.GetInvalidFileNameChars())>=0))continue;
+                        string file=Path.Combine(data,item.Key.Replace('/',Path.DirectorySeparatorChar)+".tmp");
+                        if(File.Exists(file))File.Delete(file);
+                        for(string dir=Path.GetDirectoryName(file);dir!=data && Directory.Exists(dir) &&
+                            !Directory.EnumerateFileSystemEntries(dir).Any();dir=Path.GetDirectoryName(dir))
+                            Directory.Delete(dir,false);
+                    }
+                }
+                if(Directory.Exists(data) && !Directory.EnumerateFileSystemEntries(data).Any())Directory.Delete(data,false);
+                if(Directory.EnumerateFileSystemEntries(targetDir).Any(p=>!String.Equals(p,metaFile,StringComparison.OrdinalIgnoreCase)))return false;
+                File.Delete(metaFile);
             }
-            Directory.Delete(targetDir,true);
+            Directory.Delete(targetDir,false);
             if(Directory.Exists(preRoot) && !Directory.EnumerateFileSystemEntries(preRoot).Any()){
                 try{Directory.Delete(preRoot,false);}catch{}
             }
@@ -256,6 +275,8 @@ namespace YostarDesktop {
     }
     public static string ErrorMessage(string reason){
         switch(reason){
+            case "receipt":return L.T("无法确认预下载结果，请重新检查缓存。","事前ダウンロードのキャッシュを再確認してください。","Pre-download result unknown. Recheck the cache.");
+            case "files":case "size":case "manifest":return Store.InstallError(reason);
             case "space":return L.T("磁盘空间不足，无法预下载","ストレージの空き容量が不足しています","Not enough disk space for pre-download");
             case "network":return L.T("网络连接异常，请稍后重试","通信エラーが発生しました。しばらくしてからお試しください","Network error. Please try again later");
             case "unavailable":return L.T("当前预下载版本已失效，请重新检查更新","この事前ダウンロードバージョンは利用できなくなりました","This pre-download version is no longer available");
