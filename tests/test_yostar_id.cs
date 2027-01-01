@@ -251,6 +251,40 @@ namespace YostarDesktop {
             var reloaded=PredownloadStore.Load(cfgFile);
             if(!reloaded.speedLimitEnabled || reloaded.speedLimitKb!=4096 || !reloaded.games.ContainsKey("AZUPRO_JP"))
                 throw new Exception("PredownloadConfig round-trip failed");
+            // Same-version different-basis cache cleanup should delete old basis dir.
+            string oldBasisDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","basis-a");
+            Directory.CreateDirectory(oldBasisDir);
+            PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP");
+            if(Directory.Exists(oldBasisDir))
+                throw new Exception("CleanupSupersededCache failed to delete old basis cache");
+            // Ownership mismatch in meta.json must block deletion.
+            string foreignDir=PredownloadStore.CacheVersionDir(gameDir,"1.2.0","basis-x");
+            Directory.CreateDirectory(foreignDir);
+            File.WriteAllText(Path.Combine(foreignDir,"meta.json"),"{\"id\":\"OTHER_GAME\",\"version\":\"1.2.0\",\"basis\":\"basis-x\"}");
+            if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.2.0","basis-x","AZUPRO_JP") || !Directory.Exists(foreignDir))
+                throw new Exception("DeleteCacheVersionSafe deleted cache owned by another game");
+            File.WriteAllText(Path.Combine(foreignDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.2.0\",\"basis\":\"basis-x\"}");
+            if(!PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.2.0","basis-x","AZUPRO_JP") || Directory.Exists(foreignDir))
+                throw new Exception("DeleteCacheVersionSafe failed to delete owned cache");
+            // Diagnostic sanitization redacts user profile path and query strings.
+            string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string sanitized=DownloadDiagnostics.Sanitize("err at "+home+"\\secret https://cdn.example.com/a.bin?token=xyz123&sig=abc");
+            if(sanitized.IndexOf("token=xyz123",StringComparison.OrdinalIgnoreCase)>=0 ||
+               (!String.IsNullOrEmpty(home) && sanitized.IndexOf(home,StringComparison.OrdinalIgnoreCase)>=0))
+                throw new Exception("DownloadDiagnostics.Sanitize leaked sensitive data: "+sanitized);
+            // Directory lock prevents concurrent acquisition on normalized path.
+            string oldProfile=Store.Profile;
+            Store.Profile=tmpRoot;
+            try{
+                using(var lk1=Store.AcquireDirectoryLock(gameDir)){
+                    if(lk1==null)throw new Exception("First AcquireDirectoryLock failed");
+                    var lk2=Store.AcquireDirectoryLock(gameDir+"\\");
+                    if(lk2!=null){lk2.Dispose();throw new Exception("Second AcquireDirectoryLock should have failed");}
+                }
+                using(var lk3=Store.AcquireDirectoryLock(gameDir)){
+                    if(lk3==null)throw new Exception("AcquireDirectoryLock after dispose failed");
+                }
+            }finally{Store.Profile=oldProfile;}
             PredownloadStore.Load();
         }finally{
             try{if(Directory.Exists(tmpRoot))Directory.Delete(tmpRoot,true);}catch{}

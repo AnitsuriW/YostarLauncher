@@ -236,9 +236,11 @@ namespace YostarDesktop {
     public static string SettingsFile {get{return Path.Combine(Profile,"settings.json");}}
     public static T Read<T>(string path) where T:class {
         try{
+            string json;
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
             using(var reader=new StreamReader(stream,Encoding.UTF8))
-                return new JavaScriptSerializer().Deserialize<T>(reader.ReadToEnd());
+                json=reader.ReadToEnd();
+            return new JavaScriptSerializer().Deserialize<T>(json);
         }
         catch(IOException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
     }
@@ -330,7 +332,9 @@ namespace YostarDesktop {
         g.GameChecked=value!=null && value.game!=null && VersionNumber(value.game.game_latest_version)!=null;
         if(g.GameChecked==true){
             g.Current.game=value.game;
-            g.Current.preload=value.preload;
+            string preloadStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
+            if(preloadStatus==null || preloadStatus=="ok" || preloadStatus=="none")
+                g.Current.preload=value.preload;
             Save(g.LocalFile,g.Current);
         } else if(value!=null){
             value.game=null;
@@ -344,9 +348,10 @@ namespace YostarDesktop {
                 : L.T("暂时无法获取官方内容 · 显示缓存","公式コンテンツを取得できません · キャッシュを表示","Official content unavailable · Showing cache");
             return;
         }
-        bool complete=value.status.Count==4 && value.status.Values.All(s=>s=="ok");
+        bool complete=value.status.Count>=4 && value.status.Where(kv=>kv.Key!="preload").All(kv=>kv.Value=="ok");
         if(value.news!=null) value.updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-        if(value.game==null)value.preload=g.Current.preload;
+        string pStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
+        if(value.game==null || pStatus=="unavailable" || pStatus=="invalid")value.preload=g.Current.preload;
         value.MergeDefaults(g.Current);
         value.status=null;
         var urls=(value.news.operations_banner_list??new Banner[0]).Where(b=>b!=null).Select(b=>g.ImageUrl(b.banner_img))

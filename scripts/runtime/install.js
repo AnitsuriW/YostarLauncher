@@ -1,20 +1,17 @@
 const fs = require('fs')
 const path = require('path')
-const https = require('https')
-const {pipeline} = require('stream/promises')
 
 const manifestName = 'manifest.json'
 const configName = 'game-launcher-config.json'
 const stageName = '.yostar-install'
 const predownload = require('./predownload')
+const core = require('./download-core')
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 const exists = file => fs.existsSync(file)
 const mkdir = dir => fs.mkdirSync(dir, {recursive:true})
 
 function write(file, data) {
-  if (exists(file+'.new')) fs.unlinkSync(file+'.new')
-  fs.writeFileSync(file+'.new', JSON.stringify(data), {flag:'wx'})
-  fs.renameSync(file+'.new', file)
+  core.writeCriticalJson(file, data)
 }
 
 function relative(name) {
@@ -53,45 +50,7 @@ function validate(files) {
 }
 
 function secure(value) {
-  const url = new URL(value)
-  if (url.protocol !== 'https:' || url.username || url.password) throw Error('network')
-  return url
-}
-
-function response(url, start, signal, redirects=0) {
-  return new Promise((resolve,reject)=>{
-    const request = https.get(secure(url), {
-      headers:start ? {Range:'bytes='+start+'-'} : {}, signal
-    }, res=>{
-      if (res.statusCode>=300 && res.statusCode<400 && res.headers.location && redirects<4) {
-        res.resume()
-        resolve(response(new URL(res.headers.location,url),start,signal,redirects+1))
-      } else resolve(res)
-    })
-    request.setTimeout(30000,()=>request.destroy(Error('network')))
-    request.on('error',reject)
-  })
-}
-
-async function download(url, target, size, signal, progress) {
-  let start = fs.statSync(target,{throwIfNoEntry:false})?.size || 0
-  if (start>size) {fs.unlinkSync(target); start=0}
-  if (start===size && exists(target)) return
-  if (!size) {fs.writeFileSync(target,''); return}
-  const res = await response(url,start,signal)
-  if (res.statusCode===200) start=0
-  else if (res.statusCode!==206 || !(res.headers['content-range']||'').startsWith('bytes '+start+'-')) {
-    res.destroy()
-    throw Error('network')
-  }
-  let received=start
-  res.on('data',chunk=>{
-    received+=chunk.length
-    if (received>size) res.destroy(Error('size'))
-    progress(received)
-  })
-  await pipeline(res,fs.createWriteStream(target,{flags:start?'a':'w'}),{signal})
-  if (received!==size) throw Error('network')
+  return core.secureUrl(value)
 }
 
 function rollback(root, stage) {
@@ -141,7 +100,10 @@ function commit(root,stage,changes) {
     rollback(root,stage)
     throw error
   }
-  finishCommit(stage)
+  // Once committed.json is in place, post-commit cleanup must never roll back or fail the install.
+  try {
+    finishCommit(stage)
+  } catch (_) {}
 }
 
 function older(version, installed) {
@@ -171,28 +133,46 @@ async function install(job,api,report,signal) {
   const oldConfig=exists(safe(root,configName)) ? read(safe(root,configName)) : null
   if (oldConfig && oldConfig.tag!==job.id) throw Error('path')
   report('checking',0)
-  const game=await api.game()
+  const game=await core.retryMetadata(()=>api.game(),signal)
   const version=game.game_latest_version
   const basis=game.game_latest_file_path
   const exe=String(game.game_start_exe_name).replace(/\.exe$/i,'')+'.exe'
   if (!/^\d+(\.\d+){1,3}$/.test(version) || !basis ||
       (oldConfig && older(version,oldConfig.version)) || exe.toLowerCase()!==job.exe.toLowerCase() ||
       JSON.stringify(game.game_start_params||[])!==JSON.stringify(job.args)) throw Error('version')
-  const url=await api.manifestUrl({version,path:basis})
-  const manifest=await api.manifest(secure(url).href)
+  const url=await core.retryMetadata(()=>api.manifestUrl({version,path:basis}),signal)
+  const manifestUrl=typeof api.requestFn==='function' ? url : secure(url).href
+  const manifest=await core.retryMetadata(()=>api.manifest(manifestUrl),signal)
   const names=validate(manifest.file)
   if (!names.has(exe.toLowerCase()) || (job.process && !names.has(job.process.toLowerCase()))) throw Error('manifest')
-  const domains=await api.domains()
-  const hosts=[...new Set([domains.primary_cdn,domains.back_up_cdn].filter(Boolean))]
+  const domains=await core.retryMetadata(()=>api.domains(),signal)
+  let hosts=[...new Set([domains.primary_cdn,domains.back_up_cdn].filter(Boolean))]
   if (!hosts.length || typeof manifest.source!=='string') throw Error('manifest')
+  const manifestHash=core.computeManifestHash(manifest.file)
+  const targetFile=safe(stage,'target.json')
+  let savedTarget=null
+  try {
+    if (exists(targetFile)) savedTarget=read(targetFile)
+  } catch (_) {}
+  const targetMatches=!!(savedTarget &&
+    savedTarget.id===job.id &&
+    savedTarget.version===version &&
+    savedTarget.basis===basis &&
+    savedTarget.manifestHash===manifestHash)
+  if (!targetMatches && exists(targetFile)) {
+    try { fs.unlinkSync(targetFile) } catch (_) {}
+  }
   const valid=async (file,item)=>{
     const info=fs.statSync(file,{throwIfNoEntry:false})
     return info?.isFile() && info.size===Number(item.size) && String(await api.hash(file))===String(item.hash)
   }
   const changes=[]
   const queue=[]
-  let total=0, checked=0, required=0
+  const pendingCopies=[]
+  let total=0, verifiedBytes=0, partialBytes=0, checked=0, required=0
   mkdir(safe(stage,'new'))
+  const cacheDir=predownload.getCacheDirectory(root,{version,basis})
+  const hasCacheDir=exists(cacheDir)
   for (const item of manifest.file) {
     if (signal.aborted) throw Error('paused')
     const name=relative(item.path)
@@ -200,73 +180,141 @@ async function install(job,api,report,signal) {
     report('checking',Math.floor(100*checked++/manifest.file.length))
     if (await valid(local,item)) continue
     if (!oldConfig && exists(local)) throw Error('occupied')
+    const size=Number(item.size)
     const target=safe(stage,'new/'+name)
     changes.push({name})
-    if (await valid(target,item)) continue
-    const size=Number(item.size)
-    // Reuse compatible official/launcher .predownload cache when available.
-    const cacheDir=predownload.getCacheDirectory(root,{version,basis})
-    const cached=exists(cacheDir)?path.join(cacheDir,name+'.tmp'):null
-    if (cached && exists(cached)) {
-      try {
-        predownload.ensureSafePath(root,cached)
-        const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
-        if (cstat && cstat.isFile()) {
-          if (cstat.size===size && await valid(cached,item)) {
-            mkdir(path.dirname(target))
-            try {
-              if (exists(target)) fs.unlinkSync(target)
-              fs.linkSync(cached,target)
-            } catch (_) {
-              fs.copyFileSync(cached,target)
-            }
-            continue
-          } else if (cstat.size>0 && cstat.size<size) {
-            const curSaved=fs.statSync(target,{throwIfNoEntry:false})?.size||0
-            if (cstat.size>curSaved) {
+    total+=size
+    if (await valid(target,item)) {
+      verifiedBytes+=size
+      continue
+    }
+    let curSavedRaw=fs.statSync(target,{throwIfNoEntry:false})?.size||0
+    if (!targetMatches && curSavedRaw>0 && exists(target)) {
+      // Do not trust partial prefixes from an unknown/mismatched target identity.
+      try { fs.unlinkSync(target) } catch (_) {}
+      curSavedRaw=0
+    }
+    const curSaved=curSavedRaw<size?curSavedRaw:0
+    let reusedComplete=false
+    let copyPartialFrom=null
+    let copyPartialSize=0
+    if (hasCacheDir) {
+      const cached=path.join(cacheDir,name+'.tmp')
+      if (exists(cached)) {
+        try {
+          predownload.ensureSafePath(root,cached)
+          const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
+          if (cstat && cstat.isFile()) {
+            if (cstat.size===size && await valid(cached,item)) {
               mkdir(path.dirname(target))
-              fs.copyFileSync(cached,target)
+              try {
+                if (exists(target)) fs.unlinkSync(target)
+                fs.linkSync(cached,target)
+              } catch (_) {
+                fs.copyFileSync(cached,target)
+              }
+              verifiedBytes+=size
+              reusedComplete=true
+            } else if (cstat.size>0 && cstat.size<size && cstat.size>curSaved) {
+              copyPartialFrom=cached
+              copyPartialSize=cstat.size
             }
           }
-        }
-      } catch (_) {}
+        } catch (_) {}
+      }
     }
-    const saved=fs.statSync(target,{throwIfNoEntry:false})?.size||0
-    if (exists(target) && saved>=size) fs.unlinkSync(target)
-    required+=size-(saved<size?saved:0)
-    queue.push({name,item,target,size,received:0})
-    total+=size
+    if (reusedComplete) continue
+    if (copyPartialFrom) {
+      // Account for the full copy delta BEFORE copying so disk check stays accurate.
+      required+=copyPartialSize+(size-copyPartialSize)
+      pendingCopies.push({from:copyPartialFrom,to:target,size:copyPartialSize})
+      partialBytes+=copyPartialSize
+      queue.push({name,item,target,size,received:copyPartialSize})
+    } else {
+      if (exists(target) && curSavedRaw>=size) fs.unlinkSync(target)
+      required+=size-curSaved
+      partialBytes+=curSaved
+      queue.push({name,item,target,size,received:curSaved})
+    }
   }
   if (fs.statfsSync) {
     const disk=fs.statfsSync(root)
     if (disk.bavail*disk.bsize<required) throw Error('space')
   }
-  let next=0, received=0, failure
-  async function worker() {
-    while (!failure && next<queue.length) {
-      const task=queue[next++]
-      mkdir(path.dirname(task.target))
-      for (let attempt=0;attempt<4;attempt++) {
-        if (signal.aborted) throw Error('paused')
-        const url=secure(hosts[attempt%hosts.length])
-        url.pathname=(manifest.source+'/'+task.name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
-        try {
-          await download(url,task.target,task.size,signal,count=>{
-            received+=count-task.received
-            task.received=count
-            report('downloading',Math.min(100,Math.floor(received*100/(total||1))),received,total)
-          })
-          if (await valid(task.target,task.item)) break
-          fs.unlinkSync(task.target)
-          throw Error('checksum')
-        } catch (error) {
-          if (attempt===3 || error.code==='ENOSPC' || signal.aborted) throw error
-        }
-      }
-    }
+  // Write target identity only after stale partials from mismatched/legacy stages are removed.
+  write(targetFile,{id:job.id,version,basis,manifestHash})
+  for (const copy of pendingCopies) {
+    if (signal.aborted) throw Error('paused')
+    mkdir(path.dirname(copy.to))
+    fs.copyFileSync(copy.from,copy.to)
   }
-  await Promise.all(Array.from({length:Math.min(4,queue.length)},()=>worker().catch(e=>{failure=e})))
-  if (failure) throw failure
+  let received=verifiedBytes+partialBytes
+  const buildUrl=(host,name)=>{
+    const base=typeof api.requestFn==='function' ? new URL(host) : secure(host)
+    base.pathname=(manifest.source+'/'+name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
+    return base.href
+  }
+  const emitProgress=(state='downloading',force=false)=>{
+    const pct=total>0?Math.min(queue.length?99:100,Math.floor(received*100/total)):100
+    report(state,pct,Math.min(received,total),total,force)
+  }
+  const resetTask=task=>{
+    received=Math.max(0,received-task.received)
+    task.received=0
+  }
+  if (queue.length>0) {
+    emitProgress('downloading',true)
+    const requestFn=api.requestFn || core.defaultRequest
+    const allowInsecure=typeof api.requestFn==='function'
+    await core.runDownloadQueue({
+      tasks:queue,
+      hosts,
+      signal,
+      allowInsecure,
+      probeHost:api.probeHost || null,
+      probeUrlBuilder:host=>buildUrl(host,queue[0].name),
+      onAuthOrMissingRefresh:async ()=>{
+        const refreshedDomains=await core.retryMetadata(()=>api.domains(),signal)
+        const refreshedHosts=[...new Set([refreshedDomains?.primary_cdn,refreshedDomains?.back_up_cdn].filter(Boolean))]
+        if (refreshedHosts.length) hosts=refreshedHosts
+        const refreshedUrl=await core.retryMetadata(()=>api.manifestUrl({version,path:basis}),signal)
+        const nextManifestUrl=typeof api.requestFn==='function' ? refreshedUrl : secure(refreshedUrl).href
+        const refreshedManifest=await core.retryMetadata(()=>api.manifest(nextManifestUrl),signal)
+        if (refreshedManifest && typeof refreshedManifest.source==='string' &&
+            core.computeManifestHash(refreshedManifest.file)===manifestHash) {
+          manifest.source=refreshedManifest.source
+          return {hosts}
+        }
+        return refreshedHosts.length ? {hosts} : false
+      },
+      onStateChange:state=>emitProgress(state,true),
+      onTaskReset:resetTask,
+      downloadTask:async (task,host,sig)=>{
+        await core.downloadFileResilient({
+          url:buildUrl(host,task.name),
+          target:task.target,
+          size:task.size,
+          signal:sig,
+          requestFn,
+          idleTimeoutMs:api.idleTimeoutMs || 30000,
+          onReset:()=>resetTask(task),
+          onProgress:count=>{
+            const delta=count-task.received
+            received=Math.max(0,Math.min(total,received+delta))
+            task.received=count
+            emitProgress('downloading',false)
+          }
+        })
+      },
+      verifyTask:task=>valid(task.target,task.item),
+      retryBackoffMs:api.retryBackoffMs,
+      hostCooldownMs:api.hostCooldownMs,
+      offlineProbeDelaysMs:api.offlineProbeDelaysMs,
+      offlineBudgetMs:api.offlineBudgetMs
+    })
+  } else if (total>0) {
+    emitProgress('downloading',true)
+  }
   const previous=safe(root,manifestName)
   if (oldConfig && exists(previous)) {
     const old=read(previous)
@@ -276,7 +324,7 @@ async function install(job,api,report,signal) {
     }
   }
   if (signal.aborted) throw Error('paused')
-  report('installing',0)
+  report('installing',0,total,total,true)
   api.writeManifest(safe(stage,'new/'+manifestName),version,basis,job.id,manifest.file)
   api.writeConfig(safe(stage,'new/'+configName),{
     tag:job.id,name:game.game_start_exe_name,params:game.game_start_params||[],version,
@@ -284,35 +332,52 @@ async function install(job,api,report,signal) {
   })
   changes.push({name:manifestName},{name:configName})
   commit(root,stage,changes)
-  if (fs.readdirSync(stage).length===1) {
-    fs.unlinkSync(owner)
-    fs.rmdirSync(stage)
-  } else fs.renameSync(owner,idle)
-  try { predownload.clearObsoletePredownloadCaches(root,version) } catch (_) {}
+  // Post-commit cleanup is best-effort; never turn a committed install into a failure.
+  try {
+    if (exists(targetFile)) fs.unlinkSync(targetFile)
+  } catch (_) {}
+  try {
+    if (fs.readdirSync(stage).length===1) {
+      fs.unlinkSync(owner)
+      fs.rmdirSync(stage)
+    } else fs.renameSync(owner,idle)
+  } catch (_) {}
+  try { predownload.clearObsoletePredownloadCaches(root,version,job.id) } catch (_) {}
   return version
 }
 
 module.exports = async function run(file,output,api) {
   const job=read(file)
+  const runId=job.runId || ''
   const controller=new AbortController()
   const timer=setInterval(()=>{
     if (exists(file+'.pause')) controller.abort()
     try {process.kill(job.parent,0)} catch (e) {if(e.code==='ESRCH') controller.abort()}
   },250)
-  let last=0,phase=''
-  function report(state,percent,received,total) {
-    if (phase===state && Date.now()-last<250) return
-    phase=state
-    last=Date.now()
-    write(output,{state,percent,received,total})
+  const reporter=core.createProgressReporter(output,250,{runId})
+  let lastSnapshot={state:'checking',percent:0,received:0,total:0}
+  function report(state,percent,received,total,force=false) {
+    lastSnapshot={
+      state,
+      percent:percent!=null?percent:lastSnapshot.percent,
+      received:received!=null?received:lastSnapshot.received,
+      total:total!=null?total:lastSnapshot.total
+    }
+    reporter.report(lastSnapshot,force)
   }
   try {
     const version=await install(job,api,report,controller.signal)
-    write(output,{state:'done',version})
+    core.writeFinalResult(output,{state:'done',version,runId,seq:reporter.getSeq()+1})
   } catch (error) {
     let reason=String(error.message||error.code||'network')
     if (error.code==='ENOSPC') reason='space'
-    if (['EACCES','EPERM','EBUSY'].includes(error.code)) reason='access'
-    write(output,{state:controller.signal.aborted?'paused':'error',reason})
+    else if (['EACCES','EPERM','EBUSY'].includes(error.code)) reason='access'
+    else if (!['network','space','access','checksum','path','version','manifest','occupied','size','paused','unavailable'].includes(reason)) {
+      reason='network'
+    }
+    const finalPayload=controller.signal.aborted
+      ? {state:'paused',percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+      : {state:'error',reason,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+    core.writeFinalResult(output,finalPayload)
   } finally {clearInterval(timer)}
 }

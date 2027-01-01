@@ -1,8 +1,7 @@
 const crypto = require('crypto')
 const fs = require('fs')
-const https = require('https')
 const path = require('path')
-const {pipeline} = require('stream/promises')
+const core = require('./download-core')
 
 const PREDOWNLOAD_DIRECTORY = '.predownload'
 const STAGE_DIRECTORY = '.yostar-install'
@@ -14,10 +13,7 @@ const mkdir = dir => fs.mkdirSync(dir, {recursive: true})
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''))
 
 function writeJson(file, data) {
-  const tmp = file + '.new'
-  if (exists(tmp)) fs.unlinkSync(tmp)
-  fs.writeFileSync(tmp, JSON.stringify(data), {flag: 'wx'})
-  fs.renameSync(tmp, file)
+  core.writeCriticalJson(file, data)
 }
 
 function versionCompare(v1 = '', v2 = '') {
@@ -150,36 +146,30 @@ function ensureSafePath(root, destination) {
 }
 
 function secure(value) {
-  const url = new URL(value)
-  if (url.protocol !== 'https:' || url.username || url.password) throw Error('network')
-  return url
+  return core.secureUrl(value)
 }
 
 function defaultRequest(url, start, signal, redirects = 0) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(
-      secure(url),
-      {headers: start ? {Range: 'bytes=' + start + '-'} : {}, signal},
-      res => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 4) {
-          res.resume()
-          resolve(defaultRequest(new URL(res.headers.location, url), start, signal, redirects + 1))
-        } else {
-          resolve(res)
-        }
-      }
-    )
-    req.setTimeout(30000, () => req.destroy(Error('network')))
-    req.on('error', reject)
-  })
+  return core.defaultRequest(url, start, signal, redirects)
+}
+
+function monotonicMs() {
+  return Number(process.hrtime.bigint()) / 1e6
 }
 
 class TokenBucketLimiter {
   constructor(limitKb = 0) {
     this.rate = 0
     this.tokens = 0
-    this.lastRefill = Date.now()
+    this.lastRefill = monotonicMs()
+    this.waiters = new Set()
     this.setLimitKb(limitKb)
+  }
+
+  _wakeAll() {
+    for (const wake of [...this.waiters]) {
+      wake()
+    }
   }
 
   setLimitKb(limitKb) {
@@ -187,7 +177,8 @@ class TokenBucketLimiter {
     if (!Number.isFinite(n) || n <= 0) {
       this.rate = 0
       this.tokens = 0
-      this.lastRefill = Date.now()
+      this.lastRefill = monotonicMs()
+      this._wakeAll()
       return
     }
     const clamped = Math.max(1, Math.min(99999, Math.floor(n)))
@@ -195,33 +186,58 @@ class TokenBucketLimiter {
     if (nextRate !== this.rate) {
       this.rate = nextRate
       this.tokens = Math.min(this.tokens, nextRate)
-      this.lastRefill = Date.now()
+      this.lastRefill = monotonicMs()
+      this._wakeAll()
     }
+  }
+
+  _refill() {
+    const now = monotonicMs()
+    const elapsed = Math.max(0, now - this.lastRefill)
+    this.lastRefill = now
+    this.tokens = Math.min(this.rate, this.tokens + (elapsed / 1000) * this.rate)
   }
 
   async consume(bytes, signal) {
     if (!this.rate || bytes <= 0) return
-    while (true) {
+    let remaining = bytes
+    while (remaining > 0) {
       if (signal && signal.aborted) throw Error('paused')
-      const now = Date.now()
-      const elapsed = Math.max(0, now - this.lastRefill)
-      this.lastRefill = now
-      this.tokens = Math.min(this.rate, this.tokens + (elapsed / 1000) * this.rate)
-      if (this.tokens >= bytes) {
-        this.tokens -= bytes
-        return
+      if (!this.rate) return
+      this._refill()
+      if (this.tokens >= 1) {
+        const take = Math.min(remaining, this.tokens >= remaining ? remaining : Math.floor(this.tokens))
+        if (take > 0) {
+          this.tokens -= take
+          remaining -= take
+          if (remaining <= 0) return
+        }
       }
-      const need = bytes - this.tokens
-      const waitMs = Math.max(10, Math.min(250, Math.ceil((need / this.rate) * 1000)))
+      // Request at most 1 second of burst capacity at a time so low limits never deadlock on large chunks.
+      const stepNeed = Math.min(remaining, Math.max(1, Math.min(this.rate, 1024)))
+      const deficit = Math.max(1, stepNeed - this.tokens)
+      const waitMs = Math.max(10, Math.min(250, Math.ceil((deficit / this.rate) * 1000)))
       await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          if (signal) signal.removeEventListener('abort', onAbort)
-          resolve()
-        }, waitMs)
-        const onAbort = () => {
+        let settled = false
+        const cleanup = () => {
           clearTimeout(timer)
+          this.waiters.delete(wake)
+          if (signal) signal.removeEventListener('abort', onAbort)
+        }
+        const wake = () => {
+          if (settled) return
+          settled = true
+          cleanup()
+          resolve()
+        }
+        const onAbort = () => {
+          if (settled) return
+          settled = true
+          cleanup()
           reject(Error('paused'))
         }
+        const timer = setTimeout(wake, waitMs)
+        this.waiters.add(wake)
         if (signal) signal.addEventListener('abort', onAbort, {once: true})
       })
     }
@@ -253,7 +269,24 @@ async function reuseCachedFiles(gamePath, target, files, validFn) {
   return reused
 }
 
-function clearObsoletePredownloadCaches(gamePath, installedVersion) {
+function hasSymlinkDeep(dir) {
+  const stack = [dir]
+  while (stack.length > 0) {
+    const cur = stack.pop()
+    const stat = fs.lstatSync(cur, {throwIfNoEntry: false})
+    if (!stat) continue
+    if (stat.isSymbolicLink()) return true
+    if (stat.isDirectory()) {
+      for (const entry of fs.readdirSync(cur, {withFileTypes: true})) {
+        if (entry.isSymbolicLink()) return true
+        if (entry.isDirectory()) stack.push(path.join(cur, entry.name))
+      }
+    }
+  }
+  return false
+}
+
+function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGameId = null) {
   if (!/^\d+(?:\.\d+)*$/.test(String(installedVersion || ''))) return 0
   const resolvedRoot = path.resolve(gamePath)
   const preRoot = path.join(resolvedRoot, PREDOWNLOAD_DIRECTORY)
@@ -265,6 +298,18 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion) {
     const match = /^v-(\d+(?:\.\d+)*)-[a-f0-9]{16}$/.exec(entry.name)
     if (!match || versionCompare(match[1], installedVersion) > 0) continue
     const dir = ensureSafePath(resolvedRoot, path.join(preRoot, entry.name))
+    if (hasSymlinkDeep(dir)) continue
+    if (expectedGameId) {
+      const metaFile = path.join(dir, 'meta.json')
+      if (exists(metaFile)) {
+        try {
+          const meta = readJson(metaFile)
+          if (meta && meta.id && meta.id !== expectedGameId) continue
+        } catch (_) {
+          continue
+        }
+      }
+    }
     fs.rmSync(dir, {recursive: true, force: true})
     removed++
   }
@@ -313,41 +358,17 @@ async function computePlan(root, target, manifest, validFn) {
   }
 }
 
-async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress) {
-  let start = fs.statSync(target, {throwIfNoEntry: false})?.size || 0
-  if (start > size) {
-    fs.unlinkSync(target)
-    start = 0
-  }
-  if (start === size && exists(target)) return
-  mkdir(path.dirname(target))
-  if (!size) {
-    fs.writeFileSync(target, '')
-    onProgress(0)
-    return
-  }
-  const res = await requestFn(url, start, signal)
-  if (res.statusCode === 200) {
-    start = 0
-  } else if (res.statusCode !== 206 || !(res.headers['content-range'] || '').startsWith('bytes ' + start + '-')) {
-    res.destroy()
-    throw Error('network')
-  }
-  let received = start
-  onProgress(received)
-  const writer = fs.createWriteStream(target, {flags: start ? 'a' : 'w'})
-  const throttle = async function* (source) {
-    for await (const chunk of source) {
-      if (signal.aborted) throw Error('paused')
-      await limiter.consume(chunk.length, signal)
-      received += chunk.length
-      if (received > size) throw Error('size')
-      onProgress(received)
-      yield chunk
-    }
-  }
-  await pipeline(res, throttle, writer, {signal})
-  if (received !== size) throw Error('network')
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset) {
+  await core.downloadFileResilient({
+    url,
+    target,
+    size,
+    signal,
+    limiter,
+    requestFn,
+    onProgress,
+    onReset
+  })
 }
 
 async function execute(job, api, report, signal, limiter) {
@@ -360,12 +381,12 @@ async function execute(job, api, report, signal, limiter) {
   if (!localVersion) throw Error('path')
 
   report('checking', 0)
-  const formal = await api.game()
+  const formal = await core.retryMetadata(() => api.game(), signal)
   if (!formal || !formal.game_latest_version) throw Error('network')
   if (formal.game_lowest_version && versionCompare(localVersion, formal.game_lowest_version) < 0) {
     throw Error('unavailable')
   }
-  const preloadRaw = await api.preload()
+  const preloadRaw = await core.retryMetadata(() => api.preload(), signal)
   const target = parsePredownloadTarget(preloadRaw, formal.game_latest_version, job.descriptionUrl || '')
   if (!target || versionCompare(target.version, localVersion) <= 0) {
     throw Error('unavailable')
@@ -373,9 +394,12 @@ async function execute(job, api, report, signal, limiter) {
   if (job.version && target.version !== job.version) throw Error('unavailable')
   if (job.basis && target.basis !== job.basis) throw Error('unavailable')
 
-  const url = await api.manifestUrl({version: target.version, path: target.basis})
+  const url = await core.retryMetadata(() => api.manifestUrl({version: target.version, path: target.basis}), signal)
   if (!url) throw Error('manifest')
-  const rawManifest = await api.manifest(typeof api.requestFn === 'function' ? url : secure(url).href)
+  const rawManifest = await core.retryMetadata(
+    () => api.manifest(typeof api.requestFn === 'function' ? url : secure(url).href),
+    signal
+  )
   const manifest = validateManifest(rawManifest)
 
   const valid = async (file, item) => {
@@ -415,9 +439,18 @@ async function execute(job, api, report, signal, limiter) {
     if (disk.bavail * disk.bsize < plan.requiredSpace) throw Error('space')
   }
 
-  const domains = await api.domains()
-  const hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
+  const domains = await core.retryMetadata(() => api.domains(), signal)
+  let hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
   if (!hosts.length) throw Error('manifest')
+  const manifestHash = core.computeManifestHash(manifest.file)
+  try {
+    core.writeCriticalJson(path.join(path.dirname(plan.cacheDir), 'meta.json'), {
+      id: job.id || '',
+      version: target.version,
+      basis: target.basis,
+      manifestHash
+    })
+  } catch (_) {}
   const requestFn = api.requestFn || defaultRequest
 
   const queue = plan.needDownload.filter(entry => !entry.complete).map(entry => ({
@@ -428,50 +461,73 @@ async function execute(job, api, report, signal, limiter) {
 
   let received = plan.cachedBytes
   const total = plan.downloadSize
-  let next = 0
-  let failure = null
-
-  async function worker() {
-    while (!failure && next < queue.length) {
-      const task = queue[next++]
-      for (let attempt = 0; attempt < 4; attempt++) {
-        if (signal.aborted) throw Error('paused')
-        const host = hosts[attempt % hosts.length]
-        const base = typeof api.requestFn === 'function' ? new URL(host) : secure(host)
-        base.pathname = (manifest.source + '/' + task.name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
-        try {
-          await downloadFile(
-            base.href,
-            task.target,
-            task.size,
-            signal,
-            limiter,
-            requestFn,
-            count => {
-              received += count - task.received
-              task.received = count
-              const pct = Math.min(99, Math.floor((received * 100) / (total || 1)))
-              report('downloading', pct, received, total, target.version, target.basis)
-            }
-          )
-          if (await valid(task.target, task.item)) break
-          if (exists(task.target)) fs.unlinkSync(task.target)
-          received -= task.received
-          task.received = 0
-          throw Error('checksum')
-        } catch (error) {
-          if (attempt === 3 || error.code === 'ENOSPC' || error.message === 'paused' || signal.aborted) {
-            throw error
-          }
-        }
-      }
-    }
+  const buildUrl = (host, name) => {
+    const base = typeof api.requestFn === 'function' ? new URL(host) : secure(host)
+    base.pathname = (manifest.source + '/' + name).split('/').filter(Boolean).map(encodeURIComponent).join('/')
+    return base.href
+  }
+  const emitProgress = (state = 'downloading', force = false) => {
+    const pct = total > 0 ? Math.min(99, Math.floor((received * 100) / total)) : 99
+    report(state, pct, Math.min(received, total), total, target.version, target.basis, force)
+  }
+  const resetTask = task => {
+    received = Math.max(0, received - task.received)
+    task.received = 0
   }
 
-  await Promise.all(Array.from({length: Math.min(4, queue.length)}, () => worker().catch(err => {
-    if (!failure) failure = err
-  })))
-  if (failure) throw failure
+  emitProgress('downloading', true)
+
+  await core.runDownloadQueue({
+    tasks: queue,
+    hosts,
+    signal,
+    allowInsecure: typeof api.requestFn === 'function',
+    probeHost: api.probeHost || null,
+    probeUrlBuilder: host => buildUrl(host, queue[0].name),
+    onAuthOrMissingRefresh: async () => {
+      const refreshedDomains = await core.retryMetadata(() => api.domains(), signal)
+      const refreshedHosts = [...new Set([refreshedDomains?.primary_cdn, refreshedDomains?.back_up_cdn].filter(Boolean))]
+      if (refreshedHosts.length) hosts = refreshedHosts
+      const refreshedUrl = await core.retryMetadata(() => api.manifestUrl({version: target.version, path: target.basis}), signal)
+      if (refreshedUrl) {
+        const rawNext = await core.retryMetadata(
+          () => api.manifest(typeof api.requestFn === 'function' ? refreshedUrl : secure(refreshedUrl).href),
+          signal
+        )
+        const nextManifest = validateManifest(rawNext)
+        if (core.computeManifestHash(nextManifest.file) === manifestHash) {
+          manifest.source = nextManifest.source
+          return {hosts}
+        }
+      }
+      return refreshedHosts.length ? {hosts} : false
+    },
+    onStateChange: state => emitProgress(state, true),
+    onTaskReset: resetTask,
+    downloadTask: async (task, host, sig) => {
+      await downloadFile(
+        buildUrl(host, task.name),
+        task.target,
+        task.size,
+        sig,
+        limiter,
+        requestFn,
+        count => {
+          const delta = count - task.received
+          received = Math.max(0, Math.min(total, received + delta))
+          task.received = count
+          emitProgress('downloading', false)
+        },
+        () => resetTask(task)
+      )
+    },
+    verifyTask: task => valid(task.target, task.item),
+    retryBackoffMs: api.retryBackoffMs,
+    hostCooldownMs: api.hostCooldownMs,
+    offlineProbeDelaysMs: api.offlineProbeDelaysMs,
+    offlineBudgetMs: api.offlineBudgetMs
+  })
+
   if (signal.aborted) throw Error('paused')
 
   return {
@@ -507,11 +563,11 @@ async function run(file, output, api) {
     }
   }, 250)
 
-  let lastReport = 0
-  let lastPhase = ''
+  const runId = job.runId || ''
+  const reporter = core.createProgressReporter(output, 250, {runId})
   let lastState = {percent: 0, received: 0, total: 0, version: job.version || '', basis: job.basis || ''}
 
-  function report(state, percent, received, total, version, basis) {
+  function report(state, percent, received, total, version, basis, force = false) {
     lastState = {
       percent: percent != null ? percent : lastState.percent,
       received: received != null ? received : lastState.received,
@@ -520,31 +576,30 @@ async function run(file, output, api) {
       basis: basis || lastState.basis
     }
     if (job.mode === 'plan') return
-    if (lastPhase === state && Date.now() - lastReport < 250) return
-    lastPhase = state
-    lastReport = Date.now()
-    writeJson(output, {
+    reporter.report({
       state,
       percent: lastState.percent,
       received: lastState.received,
       total: lastState.total,
       version: lastState.version,
       basis: lastState.basis
-    })
+    }, force)
   }
 
   try {
     const result = await execute(job, api, report, controller.signal, limiter)
-    writeJson(output, result)
+    core.writeFinalResult(output, Object.assign({}, result, {runId, seq: reporter.getSeq() + 1}))
   } catch (error) {
     if (controller.signal.aborted || error.message === 'paused') {
-      writeJson(output, {
+      core.writeFinalResult(output, {
         state: 'paused',
         percent: lastState.percent,
         received: lastState.received,
         total: lastState.total,
         version: lastState.version,
-        basis: lastState.basis
+        basis: lastState.basis,
+        runId,
+        seq: reporter.getSeq() + 1
       })
     } else {
       let reason = String(error.message || error.code || 'network')
@@ -553,7 +608,14 @@ async function run(file, output, api) {
       else if (!['network', 'unavailable', 'files', 'path', 'manifest', 'checksum', 'size'].includes(reason)) {
         reason = 'files'
       }
-      writeJson(output, {state: 'error', reason, version: lastState.version, basis: lastState.basis})
+      core.writeFinalResult(output, {
+        state: 'error',
+        reason,
+        version: lastState.version,
+        basis: lastState.basis,
+        runId,
+        seq: reporter.getSeq() + 1
+      })
     }
   } finally {
     clearInterval(timer)

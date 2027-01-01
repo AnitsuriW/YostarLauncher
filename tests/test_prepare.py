@@ -111,7 +111,7 @@ class PrepareTest(unittest.TestCase):
             prepare.build('AZUPRO_JP')
 
         for expected in ('types-111.js', 'constant-222.js', 'config-333.js', 'cache-3462a023.js', 'helper-999.js',
-                         'display.js', 'install.js', 'predownload.js', 'index.js'):
+                         'display.js', 'download-core.js', 'install.js', 'predownload.js', 'index.js'):
             self.assertTrue((main_dir / expected).is_file(), f'Missing {expected}')
         for unwanted in ('logReport-600fb64e.js', 'worker-6e1e7816.js', 'index-8754e1a9.js', 'old-chunk.js'):
             self.assertFalse((main_dir / unwanted).exists(), f'Unexpected {unwanted}')

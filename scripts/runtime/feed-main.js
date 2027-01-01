@@ -75,9 +75,21 @@
   setTimeout(finish,18000)
   const selected=process.env.YOSTAR_VERSION_ONLY ? {game:routes.game} : routes
   let preloadRaw=null
+  let preloadFetchStatus='unavailable'
   const preloadPromise=Axios.get(routes.game,{params:{version_type:1},timeout:14000,maxRedirects:0,maxContentLength:3000000})
-    .then(reply=>{ if (reply?.code===200 && reply.data) preloadRaw=reply.data })
-    .catch(()=>{})
+    .then(reply=>{
+      if (reply?.code===200) {
+        if (reply.data) {
+          preloadRaw=reply.data
+          preloadFetchStatus='ok'
+        } else {
+          preloadFetchStatus='none'
+        }
+      } else {
+        preloadFetchStatus='unavailable'
+      }
+    })
+    .catch(()=>{ preloadFetchStatus='unavailable' })
   Promise.all([
     ...Object.entries(selected).map(async ([name,route])=>{
       try {
@@ -95,15 +107,26 @@
     }),
     preloadPromise
   ]).then(()=>{
-    if (preloadRaw && result.game?.game_latest_version) {
+    if (preloadFetchStatus==='ok' && preloadRaw && result.game?.game_latest_version) {
       try {
         const parsed=predownload.parsePredownloadTarget(
           preloadRaw,
           result.game.game_latest_version,
           result.base?.preload_desc || ''
         )
-        if (parsed) result.preload=parsed
-      } catch (_) {}
+        if (parsed) {
+          result.preload=parsed
+          result.status.preload='ok'
+        } else {
+          result.status.preload='none'
+        }
+      } catch (_) {
+        result.status.preload='invalid'
+      }
+    } else if (preloadFetchStatus==='ok' && !result.game?.game_latest_version) {
+      result.status.preload='unavailable'
+    } else {
+      result.status.preload=preloadFetchStatus
     }
     finish()
   })
