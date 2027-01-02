@@ -106,7 +106,7 @@ namespace YostarDesktop {
     public bool Pending {
         get {
             string stage=Path.Combine(Folder,".yostar-install");
-            if(File.Exists(Path.Combine(stage,"journal.json")))
+            if(File.Exists(Path.Combine(stage,"journal.json")) || File.Exists(Path.Combine(stage,"imports.json")))
                 return true;
             if(File.Exists(Path.Combine(stage,"committed.json")) || File.Exists(Path.Combine(stage,"pending-cleanup.json")))
                 return false;

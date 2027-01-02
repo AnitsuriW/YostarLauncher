@@ -190,6 +190,52 @@ function older(version, installed) {
   return false
 }
 
+// Only individually owned, complete files may leave the cache. The source is
+// always derived from metadata, never from an absolute path supplied by a log.
+function ownedSource(root,id,dir,name,owners) {
+  const metaFile=predownload.ensureSafePath(root,path.join(path.dirname(dir),'meta.json'))
+  const stat=fs.statSync(metaFile,{throwIfNoEntry:false})
+  if (!stat?.isFile()) return null
+  const stamp=[stat.ino,stat.ctimeMs,stat.size].join(':')
+  const cached=owners.get(dir)
+  const meta=cached?.stamp===stamp ? cached.meta : read(metaFile), key=name.toLowerCase()
+  owners.set(dir,{stamp,meta})
+  if (meta.id!==id || !meta.manifestHash || !predownload.validVersion(meta.version) ||
+      !meta.basis || predownload.getCacheDirectory(root,meta)!==dir ||
+      (meta.trustedPartials?.[key]!==meta.manifestHash && meta.cleanupOnly?.[key]!==meta.manifestHash)) return null
+  return meta
+}
+
+async function restoreImports(root,stage,job,api,committed) {
+  const log=safe(stage,'imports.json')
+  if (!exists(log)) return
+  const data=read(log)
+  if (data.schema!==1 || data.id!==job.id || data.root!==root || !data.runId ||
+      !Array.isArray(data.files) || !data.version || !data.basis || !data.manifestHash) throw Error('path')
+  if (committed && committed.id===data.id && committed.runId===data.runId &&
+      committed.version===data.version && committed.manifestHash===data.manifestHash) {
+    fs.unlinkSync(log)
+    return
+  }
+  const owners=new Map()
+  for (const file of data.files) {
+    const name=relative(file.name)
+    const dest=safe(stage,'new/'+name)
+    const stat=fs.lstatSync(dest,{bigint:true,throwIfNoEntry:false})
+    // An unexecuted intent or a copy fallback must not relocate an unrelated file.
+    if (!stat || String(stat.ino)!==file.ino || String(stat.dev)!==file.dev) continue
+    const dir=predownload.getCacheDirectory(root,file)
+    const src=predownload.ensureSafePath(root,path.join(dir,name+'.tmp'))
+    if (!stat.isFile() || stat.nlink!==1n || exists(src) ||
+        !ownedSource(root,job.id,dir,name,owners) || Number(stat.size)!==file.size ||
+        String(await api.hash(dest))!==file.hash) throw Error('cache_conflict')
+    predownload.ensureSafePath(root,src)
+    if (exists(src)) throw Error('cache_conflict')
+    move(dest,src)
+  }
+  fs.unlinkSync(log)
+}
+
 async function install(job,api,report,signal,session) {
   const root=path.resolve(job.folder)
   const stage=path.join(root,stageName)
@@ -220,8 +266,11 @@ async function install(job,api,report,signal,session) {
     if (exists(file) && read(file)?.id!==job.id) throw Error('path')
   }
   if (!exists(owner) && !exists(idle) && !exists(pendingCleanup) && !exists(lastReceipt)) throw Error('path')
+  const imports=safe(stage,'imports.json'),receipt=safe(stage,'committed.json')
+  const committed=exists(receipt)?read(receipt):exists(lastReceipt)?read(lastReceipt):null
   finishCommit(stage,job.id)
   rollback(root,stage,job.id)
+  await restoreImports(root,stage,job,api,committed)
   if (exists(pendingCleanup)) fs.unlinkSync(pendingCleanup)
   if (!exists(owner)) {
     if (exists(idle)) fs.renameSync(idle,owner)
@@ -233,6 +282,8 @@ async function install(job,api,report,signal,session) {
   const game=await core.retryMetadata(sig=>api.game(sig),signal)
   const version=game.game_latest_version
   const basis=game.game_latest_file_path
+  if ((job.expectedVersion && job.expectedVersion!==version) ||
+      (job.expectedBasis && job.expectedBasis!==basis)) throw Error('version')
   const exe=String(game.game_start_exe_name).replace(/\.exe$/i,'')+'.exe'
   if (!predownload.validFormal(game) || !basis ||
       (oldConfig && older(version,oldConfig.version)) || exe.toLowerCase()!==job.exe.toLowerCase() ||
@@ -291,6 +342,9 @@ async function install(job,api,report,signal,session) {
       cacheMetaMatches=cm.manifestHash===manifestHash
     }
   }
+  const intents=[],owners=new Map()
+  // Keep the copy path available on filesystems without stable file identifiers.
+  const stageDevice=fs.statSync(stage,{bigint:true}).dev
   const sources=predownload.releaseCaches(root,job.id,version,cacheDir)
   if (hasCacheDir) sources.unshift(cacheDir)
   const isCachePartialTrusted=relName=>{
@@ -347,8 +401,22 @@ async function install(job,api,report,signal,session) {
       }
     }
     if (sourceIndex<sources.length) {
-      required+=size
-      pendingCompleteCopies.push({name,item,sourceIndex,to:target,size})
+      const copy={name,item,sourceIndex,to:target,size}
+      if (job.moveCache && job.runId && !exists(target)) {
+        try {
+          const dir=sources[sourceIndex]
+          const source=predownload.ensureSafePath(root,path.join(dir,name+'.tmp'))
+          const stat=fs.lstatSync(source,{bigint:true})
+          const meta=ownedSource(root,job.id,dir,name,owners)
+          if (meta && stat.isFile() && stat.nlink===1n && stat.dev===stageDevice && stat.ino!==0n) {
+            copy.intent={name,size,hash:String(item.hash),version:meta.version,basis:meta.basis,
+              dev:String(stat.dev),ino:String(stat.ino)}
+            intents.push(copy.intent)
+          }
+        } catch (_) { /* A read-only copy needs no deletion authority. */ }
+      }
+      if (!copy.intent) required+=size
+      pendingCompleteCopies.push(copy)
       verifiedBytes+=size
       continue
     }
@@ -366,9 +434,39 @@ async function install(job,api,report,signal,session) {
       queue.push({name,item,target,size,received:curSaved})
     }
   }
+  const budget=session.budget={requiredSpace:required,reuseBytes:verifiedBytes+partialBytes+
+    pendingCopies.reduce((n,c)=>n+c.partialStat.size-c.task.received,0),movedBytes:0}
+  budget.downloadSize=total-budget.reuseBytes
   const space=await core.reserveSpace(session,root,required,signal)
+  const record={schema:1,id:job.id,root,runId:job.runId,version,basis,manifestHash,files:intents}
+  if (intents.length) core.writeCriticalJson(imports,record,5,true)
+  if (pendingCompleteCopies.length || pendingCopies.length) report('importing',0,0,total,true,session.networkBytes,0,budget)
   for (const copy of pendingCompleteCopies) {
     if (signal.aborted) throw Error('paused')
+    if (copy.intent) {
+      const dir=sources[copy.sourceIndex]
+      const from=predownload.ensureSafePath(root,path.join(dir,copy.name+'.tmp'))
+      let moved=false
+      try {
+        const stat=fs.lstatSync(from,{bigint:true})
+        if (stat.isFile() && stat.nlink===1n && String(stat.ino)===copy.intent.ino &&
+            String(stat.dev)===copy.intent.dev && !exists(copy.to) && ownedSource(root,job.id,dir,copy.name,owners)) {
+          move(from,copy.to)
+          moved=true
+        }
+      } catch (error) {
+        if (!['ENOENT','EBUSY','EPERM','EACCES','EXDEV','ENOTSUP'].includes(error.code)) throw error
+      }
+      if (moved) {
+        if (!await valid(copy.to,copy.item)) throw Error('checksum')
+        copy.intent.imported=true
+        budget.movedBytes+=copy.size
+        continue
+      }
+      // A failed rename cannot consume space that another game reserved.
+      budget.requiredSpace+=copy.size
+      await space.check(signal,copy.size)
+    }
     let ok=false
     for (const dir of sources.slice(copy.sourceIndex)) {
       if (signal.aborted) throw Error('paused')
@@ -407,6 +505,9 @@ async function install(job,api,report,signal,session) {
     }
     space.written(task.received)
   }
+  if (intents.length) core.writeCriticalJson(imports,record,5,true)
+  budget.reuseBytes=verifiedBytes+partialBytes
+  budget.downloadSize=total-budget.reuseBytes
   // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
   write(targetFile,{id:job.id,version,basis,manifestHash})
   let received=verifiedBytes+partialBytes
@@ -417,7 +518,7 @@ async function install(job,api,report,signal,session) {
   }
   const emitProgress=(state='downloading',force=false,retryAt=0)=>{
     const pct=total>0?Math.min(queue.length?99:100,Math.floor(received*100/total)):100
-    report(state,pct,Math.min(received,total),total,force,session.networkBytes,retryAt)
+    report(state,pct,Math.min(received,total),total,force,session.networkBytes,retryAt,budget)
   }
   const resetTask=task=>{
     received=Math.max(0,received-task.received)
@@ -515,6 +616,7 @@ async function install(job,api,report,signal,session) {
   })
   changes.push({name:manifestName},{name:configName})
   commit(root,stage,changes,{id:job.id,version,basis,manifestHash,runId:job.runId||''})
+  if (intents.length) try { fs.unlinkSync(imports) } catch (_) {}
   // Post-commit cleanup is best-effort; never turn a committed install into a failure.
   try {
     if (exists(targetFile)) fs.unlinkSync(targetFile)
@@ -529,7 +631,7 @@ async function install(job,api,report,signal,session) {
   }
   // If transaction recovery is still pending the desktop will revisit these caches later.
   try {
-    if (!exists(safe(stage,'committed.json')) && !exists(pendingCleanup))
+    if (!exists(imports) && !exists(safe(stage,'committed.json')) && !exists(pendingCleanup))
       predownload.clearObsoletePredownloadCaches(root,version,job.id)
   } catch (_) { /* the desktop rechecks after receipt validation and on startup */ }
   return version
@@ -545,9 +647,9 @@ module.exports = async function run(file,output,api) {
   },250)
   const reporter=core.createProgressReporter(output,250,{runId,protocol:job.protocol})
   let lastSnapshot={state:'checking',percent:0,received:0,total:0}
-  function report(state,percent,received,total,force=false,networkBytes=0,retryAt=0) {
+  function report(state,percent,received,total,force=false,networkBytes=0,retryAt=0,budget=null) {
     lastSnapshot={
-      networkBytes,retryAt,
+      ...budget,networkBytes,retryAt,
       state,
       percent:percent!=null?percent:lastSnapshot.percent,
       received:received!=null?received:lastSnapshot.received,
@@ -557,7 +659,10 @@ module.exports = async function run(file,output,api) {
   }
   let finalPayload=null
   try {
-    const version=await core.withManifestReplan(session=>install(job,api,report,controller.signal,session),controller,job,file)
+    const version=await core.withManifestReplan(async session=>{
+      try { return await install(job,api,report,controller.signal,session) }
+      finally { Object.assign(lastSnapshot,session.budget,{networkBytes:session.networkBytes}) }
+    },controller,job,file)
     finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
     const {reason,detail}=core.failureDetails(error,lastSnapshot.state)
@@ -568,6 +673,8 @@ module.exports = async function run(file,output,api) {
     clearInterval(timer)
     reporter.stop()
   }
+  for (const key of ['networkBytes','requiredSpace','movedBytes','reuseBytes','downloadSize'])
+    if (lastSnapshot[key]!=null) finalPayload[key]=lastSnapshot[key]
   finalPayload.protocol=job.protocol
   finalPayload.progressWarning=reporter.diagnostics()
   // Never rewrite a succeeded outcome into an error just because writing the receipt failed.

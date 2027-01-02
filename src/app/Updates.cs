@@ -18,7 +18,14 @@ namespace YostarDesktop {
     public string state,reason,version,basis,filePath,runId,detail,progressWarning;
     public int percent,appliedLimitKb,protocol;
     public long seq,appliedLimitSeq,retryAt;
-    public long? received,total,networkBytes;
+    public long? received,total,networkBytes,requiredSpace,reuseBytes,downloadSize,movedBytes;
+    public string Budget {
+        get {
+            if(!requiredSpace.HasValue)return "";
+            return L.F("预计下载 {0} · 可复用 {1} · 额外空间 {2}","ダウンロード {0} · 再利用 {1} · 追加容量 {2}",
+                "Download {0} · Reuse {1} · Extra space {2}",FormatBytes(downloadSize??0),FormatBytes(reuseBytes??0),FormatBytes(requiredSpace.Value));
+        }
+    }
     public Dictionary<string,string> status;
     public bool IsLauncherInstaller;
     public bool exhausted;
@@ -60,6 +67,7 @@ namespace YostarDesktop {
                         return L.F("将在 {0} 重试","{0} に再試行","Retry at {0}",local);
                     }
                     return L.T("等待网络恢复","ネットワーク回復待ち","Waiting for Network");
+                case "importing":return L.T("导入预下载资源","事前ダウンロードを適用中","Importing pre-download");
                 case "checking":return L.T("校验文件中","ファイル確認中","Checking Files");
                 case "installing":return L.T("正在安装","インストール中","Installing");
                 case "pausing":return L.T("正在暂停","一時停止中","Pausing");
@@ -102,6 +110,7 @@ namespace YostarDesktop {
     public string Label {
         get {
             switch(state){
+                case "importing":return L.T("导入预下载资源","事前ダウンロードを適用中","Importing pre-download");
                 case "checking":return L.F("检查文件 {0}%","ファイル確認中 {0}%","Checking {0}%",percent);
                 case "verifying":return L.T("校验文件中","検証中","Verifying");
                 case "downloading":return L.F("下载中 {0}%","ダウンロード中 {0}%","Downloading {0}%",percent);
@@ -321,7 +330,7 @@ namespace YostarDesktop {
         if(!String.IsNullOrEmpty(result.progressWarning))
             DownloadDiagnostics.Write(kind,gameId,runId,"warn","progress_write_failed",result.progressWarning);
         DownloadDiagnostics.Write(kind,gameId,runId,result.state??"error",result.reason,
-            "exit="+exitCode+(String.IsNullOrEmpty(result.detail)?"":" "+result.detail));
+            "exit="+exitCode+" network="+result.networkBytes+" reuse="+result.reuseBytes+" moved="+result.movedBytes+" extra="+result.requiredSpace+(String.IsNullOrEmpty(result.detail)?"":" "+result.detail));
     }
     static bool IsTerminalState(string state){
         return state=="done" || state=="paused" || state=="error";
@@ -386,6 +395,7 @@ namespace YostarDesktop {
         if(String.IsNullOrEmpty(expectedRunId))return;
         try{
             string stage=Path.Combine(g.Folder,".yostar-install");
+            if(File.Exists(Path.Combine(stage,"imports.json")))return;
             string recPath=Path.Combine(stage,"last-receipt.json");
             if(!File.Exists(recPath))return;
             var rec=Read<InstallReceipt>(recPath);
@@ -629,6 +639,8 @@ namespace YostarDesktop {
             start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
             coordinator=new DownloadCoordinator(runId,false,g.Folder);
             Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,protocol=DownloadCoordinator.Protocol,
+                expectedVersion=g.Current.game.game_latest_version,expectedBasis=g.Current.game.game_latest_file_path,
+                moveCache=Environment.GetEnvironmentVariable("YOSTAR_COPY_CACHE_ONLY")!="1",
                 retryRun=g.ExhaustedInstallRun,parent=Process.GetCurrentProcess().Id});
             g.Transfer=new Transfer{PauseFile=pause,runId=runId};
             var watch=Stopwatch.StartNew();

@@ -1594,6 +1594,32 @@ assert.equal((await run(install)).state,'done');
 assert.equal(read(path.join(stage,'committed.json')).runId,job.runId);
 """)
 
+    def test_move_import_recovers_after_interrupted_rename(self):
+        self.exercise("""
+job.moveCache=true;
+fs.mkdirSync(cache,{recursive:true});
+const source=path.join(cache,job.exe+'.tmp');
+save(path.join(cache,'..','meta.json'),{...target,id:job.id,manifestHash:'old',trustedPartials:{'game.exe':'old'}});
+fs.writeFileSync(source,'0123456789');
+const rename=fs.renameSync;
+fs.renameSync=(src,dst)=>{
+  rename(src,dst);
+  if(src===source) throw Error('interrupted');
+};
+assert.equal((await run(install)).state,'error');
+assert(fs.existsSync(path.join(stage,'imports.json')));
+fs.renameSync=rename;
+const game=api.game;
+api.game=async()=>{assert(fs.existsSync(source));return game();};
+const done=await run(install);
+assert.equal(done.state,'done');
+assert.equal(done.movedBytes,10);
+assert.equal(done.requiredSpace,0);
+assert.equal(done.networkBytes,0);
+assert(!fs.existsSync(path.join(stage,'imports.json')));
+assert.equal(fs.readFileSync(path.join(root,job.exe),'utf8'),'0123456789');
+""")
+
     def test_cross_release_only_reuses_verified_complete_files(self):
         self.exercise("""
 function candidate(version,basis,bytes,id=job.id){

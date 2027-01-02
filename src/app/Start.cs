@@ -1311,6 +1311,8 @@ namespace YostarDesktop {
             : (t.state=="paused"?L.T("点击继续","クリックで再開","Click to resume"):"");
         Text("DownloadPercent").Text=t.percent+"%";
         Text("DownloadSize").Text=t.SizeText;
+        Get<Border>("DownloadCard").ToolTip=t.requiredSpace.HasValue?t.Budget+" · "+
+            L.F("当前可用 {0}","空き容量 {0}","Available {0}",Transfer.FormatBytes(Store.GetDriveAvailableSpace(active.Folder)??0)):null;
         var track=Get<Border>("DownloadTrack");
         double trackW=track.ActualWidth>0?track.ActualWidth:274.0;
         Get<Border>("DownloadFill").Width=Math.Round(trackW*t.Ratio,1);
@@ -1575,7 +1577,13 @@ namespace YostarDesktop {
                 if(installed==null || installed.version!=result.version)Warn(L.T("安装检查失败，请重新选择游戏目录。","インストール確認に失敗しました。ゲームフォルダを再選択してください。","Installation check failed. Please re-select the game folder."));
                 else {g.Current.game.game_latest_version=result.version;g.GameChecked=true;CheckInstalledCache(g,result.runId??"");Refresh(g);}
             } else if(result.state!="paused" && !closing){
-                installErrors[g]=Tuple.Create(folder,g.Current.game.game_latest_version,Store.InstallError(result.reason));
+                string message=Store.InstallError(result.reason);
+                if(result.reason=="space" && result.requiredSpace.HasValue){
+                    long free=Store.GetDriveAvailableSpace(folder)??0;
+                    message+="\n"+result.Budget+"\n"+L.F("当前可用 {0} · 至少还需 {1}","空き容量 {0} · 不足 {1}",
+                        "Available {0} · Short by at least {1}",Transfer.FormatBytes(free),Transfer.FormatBytes(Math.Max(0,result.requiredSpace.Value-free)));
+                }
+                installErrors[g]=Tuple.Create(folder,g.Current.game.game_latest_version,message);
                 noticeTimer.Start();
             }
         }catch(Exception error){if(!closing)Warn(error.Message);}
