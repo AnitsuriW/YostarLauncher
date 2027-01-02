@@ -12,6 +12,24 @@ using System.Web.Script.Serialization;
 using System.Windows.Media.Imaging;
 
 namespace YostarDesktop {
+ // Time is supplied by the window's monotonic clock, in seconds.
+ internal sealed class VersionSchedule {
+    internal long LastFormal=-1,LastPreload=-1,Retry,LimitedUntil;
+    internal int FormalFailures,PreloadFailures;
+    internal bool Pending,Full,Light;
+    internal bool Due(long now,bool focus){
+        return now>=LimitedUntil && now>=Retry && (Pending || LastFormal<0 ||
+            now-LastFormal >= (focus?120:600) || LastPreload<0 || now-LastPreload >= (focus?120:600));
+    }
+    internal void Complete(long now,bool game,bool preload,int retryAfter){
+        if(game)LastFormal=now;
+        if(preload)LastPreload=now;
+        FormalFailures=game?0:Math.Min(4,FormalFailures+1);
+        PreloadFailures=preload?0:Math.Min(4,PreloadFailures+1);
+        LimitedUntil=Math.Max(LimitedUntil,now+retryAfter);
+        Retry=now+new[]{0,60,180,300,600}[Math.Max(FormalFailures,PreloadFailures)];
+    }
+ }
  public sealed class Game {
     public string id, accountKey, name, jp, en, site, news, cdn, launcherFeed, payment, exe, process;
     public string PaymentUrl {
@@ -106,6 +124,9 @@ namespace YostarDesktop {
     public bool HasProvider {get{return HasOfficialLauncher && File.Exists(ProviderExe) && File.Exists(ProviderPackageFile);}}
     public bool PendingLauncher {get{return LastTransfer!=null && LastTransfer.IsLauncherInstaller && LastTransfer.state=="paused";}}
     public bool Busy,Uninstalling;
+    internal readonly VersionSchedule Schedule=new VersionSchedule();
+    internal bool PreloadChecked,VersionChanged;
+    internal int RetryAfter;
     public DateTime Checked;
     public bool LauncherRunning() {
         var found=Process.GetProcessesByName(id+"_Gamelauncher");
@@ -214,6 +235,7 @@ namespace YostarDesktop {
     public Social social;
     public VersionData game;
     public PreloadData preload;
+    public int retryAfter;
     public Dictionary<string,string> status;
     public void MergeDefaults(Content old) {
         @base=@base??old.@base;news=news??old.news;social=social??old.social;game=game??old.game;
@@ -352,12 +374,16 @@ namespace YostarDesktop {
             }
         });
     }
-    public static async Task Refresh(Game g,bool versionsOnly,Action versionChanged) {
+    public static async Task Refresh(Game g,bool versionsOnly,Action versionChanged,bool light,Func<bool> current) {
         Content value=await Fetch(g,versionsOnly);
-        if(value!=null && value.status!=null && value.status.ContainsKey("startup") && g.HasOfficialLauncher){
+        if(!light && current() && value!=null && value.status!=null && value.status.ContainsKey("startup") && g.HasOfficialLauncher){
             if(await PrepareProviderAsync(g,true))value=await Fetch(g,versionsOnly);
         }
+        if(!current())return;
+        g.RetryAfter=value==null?0:value.retryAfter;
         var installed=g.Inspect(g.Folder);
+        var previous=g.Current.game;
+        var oldTarget=g.Current.preload;
         g.GameChecked=value!=null && (g.Current.game??new VersionData()).Accepts(value.game,installed==null?null:installed.version);
         if(g.GameChecked==true){
             g.Current.game=value.game;
@@ -368,7 +394,11 @@ namespace YostarDesktop {
             if(g.Current.preload!=null && !Newer(g.Current.preload.version,value.game.game_latest_version))
                 g.Current.preload=null;
             value.preload=g.Current.preload;
-            Save(g.LocalFile,g.Current);
+            g.PreloadChecked=preloadStatus=="none" || (preloadStatus=="ok" && value.preload!=null);
+            g.VersionChanged=previous==null || previous.game_latest_version!=value.game.game_latest_version ||
+                previous.game_lowest_version!=value.game.game_lowest_version || previous.game_latest_file_path!=value.game.game_latest_file_path ||
+                (oldTarget==null ? value.preload!=null : !PredownloadStore.IsSameTarget(value.preload,oldTarget.version,oldTarget.basis));
+            if(!light || g.VersionChanged)Save(g.LocalFile,g.Current);
         } else if(value!=null){
             value.game=null;
         }
@@ -391,6 +421,7 @@ namespace YostarDesktop {
             .Concat(new[]{g.WallpaperUrl(value.@base)}).Where(u=>u!=null).Distinct().ToList();
         var results=await Task.WhenAll(urls.Select(Download));
         complete &= await g.CacheNewsPictures(value.news);
+        if(!current())return;
         Save(g.LocalFile,value);
         g.Current=value;
         g.Status=complete && results.All(ok=>ok)

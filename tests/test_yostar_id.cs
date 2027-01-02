@@ -209,6 +209,14 @@ namespace YostarDesktop {
     }
 
     static void CheckPredownloadStateAndCache(){
+        var schedule=new VersionSchedule();
+        schedule.Complete(0,true,true,0);
+        if(schedule.Due(119,true) || !schedule.Due(120,true) || schedule.Due(599,false) || !schedule.Due(600,false))
+            throw new Exception("Version detection deadline mismatch");
+        schedule.Complete(600,true,false,0);
+        schedule.Complete(660,true,false,200);
+        if(schedule.Due(859,true) || !schedule.Due(860,false) || schedule.FormalFailures!=0)
+            throw new Exception("Version backoff mismatch");
         var release=new VersionData{game_latest_version="1.10",game_lowest_version="1.9"};
         if(!Store.Newer("1.10","1.9") || Store.Newer("1.1.0","1.1") ||
            release.Accepts(new VersionData{game_latest_version="1.9"},"1.9") ||

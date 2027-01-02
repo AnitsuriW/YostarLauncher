@@ -577,6 +577,17 @@ namespace YostarDesktop {
         };
         minimize.Click+=(s,e)=>{Store.Config.minimize=minimize.IsChecked==true;Save();};
         slide.Tick+=(s,e)=>{if(!Get<Grid>("BannerBox").IsMouseOver)ShowBanner(page+1);};
+        if(!check){
+            versionTimer.Tick+=(s,e)=>PollVersions(false);
+            versionTimer.Start();
+            Microsoft.Win32.SystemEvents.PowerModeChanged+=PowerChanged;
+            System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged+=ConnectivityChanged;
+            window.Closed+=(s,e)=>{
+                versionTimer.Stop();
+                Microsoft.Win32.SystemEvents.PowerModeChanged-=PowerChanged;
+                System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged-=ConnectivityChanged;
+            };
+        }
         running.Interval=TimeSpan.FromSeconds(6);running.Tick+=(s,e)=>PlayState();
         noticeTimer.Tick+=(s,e)=>ShowDownloadNotice();
         window.Activated+=(s,e)=>{
@@ -586,8 +597,7 @@ namespace YostarDesktop {
             ApplyIcon(DarkSystem());
             if(active!=null){
                 PlayState();
-                if(!check && Store.Config.online && active.HasOfficialLauncher && !active.HasProvider && !active.Busy && !active.Installing)
-                    Refresh(active);
+                PollVersions(true);
             }
         };
         window.Deactivated+=(s,e)=>{
@@ -599,7 +609,7 @@ namespace YostarDesktop {
             if(min!=windowMinimized){
                 windowMinimized=min;
                 DownloadDiagnostics.Write("ui",active!=null?active.id:"","",min?"minimized":"restored","","");
-                if(!min && active!=null)PlayState();
+                if(!min && active!=null){PlayState();PollVersions(true);}
             }
         };
         window.Closing+=(s,e)=>{
@@ -744,8 +754,11 @@ namespace YostarDesktop {
             if(IsOpen("AccountMenu") || (stellaGachaMode && stellaFromDirect))CloseAccount();
             else if(section!=AccountSection.Identity)LoadSection(section);
         }
-        if(!check && DateTime.UtcNow-g.Checked>TimeSpan.FromMinutes(10))
-            window.Dispatcher.InvokeAsync(()=>Refresh(g));
+        if(!check)window.Dispatcher.InvokeAsync(()=>{
+            if(active!=g || closing)return;
+            if(g.Checked==DateTime.MinValue || DateTime.UtcNow-g.Checked>TimeSpan.FromMinutes(10))Refresh(g);
+            else PollVersions(true);
+        });
     }
     void Status() {
         var config=active.Inspect(active.Folder);
@@ -938,27 +951,94 @@ namespace YostarDesktop {
             RefreshAboutUpdateState(L.F("发现新版本 {0}","新バージョン {0}","Update {0} available",pendingAppUpdate.version),true);
         }
     }
+    readonly DispatcherTimer versionTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(15)};
+    readonly Stopwatch versionClock=Stopwatch.StartNew();
+    bool disconnected;
+    long NowSeconds {get{return versionClock.ElapsedMilliseconds/1000;}}
+    void PowerChanged(object sender,Microsoft.Win32.PowerModeChangedEventArgs e){
+        if(e.Mode==Microsoft.Win32.PowerModes.Resume)window.Dispatcher.InvokeAsync(()=>PollVersions(true));
+    }
+    void ConnectivityChanged(object sender,System.Net.NetworkInformation.NetworkAvailabilityEventArgs e){
+        window.Dispatcher.InvokeAsync(()=>{
+            bool recovered=disconnected && e.IsAvailable;
+            disconnected=!e.IsAvailable;
+            if(recovered && active!=null){
+                active.Schedule.Pending=true;
+                active.Schedule.Retry=0;
+                PollVersions(true);
+            }
+        });
+    }
+    static bool RefreshBlocked(Game g){
+        return g.HasActiveWriter || g.PreparingInstall || g.Uninstalling || g.Predownload.Preparing ||
+            g.Predownload.PlanCalculating || g.Predownload.DialogPlans>0;
+    }
+    async void PollVersions(bool focus){
+        var g=active;
+        if(check || closing || disconnected || g==null || !window.IsVisible || windowMinimized ||
+           !Store.Config.online || g.Busy || g.Schedule.LimitedUntil>NowSeconds)return;
+        var schedule=g.Schedule;
+        if(schedule.Full && !RefreshBlocked(g)){Refresh(g);return;}
+        if(!schedule.Due(NowSeconds,focus))return;
+        if(RefreshBlocked(g)){schedule.Pending=true;return;}
+        if(g.Inspect(g.Folder)==null || !g.HasProvider){
+            schedule.Retry=NowSeconds+600;
+            return;
+        }
+        await RefreshCore(g,true,true);
+    }
     async void Refresh(Game g) {await RefreshCore(g,false);}
-    async Task RefreshCore(Game g,bool versionsOnly) {
-        if(check||g.Busy||g.Installing||!Store.Config.online||closing)return;
-        g.Busy=true;g.GameChecked=null;
-        var launcher=Store.CheckLauncher(g);
-        if(active==g){Status();PlayState();}
+    async Task RefreshCore(Game g,bool versionsOnly,bool light=false) {
+        if(check || !Store.Config.online || closing)return;
+        var schedule=g.Schedule;
+        if(g.Busy || RefreshBlocked(g) || disconnected || schedule.LimitedUntil>NowSeconds){
+            if(!versionsOnly && (!g.Busy || schedule.Light))schedule.Full=true;
+            return;
+        }
+        if(!versionsOnly)schedule.Full=false;
+        schedule.Light=light;
+        schedule.Pending=false;
+        g.Busy=true;
+        g.PreloadChecked=g.VersionChanged=false;
+        g.RetryAfter=0;
+        string folder=g.Folder;
+        var runtime=g.Predownload;
+        Func<bool> current=()=>!closing && Store.Config.online && folder==g.Folder && runtime==g.Predownload && !g.Uninstalling;
+        if(!light){g.GameChecked=null;if(active==g){Status();PlayState();}}
+        var previous=g.GameChecked;
+        long started=NowSeconds;
         try{
-            if(g.HasOfficialLauncher && !Store.IsProviderUpToDate(g) &&
-               (!await EnsureRuntimeAsync(g,false) || !await Store.PrepareProviderAsync(g,true) || !Store.IsProviderUpToDate(g)))
-                throw new InvalidOperationException(Store.InstallError("provider"));
-            await Store.Refresh(g,versionsOnly,()=>{if(active==g&&!closing)PlayState();});
+            if(!light){
+                var launcher=Store.CheckLauncher(g);
+                try{
+                    if(g.HasOfficialLauncher && !Store.IsProviderUpToDate(g) &&
+                       (!await EnsureRuntimeAsync(g,false) || !await Store.PrepareProviderAsync(g,true) || !Store.IsProviderUpToDate(g)))
+                        throw new InvalidOperationException(Store.InstallError("provider"));
+                }finally{await launcher;}
+            }
+            if(!current())return;
+            await Store.Refresh(g,versionsOnly,()=>{if(!light && active==g && current())PlayState();},light,current);
         }
-        catch(Exception){g.GameChecked=false;g.Status=L.T("官方内容暂不可用 · 显示缓存","公式コンテンツは一時利用不可 · キャッシュを表示","Official content temporarily unavailable · Showing cache");}
-        await launcher;
-        g.Busy=false;
+        catch(Exception){
+            g.GameChecked=false;
+            g.Status=L.T("官方内容暂不可用 · 显示缓存","公式コンテンツは一時利用不可 · キャッシュを表示","Official content temporarily unavailable · Showing cache");
+        }finally{
+            g.Busy=false;
+            schedule.Light=false;
+        }
+        if(!current())return;
+        schedule.Complete(NowSeconds,g.GameChecked==true,g.PreloadChecked,g.RetryAfter);
         if(!versionsOnly)g.Checked=DateTime.UtcNow;
-        if(!closing && g.GameChecked==true)SyncPredownloadStateAfterRefresh(g,versionsOnly);
-        if(active==g && !closing){
-            Paint();
-            if(versionsOnly && DateTime.UtcNow-g.Checked>TimeSpan.FromMinutes(10))Refresh(g);
+        bool changed=!light || g.VersionChanged || previous!=g.GameChecked;
+        if(g.GameChecked==true && changed && !RefreshBlocked(g))SyncPredownloadStateAfterRefresh(g,versionsOnly);
+        if(active==g){
+            if(!light)Paint();
+            else if(changed){Status();PlayState();UpdatePredownloadUi();}
+            if(schedule.Full && schedule.LimitedUntil<=NowSeconds && !RefreshBlocked(g))Refresh(g);
         }
+        if(changed || schedule.Retry>NowSeconds)
+            DownloadDiagnostics.Write("version",g.id,"",g.GameChecked==true?"info":"warn",light?"poll":"refresh",
+                "formal="+g.GameChecked+" preload="+g.PreloadChecked+" elapsed="+(NowSeconds-started)+" retry="+schedule.Retry);
     }
     void FitWallpaper(){
         var scene=Get<Grid>("Scene");
@@ -1496,6 +1576,7 @@ namespace YostarDesktop {
         }catch(Exception error){if(!closing)Warn(error.Message);}
         finally {
             g.PreparingInstall=false;
+            if(!closing && g.Schedule.Full)Refresh(g);
             if(active==g)Paint();
             if(closing && !games.Any(item=>item.HasActiveWriter))window.Close();
         }
@@ -1731,7 +1812,7 @@ namespace YostarDesktop {
                         Get<Grid>("InstallDialog").Visibility==Visibility.Visible ||
                         Get<Grid>("PredownloadDialog").Visibility==Visibility.Visible ||
                         Get<Grid>("AppDialog").Visibility==Visibility.Visible;
-            if(!check && !versionsOnly && !busyUi && active==g && !g.Installing && !g.Uninstalling &&
+            if(!check && !versionsOnly && !busyUi && !g.Running() && active==g && !g.Installing && !g.Uninstalling &&
                PredownloadStore.ShouldAutoPrompt(rec,g.Folder,target.version,target.basis,localVer,lowest,g.Predownload.AutoPromptedKey)){
                 g.Predownload.AutoPromptedKey=PredownloadStore.TargetKey(target.version,target.basis);
                 OpenPredownloadDialogAsync(g);
@@ -2150,7 +2231,8 @@ namespace YostarDesktop {
             g.Predownload.ErrorReason="files";
         }finally{
             g.Predownload.Preparing=false;
-            if(active==g && !closing)UpdatePredownloadUi();
+            g.Schedule.Pending=true;
+            if(active==g && !closing){UpdatePredownloadUi();PollVersions(false);}
             if(closing && !games.Any(item=>item.HasActiveWriter))window.Close();
         }
     }
