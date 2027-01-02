@@ -1593,6 +1593,35 @@ const write=core.writeCriticalJson, seen=[];
 core.writeCriticalJson=(file,body,n,durable)=>{if(['journal.json','last-receipt.json'].includes(path.basename(file)))seen.push(durable);return write(file,body,n,durable)};assert.equal((await run(install)).state,'done');assert.deepEqual(seen,[true,true]);
 """)
 
+    def test_invalid_local_version_blocks_both_modes(self):
+        self.exercise(r"""
+save(cfg,{tag:job.id,version:'3-beta.0',name:job.exe}); const r=await run(install); assert.equal(r.reason,'version');assert.equal((await run(pre,{...job,mode:'plan'})).reason,'version');assert(!fs.existsSync(stage));
+""")
+
+    def test_reauthorization_checks_minimum(self):
+        self.exercise(r"""
+const old=api.game;let n=0;api.game=async()=>({...await old(),game_lowest_version:++n>1?'3.0':'1.0'});const request=api.requestFn;let m=0;api.requestFn=async(...a)=>{if(++m===1)throw Object.assign(Error('network'),{httpStatus:403});return request(...a)};const result=await run(install,{...job,expectedVersion:'2.0',expectedBasis:'v2'});assert.equal(result.reason,'version');assert.equal(m,1);
+""")
+
+    def test_withdrawal_during_reauthorization(self):
+        self.exercise(r"""
+let calls=0,queries=0;
+const preload=api.preload;
+api.preload=async()=>++queries===1?preload():null;
+api.requestFn=async()=>{calls++;throw Object.assign(Error('network'),{httpStatus:403})};
+const r=await run(pre,{...job,mode:'download',version:'3.0',basis:'v3'});assert.equal(r.reason,'unavailable');assert.equal(calls,1);assert.equal(queries,2);
+""")
+
+    def test_optional_update_space_failure_preserves_play(self):
+        self.exercise(r"""
+const cfg2=path.join(root,'game-launcher-config.json');fs.writeFileSync(path.join(root,job.exe),'older');const req=api.game;api.game=async()=>({...await req(),game_lowest_version:'1.0'});fs.statfsSync=()=>({bavail:1,bsize:1});const r=await run(install); assert.equal(r.reason,'space');assert(!fs.existsSync(path.join(stage,'owner.json')));assert.equal(read(cfg).version,'1.0');
+""")
+
+    def test_preload_cannot_enter_pending_install(self):
+        self.exercise(r"""
+job.moveCache=true;const dir=pre.getCacheDirectory(root,{version:'1.8',basis:'old'});fs.mkdirSync(dir,{recursive:true});save(path.join(dir,'..','meta.json'),{version:'1.8',basis:'old',id:job.id,manifestHash:'old',trustedPartials:{'game.exe':'old'}});fs.writeFileSync(path.join(dir,job.exe+'.tmp'),'0123456789');const rename=fs.renameSync;fs.renameSync=(from,to)=>{rename(from,to);if(from.endsWith('.tmp') && from.startsWith(dir))throw Error('interrupted')};await run(install);fs.renameSync=rename;const p={...job,version:'3.0',basis:'v3'};const plan=await run(pre,{...p,mode:'plan'});const d=await run(pre,{...p,mode:'download',approved:plan});assert.equal(plan.reason,'cache_conflict');assert.equal(d.reason,'cache_conflict');
+""")
+
     def test_limiter_fifo_downshift_and_cancel(self):
         self.exercise("""
 const bucket=new pre.TokenBucketLimiter(64);

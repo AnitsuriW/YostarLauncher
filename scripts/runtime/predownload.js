@@ -420,21 +420,28 @@ async function execute(job, api, report, signal, limiter, session) {
   const localConfig = readJson(configFile)
   if (!job.id || localConfig?.tag !== job.id) throw Error('path')
   const localVersion = String(localConfig?.version || '').trim()
-  if (!localVersion) throw Error('path')
+  if (!validVersion(localVersion)) throw Error('version')
+  const stage=ensureSafePath(root,path.join(root,STAGE_DIRECTORY))
+  if (['journal','owner','imports','committed'].some(name=>exists(path.join(stage,name+'.json'))))
+    throw Error('cache_conflict')
 
   report('checking', 0)
-  const formal = await core.retryMetadata(sig => api.game(sig), signal)
-  if (!validFormal(formal)) throw Error('network')
-  if (formal.game_lowest_version && versionCompare(localVersion, formal.game_lowest_version) < 0) {
-    throw Error('unavailable')
+  const readTarget = async signal => {
+    const formal = await core.retryMetadata(sig => api.game(sig), signal)
+    if (!validFormal(formal)) throw Error('network')
+    if (formal.game_lowest_version && versionCompare(localVersion, formal.game_lowest_version) < 0) {
+      throw Error('unavailable')
+    }
+    const preloadRaw = await core.retryMetadata(sig => api.preload(sig), signal)
+    const target = parsePredownloadTarget(preloadRaw, formal.game_latest_version, job.descriptionUrl || '')
+    if (!target || versionCompare(target.version, localVersion) <= 0) {
+      throw Error('unavailable')
+    }
+    if (job.version && target.version !== job.version) throw Error('unavailable')
+    if (job.basis && target.basis !== job.basis) throw Error('unavailable')
+    return target
   }
-  const preloadRaw = await core.retryMetadata(sig => api.preload(sig), signal)
-  const target = parsePredownloadTarget(preloadRaw, formal.game_latest_version, job.descriptionUrl || '')
-  if (!target || versionCompare(target.version, localVersion) <= 0) {
-    throw Error('unavailable')
-  }
-  if (job.version && target.version !== job.version) throw Error('unavailable')
-  if (job.basis && target.basis !== job.basis) throw Error('unavailable')
+  const target = await readTarget(signal)
 
   if (session.nextManifest && (session.version !== target.version || session.basis !== target.basis)) throw Error('unavailable')
   Object.assign(session, {version:target.version, basis:target.basis})
@@ -645,6 +652,12 @@ async function execute(job, api, report, signal, limiter, session) {
     probeUrlBuilder: (host, i) => buildUrl(host, queue[i % queue.length].name),
     onAuthOrMissingRefresh: async (_err, refreshSignal) => {
       const sig = refreshSignal || signal
+      let latest
+      try { latest = await readTarget(sig) }
+      catch (error) { error.fatalLocal = true; throw error }
+      if (latest.version !== target.version || latest.basis !== target.basis)
+        throw Object.assign(Error('unavailable'), {fatalLocal:true})
+      unchanged()
       const refreshedDomains = await core.retryMetadata(() => api.domains(), sig)
       const refreshedHosts = [...new Set([refreshedDomains?.primary_cdn, refreshedDomains?.back_up_cdn].filter(Boolean))]
       const rawNext = await fetchManifest(sig)

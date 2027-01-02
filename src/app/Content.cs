@@ -118,6 +118,8 @@ namespace YostarDesktop {
     public string ExhaustedInstallRun;
     public PredownloadRuntime Predownload=new PredownloadRuntime();
     public bool HasActivePredownload {get{return Predownload!=null && Predownload.Active;}}
+    internal bool HasPlan {get{return Predownload.PlanCalculating || Predownload.DialogPlans>0;}}
+    internal bool MaintenanceBusy {get{return Sweeping || HasPlan;}}
     public bool HasActiveWriter {get{return Installing || LingeringInstall || HasActivePredownload;}}
     public bool Installing {get{return Transfer!=null;}}
     public bool Pending {get{return Store.InstallPending(this,Folder);}}
@@ -256,9 +258,9 @@ namespace YostarDesktop {
  public sealed class Base {public string launcher_background_img,preload_desc;}
  public sealed class VersionData {
     public string game_latest_version,game_lowest_version,game_latest_file_path,decompression_size;
-    public bool Required(string local){return Store.Newer(game_lowest_version,local);}
+    public bool Required(string local){return (local!=null && Store.VersionNumber(local)==null) || Store.Newer(game_lowest_version,local);}
     public bool Accepts(VersionData next,string local){
-        if(next==null || Store.VersionNumber(next.game_latest_version)==null ||
+        if(next==null || (local!=null && Store.VersionNumber(local)==null) || Store.VersionNumber(next.game_latest_version)==null ||
            Store.Newer(game_latest_version,next.game_latest_version) || Store.Newer(local,next.game_latest_version))return false;
         return String.IsNullOrEmpty(next.game_lowest_version) ||
             (Store.VersionNumber(next.game_lowest_version)!=null && !next.Required(next.game_latest_version));

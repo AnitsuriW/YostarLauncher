@@ -680,6 +680,7 @@ namespace YostarDesktop {
         }
     }
     public static async Task<Transfer> InstallGame(Game g,Action changed,Action onLingeringExited=null) {
+        if(g.LauncherRunning() || g.MaintenanceBusy)return new Transfer{state="error",reason="locked"};
         var dirLock=AcquireDirectoryLock(g.Folder);
         if(dirLock==null){
             DownloadDiagnostics.Write("formal",g.id,"","error","locked","directory lock busy");
@@ -874,6 +875,7 @@ namespace YostarDesktop {
         }
     }
     public static async Task<Transfer> RunPredownloadAsync(Game g,PreloadData target,PredownloadPlan approved,int speedLimitKb,Action changed,Action onLingeringExited=null,Action onStarted=null){
+        if(g.LauncherRunning() || g.MaintenanceBusy)return new Transfer{state="error",reason="locked"};
         var dirLock=AcquireDirectoryLock(g.Folder);
         if(dirLock==null){
             DownloadDiagnostics.Write("predownload",g.id,"","error","locked","directory lock busy");

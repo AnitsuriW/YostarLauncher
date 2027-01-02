@@ -225,6 +225,15 @@ namespace YostarDesktop {
             if(schedule.Due(now,false)){polls++;schedule.Complete(now,true,true,0);}
         if(polls!=48)throw new Exception("Unexpected eight-hour polling budget");
         var release=new VersionData{game_latest_version="1.10",game_lowest_version="1.9"};
+        var busyGame=new Game();
+        busyGame.Predownload.DialogPlans=1;
+        if(!busyGame.MaintenanceBusy)throw new Exception("Pending plan must block maintenance");
+        busyGame.Predownload.DialogPlans=0;
+        busyGame.Predownload.PlanCalculating=true;
+        if(!busyGame.MaintenanceBusy)throw new Exception("Restore plan not guarded");
+        busyGame.Predownload.PlanCalculating=false;
+        if(busyGame.MaintenanceBusy || release.Accepts(release,"3-beta.0") || !release.Required("invalid"))
+            throw new Exception("Invalid installation accepted");
         var stale=new VersionData{game_latest_version="9.0"};
         if(schedule.Accept(stale,release,"1.9") || !schedule.Accept(stale,release,"1.9") ||
            schedule.Accept(stale,release,"2.0") || schedule.Accept(stale,release,"2.0"))

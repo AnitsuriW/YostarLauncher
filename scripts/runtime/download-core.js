@@ -1055,7 +1055,7 @@ async function runDownloadQueue(options) {
         addressVersion++
         return true
       } catch (err) {
-        if (err && (err.message === 'manifest' || err.message === 'paused' || err.rateLimitExceeded)) throw err
+        if (err && (err.fatalLocal || err.message === 'occupied' || err.message === 'manifest' || err.message === 'paused' || err.rateLimitExceeded)) throw err
         return false
       } finally {
         authRefreshPromise = null
@@ -1274,7 +1274,7 @@ async function runDownloadQueue(options) {
   function isFatalError(error) {
     if (!error) return false
     if (signal && signal.aborted) return true
-    if (error.message === 'paused' || error.message === 'path' || error.message === 'manifest') return true
+    if (error.message === 'paused' || error.message === 'path' || error.message === 'occupied' || error.message === 'manifest') return true
     if (error.code === 'ENOSPC' || error.message === 'space') return true
     if (error.fatalLocal || TRANSIENT_FS_CODES.has(error.code) ||
         ['EIO','EROFS','ENOENT','ENOTDIR','EISDIR','EEXIST','EMFILE','ENFILE','EDQUOT'].includes(error.code)) return true

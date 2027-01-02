@@ -219,13 +219,13 @@ function commit(root,stage,changes,meta,expected,unchanged) {
   } catch (_) {}
 }
 
-function older(version, installed) {
-  const a=version.split('.').map(Number), b=String(installed).split('.').map(Number)
-  for (let i=0;i<4;i++) {
-    const diff=(a[i]||0)-(b[i]||0)
-    if (diff) return diff<0
-  }
-  return false
+function validateRelease(game,job,local) {
+  const exe=String(game.game_start_exe_name).replace(/\.exe$/i,'')+'.exe'
+  if (!predownload.validFormal(game) || typeof game.game_latest_file_path!=='string' || !game.game_latest_file_path.trim() ||
+      (local && (!predownload.validVersion(local.version) || predownload.versionCompare(game.game_latest_version,local.version)<0)) ||
+      exe.toLowerCase()!==job.exe.toLowerCase() || JSON.stringify(game.game_start_params||[])!==JSON.stringify(job.args))
+    throw Object.assign(Error('version'),{fatalLocal:true})
+  return exe
 }
 
 // Only individually owned, complete files may leave the cache. The source is
@@ -412,10 +412,7 @@ async function install(job,api,report,signal,session) {
   const basis=game.game_latest_file_path
   if ((job.expectedVersion && job.expectedVersion!==version) ||
       (job.expectedBasis && job.expectedBasis!==basis)) throw Error('version')
-  const exe=String(game.game_start_exe_name).replace(/\.exe$/i,'')+'.exe'
-  if (!predownload.validFormal(game) || !basis ||
-      (oldConfig && older(version,oldConfig.version)) || exe.toLowerCase()!==job.exe.toLowerCase() ||
-      JSON.stringify(game.game_start_params||[])!==JSON.stringify(job.args)) throw Error('version')
+  const exe=validateRelease(game,job,oldConfig)
   // A retry may resolve to a different release. Never reuse the previous manifest in that case.
   if (session.version!==version || session.basis!==basis) session.nextManifest=null
   Object.assign(session,{version,basis})
@@ -432,29 +429,6 @@ async function install(job,api,report,signal,session) {
   // Recover existing work first, but do not mark an idle game pending on a failed preflight.
   if (signal.aborted) throw Error('paused')
   unchanged()
-  if (!existing) {
-    const init=fs.mkdtempSync(stage+'.init-')
-    const marker=path.join(init,'owner.json')
-    try {
-      write(marker,job.id)
-      if (exists(stage)) throw Error('path')
-      fs.renameSync(init,stage)
-    } catch (error) {
-      try { fs.unlinkSync(marker) } catch (_) {}
-      try { fs.rmdirSync(init) } catch (_) {}
-      throw error
-    }
-  } else {
-    predownload.ensureSafePath(root,stage)
-    if (!exists(owner) && !exists(idle) && !exists(lastReceipt)) throw Error('path')
-    for (const f of [owner,idle]) if (exists(f) && read(f)!==job.id) throw Error('path')
-  }
-  // A previous successful receipt must never authorize a new pending run.
-  if (exists(lastReceipt)) fs.unlinkSync(lastReceipt)
-  if (!exists(owner)) {
-    if (exists(idle)) fs.renameSync(idle,owner)
-    else write(owner,job.id)
-  }
   const targetFile=safe(stage,'target.json')
   const savedTarget=exists(targetFile) ? read(targetFile) : null
   if (savedTarget && savedTarget.id!==job.id) throw Error('path')
@@ -482,7 +456,6 @@ async function install(job,api,report,signal,session) {
   const pendingCopies=[]
   const pendingCompleteCopies=[]
   let total=0, verifiedBytes=0, partialBytes=0, checked=0, required=0
-  mkdir(safe(stage,'new'))
   const cacheDir=predownload.getCacheDirectory(root,{version,basis})
   const hasCacheDir=exists(predownload.ensureSafePath(root,cacheDir))
   let cacheMeta=null
@@ -498,7 +471,7 @@ async function install(job,api,report,signal,session) {
   }
   const intents=[],owners=new Map()
   // Keep the copy path available on filesystems without stable file identifiers.
-  const stageDevice=fs.statSync(stage,{bigint:true}).dev
+  const stageDevice=fs.statSync(existing?stage:root,{bigint:true}).dev
   const sources=predownload.releaseCaches(root,job.id,version,cacheDir)
   if (hasCacheDir) sources.unshift(cacheDir)
   const isCachePartialTrusted=relName=>{
@@ -603,6 +576,32 @@ async function install(job,api,report,signal,session) {
   budget.downloadSize=total-budget.reuseBytes
   unchanged()
   const space=await core.reserveSpace(session,root,required,signal)
+  if (signal.aborted) throw Error('paused')
+  unchanged()
+  if (!existing) {
+    const init=fs.mkdtempSync(stage+'.init-')
+    const marker=path.join(init,'owner.json')
+    try {
+      write(marker,job.id)
+      if (exists(stage)) throw Error('path')
+      fs.renameSync(init,stage)
+    } catch (error) {
+      try { fs.unlinkSync(marker) } catch (_) {}
+      try { fs.rmdirSync(init) } catch (_) {}
+      throw error
+    }
+  } else {
+    predownload.ensureSafePath(root,stage)
+    if (!exists(owner) && !exists(idle) && !exists(lastReceipt)) throw Error('path')
+    for (const f of [owner,idle]) if (exists(f) && read(f)!==job.id) throw Error('path')
+  }
+  // A previous successful receipt must never authorize a new pending run.
+  if (exists(lastReceipt)) fs.unlinkSync(lastReceipt)
+  if (!exists(owner)) {
+    if (exists(idle)) fs.renameSync(idle,owner)
+    else write(owner,job.id)
+  }
+  mkdir(safe(stage,'new'))
   const record={schema:1,id:job.id,root,runId:job.runId,version,basis,manifestHash,files:intents}
   if (intents.length) core.writeCriticalJson(imports,record,5,true)
   if (pendingCompleteCopies.length || pendingCopies.length) report('importing',0,0,total,true,session.networkBytes,0,budget)
@@ -722,6 +721,8 @@ async function install(job,api,report,signal,session) {
       onAuthOrMissingRefresh:async (_err, refreshSignal)=>{
         const sig=refreshSignal || signal
         const latest=await core.retryMetadata(()=>api.game(sig),sig)
+        validateRelease(latest,job,oldConfig)
+        unchanged()
         if (latest.game_latest_version!==version || latest.game_latest_file_path!==basis)
           throw Object.assign(Error('manifest'),{nextManifest:true})
         const refreshedDomains=await core.retryMetadata(()=>api.domains(),sig)
