@@ -367,6 +367,13 @@ namespace YostarDesktop {
             Store.Save(Path.Combine(stage,"journal.json"),new{});
             if(!Store.InstallPending(external,gameDir))throw new Exception("Journal must block play");
             foreach(string name in new[]{"journal.json","last-receipt.json","imports.json"})File.Delete(Path.Combine(stage,name));
+            var choices=PredownloadStore.ReviewCaches(gameDir,external.id);
+            if(choices.Count!=1 || choices[0].Bytes!=5 || choices[0].Basis!="prod/1.1.0" || !File.Exists(unknown))
+                throw new Exception("Manual preview included unowned bytes");
+            using(var locked=File.Open(Path.Combine(cacheDir,"meta.json"),FileMode.Open,FileAccess.Read,FileShare.None)){
+                if(!PredownloadStore.Sweep(external,gameDir,"1.2.0").Retry || !File.Exists(owned))
+                    throw new Exception("Busy cache metadata not deferred");
+            }
             using(var locked=File.Open(owned,FileMode.Open,FileAccess.Read,FileShare.None)){
                 if(!PredownloadStore.Sweep(external,gameDir,"1.2.0").Retry)throw new Exception("Locked file not deferred");
             }

@@ -297,7 +297,7 @@ namespace YostarDesktop {
     public static T Read<T>(string path) where T:class {
         return Read<T>(path,2*1024*1024);
     }
-    public static T Read<T>(string path,int maxLength) where T:class {
+    public static T Read<T>(string path,int maxLength,bool reportBusy=false) where T:class {
         try{
             string json;
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
@@ -305,7 +305,7 @@ namespace YostarDesktop {
                 json=reader.ReadToEnd();
             return new JavaScriptSerializer{MaxJsonLength=maxLength}.Deserialize<T>(json);
         }
-        catch(IOException){return null;}catch(UnauthorizedAccessException){return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
+        catch(IOException){if(reportBusy)throw;return null;}catch(UnauthorizedAccessException){if(reportBusy)throw;return null;}catch(ArgumentException){return null;}catch(InvalidOperationException){return null;}
     }
     public static void Save(string path,object data) {
         string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";

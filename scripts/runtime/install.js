@@ -91,6 +91,58 @@ async function copyVerifiedCandidate(from, to, verifyFn, signal) {
   }
 }
 
+// A file-to-directory transition is one journal entry. All descendants
+// must be accounted for by the verified old (or new) manifest.
+function checkTree(dir,entries,clean=false) {
+  if (!Array.isArray(entries) || !entries.length || !fs.lstatSync(dir).isDirectory()) throw Error('path')
+  const files=new Map(), dirs=new Set([dir])
+  for (const {name,token} of entries) {
+    const file=safe(dir,name)
+    files.set(file.toLowerCase(),token)
+    for (let p=path.dirname(file);p!==dir;p=path.dirname(p)) dirs.add(p)
+    if ((!clean || exists(file)) && core.fileToken(file,true)!==token) throw Error('occupied')
+  }
+  const allowed=new Set([...dirs].map(p=>p.toLowerCase()))
+  for (const p of dirs) {
+    if (clean && !exists(p)) continue
+    for (const item of fs.readdirSync(p,{withFileTypes:true})) {
+      const key=path.join(p,item.name).toLowerCase()
+      if (item.isDirectory()? !allowed.has(key) : !item.isFile() || !files.has(key)) throw Error('occupied')
+    }
+  }
+  if (!clean) return
+  for (const {name,token} of entries) {
+    const file=safe(dir,name)
+    if (exists(file) && core.fileToken(file,true)===token) fs.unlinkSync(file)
+  }
+  for (const p of [...dirs].sort((a,b)=>b.length-a.length)) if (exists(p)) fs.rmdirSync(p)
+}
+
+function groupTransitions(root,stage,changes) {
+  const index=new Map(changes.map(c=>[c.name.toLowerCase(),c]))
+  const children=new Set()
+  for (const c of changes) {
+    for (let i=c.name.indexOf('/');i>0;i=c.name.indexOf('/',i+1)) {
+      const parent=index.get(c.name.slice(0,i).toLowerCase())
+      if (!parent) continue
+      if (!!parent.remove===!!c.remove || children.has(parent)) throw Error('path')
+      const key=c.remove?'oldTree':'newTree'
+      const file=c.remove?safe(root,c.name):safe(stage,'new/'+c.name)
+      ;(parent[key] ||= []).push({name:c.name.slice(i+1),token:core.fileToken(file,true)})
+      children.add(c)
+      break
+    }
+  }
+  for (const c of changes) {
+    if (c.oldTree) checkTree(safe(root,c.name),c.oldTree)
+    if (c.newTree) {
+      checkTree(safe(stage,'new/'+c.name),c.newTree)
+      delete c.remove
+    }
+  }
+  return changes.filter(c=>!children.has(c))
+}
+
 function rollback(root, stage, expectedId = null) {
   const journal=safe(stage,'journal.json')
   if (!exists(journal)) return
@@ -103,7 +155,10 @@ function rollback(root, stage, expectedId = null) {
     const pending=safe(stage,'new/'+change.name)
     for (const p of [file, backup, pending]) {
       const st=fs.lstatSync(p,{throwIfNoEntry:false})
-      if (st && (st.isSymbolicLink() || !st.isFile())) throw Error('path')
+      if (st?.isDirectory()) {
+        const old=p===backup || (p===file && !exists(backup))
+        checkTree(p,old?change.oldTree:change.newTree)
+      } else if (st && !st.isFile()) throw Error('path')
     }
     // An untouched (or already restored) replacement still has its pending file.
     const saved=exists(backup), current=exists(file), staged=exists(pending)
@@ -148,14 +203,24 @@ function finishCommit(stage, expectedId = null) {
     const file=safe(path.dirname(stage),change.name)
     const backup=safe(stage,'old/'+change.name)
     if (exists(safe(stage,'new/'+change.name)) && !change.remove) throw Error('path')
-    if (change.remove ? exists(file) : !fs.statSync(file,{throwIfNoEntry:false})?.isFile()) throw Error('path')
-    if (change.backupToken && exists(backup) && core.fileToken(backup,true)!==change.backupToken) throw Error('occupied')
-    if (exists(backup) && (change.hadOriginal===false || !fs.statSync(backup).isFile())) throw Error('path')
+    if (change.newTree) checkTree(file,change.newTree)
+    else if (change.remove ? exists(file) : !fs.statSync(file,{throwIfNoEntry:false})?.isFile()) throw Error('path')
+    if (exists(backup)) {
+      if (change.hadOriginal===false) throw Error('path')
+      if (!change.oldTree && (!fs.statSync(backup).isFile() ||
+          change.backupToken && core.fileToken(backup,true)!==change.backupToken)) throw Error('occupied')
+    }
   }
   const dirs=new Set()
   for (const change of changes) {
     const backup=safe(stage,'old/'+change.name)
-    if (exists(backup)) fs.unlinkSync(backup)
+    if (exists(backup)) {
+      if (change.oldTree) checkTree(backup,change.oldTree,true)
+      else {
+        if (change.backupToken && core.fileToken(backup,true)!==change.backupToken) throw Error('occupied')
+        fs.unlinkSync(backup)
+      }
+    }
     for (const file of [backup,safe(stage,'new/'+change.name)]) {
       for (let dir=path.dirname(file);dir!==stage;dir=path.dirname(dir)) dirs.add(dir)
     }
@@ -174,11 +239,11 @@ function commit(root,stage,changes,meta,expected,unchanged) {
   unchanged()
   checkAll()
   const journal=safe(stage,'journal.json')
-  const trackedChanges=changes.map(change=>{
+  const trackedChanges=groupTransitions(root,stage,changes).map(change=>{
     const file=safe(root,change.name)
-    if (exists(safe(stage,'old/'+change.name)) || (exists(file) && !fs.statSync(file).isFile())) throw Error('path')
+    if (exists(safe(stage,'old/'+change.name)) || (exists(file) && !change.oldTree && !fs.statSync(file).isFile())) throw Error('path')
     if (change.remove && !exists(file)) throw Error('path')
-    if (!change.remove && !fs.statSync(safe(stage,'new/'+change.name),{throwIfNoEntry:false})?.isFile()) throw Error('path')
+    if (!change.remove && !change.newTree && !fs.statSync(safe(stage,'new/'+change.name),{throwIfNoEntry:false})?.isFile()) throw Error('path')
     return Object.assign({},change,{hadOriginal:exists(file),backupToken:core.fileToken(file,true)})
   })
   const record={schema:1,...meta,changes:trackedChanges}
@@ -191,7 +256,8 @@ function commit(root,stage,changes,meta,expected,unchanged) {
       const file=safe(root,change.name)
       check(file)
       if (exists(file)) {
-        if (!fs.statSync(file).isFile()) throw Error('path')
+        if (change.oldTree) checkTree(file,change.oldTree)
+        else if (!fs.statSync(file).isFile()) throw Error('path')
         const backup=safe(stage,'old/'+change.name)
         move(file,backup)
         if (core.fileToken(backup,true)!==change.backupToken) throw Error('occupied')
@@ -200,12 +266,20 @@ function commit(root,stage,changes,meta,expected,unchanged) {
         const incoming=safe(stage,'new/'+change.name)
         check(incoming)
         if (exists(file)) throw Error('occupied')
+        if (change.newTree) checkTree(incoming,change.newTree)
         move(incoming,file)
+        if (change.newTree) checkTree(file,change.newTree)
         expected.delete(incoming)
+      }
+      for (const child of change.newTree || change.oldTree || []) {
+        const name=change.name+'/'+child.name
+        expected.delete(safe(stage,'new/'+name))
+        expected.delete(safe(root,name))
       }
       expected.set(file,core.fileToken(file))
     }
     checkAll()
+    for (const c of trackedChanges) if (c.newTree) checkTree(safe(root,c.name),c.newTree)
     validatePublished(root,meta)
     fs.renameSync(journal,safe(stage,'committed.json'))
   } catch (error) {
@@ -437,7 +511,8 @@ async function install(job,api,report,signal,session) {
     savedTarget.version===version &&
     savedTarget.basis===basis &&
     savedTarget.manifestHash===manifestHash)
-  if (!targetMatches && exists(targetFile)) fs.unlinkSync(targetFile)
+  const prior=new Map((savedTarget?.owned||[]).map(e=>[relative(e.name).toLowerCase(),e]))
+  const surplus=new Map(prior)
   let preserved
   const preserveStale=file=>{
     if (!fs.lstatSync(file).isFile()) throw Error('path')
@@ -489,11 +564,12 @@ async function install(job,api,report,signal,session) {
     const target=safe(stage,'new/'+name)
     report('checking',Math.floor(100*checked++/manifest.file.length))
     if (await valid(local,item)) {
-      if (!targetMatches && exists(target)) preserveStale(target)
+      if (!targetMatches && exists(target) && !prior.has(name.toLowerCase())) preserveStale(target)
       continue
     }
     if (!oldConfig && exists(local)) throw Error('occupied')
     const size=Number(item.size)
+    surplus.delete(name.toLowerCase())
     changes.push({name})
     total+=size
     if (await valid(target,item)) {
@@ -690,7 +766,16 @@ async function install(job,api,report,signal,session) {
   budget.reuseBytes=verifiedBytes+partialBytes
   budget.downloadSize=total-budget.reuseBytes
   // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
-  write(targetFile,{id:job.id,version,basis,manifestHash,runId:job.runId||''})
+  const targetInfo={id:job.id,version,basis,manifestHash,runId:job.runId||'',owned:[...surplus.values()]}
+  write(targetFile,targetInfo)
+  // Only register files actually written by this run, never unknown leftovers.
+  session.saveStaged=()=>{
+    for (const task of queue) {
+      if (task.writtenToken && task.writtenToken===core.fileToken(task.target))
+        targetInfo.owned.push({name:task.name,token:task.writtenToken})
+    }
+    write(targetFile,targetInfo)
+  }
   let received=verifiedBytes+partialBytes
   const buildUrl=(host,name)=>{
     const base=typeof api.requestFn==='function' ? new URL(host) : secure(host)
@@ -757,6 +842,7 @@ async function install(job,api,report,signal,session) {
           onNetwork:n=>{session.networkBytes+=n},
           onProgress:count=>{
             const delta=count-task.received
+            if (delta>0) task.wrote=true
             space.written(delta)
             session.recovery?.progress(delta,task,count)
             received=Math.max(0,Math.min(total,received+delta))
@@ -765,7 +851,12 @@ async function install(job,api,report,signal,session) {
           }
         })
       },
-      verifyTask:task=>valid(task.target,task.item),
+      verifyTask:async task=>{
+        const token=core.fileToken(task.target)
+        const ok=await valid(task.target,task.item)
+        if (ok && task.wrote) task.writtenToken=token
+        return ok
+      },
       retryBackoffMs:api.retryBackoffMs,
       hostCooldownMs:api.hostCooldownMs,
       offlineProbeDelaysMs:api.offlineProbeDelaysMs,
@@ -816,6 +907,13 @@ async function install(job,api,report,signal,session) {
   unchanged()
   retireMovedPaths(root,job.id,intents.filter(f=>f.imported))
   commit(root,stage,changes,proof,expected,unchanged)
+  session.saveStaged=null
+  for (const entry of surplus.values()) {
+    try {
+      const file=safe(stage,'new/'+entry.name)
+      if (entry.token && core.fileToken(file)===entry.token) fs.unlinkSync(file)
+    } catch (_) { /* Never turn successful commit into failure. */ }
+  }
   if (intents.length) try { fs.unlinkSync(imports) } catch (_) {}
   // Post-commit cleanup is best-effort; never turn a committed install into a failure.
   try {
@@ -864,7 +962,11 @@ module.exports = async function run(file,output,api) {
   try {
     const version=job.mode==='finish' ? finishInstalled(job) : await core.withManifestReplan(async session=>{
       try { return await install(job,api,report,controller.signal,session) }
-      finally { Object.assign(lastSnapshot,session.budget,{networkBytes:session.networkBytes}) }
+      finally {
+        try { session.saveStaged?.() } catch (_) {}
+        session.saveStaged=null
+        Object.assign(lastSnapshot,session.budget,{networkBytes:session.networkBytes})
+      }
     },controller,job,file)
     finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {

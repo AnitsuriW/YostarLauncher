@@ -1677,6 +1677,45 @@ signal:ctrl.signal,downloadTask:async()=>{calls++;throw Object.assign(Error('net
 verifyTask:async()=>true,onStateChange:(st,at)=>{if(st==='waiting'){assert(at-Date.now()>4000);ctrl.abort()}}}),/paused/);assert.equal(calls,1);assert(core.spaceMargin(100)>core.spaceMargin(1));
 """)
 
+    def test_manifest_windows_paths_work_twice(self):
+        self.exercise(r"""
+files.push({path:'data\\a.bin',size:'10',hash:'10'}); const a=await run(install),b=await run(install,{...job,runId:'second'});assert.equal(a.state,'done');assert.equal(b.state,'done');
+""")
+
+    def test_file_to_tree(self):
+        self.exercise(r"""
+const p=path.join(root,'data'); fs.writeFileSync(p,'0123456789');save(path.join(root,'manifest.json'),{name:job.id,version:'1.0',files:[{path:'data',size:'10',hash:'10'}]});files.push({path:'data/a',size:'10',hash:'10'});const r=await run(install);assert.equal(r.state,'done');assert(fs.existsSync(path.join(p,'a')));
+""")
+
+    def test_tree_to_file(self):
+        self.exercise(r"""
+const p=path.join(root,'data');fs.mkdirSync(p);fs.writeFileSync(path.join(p,'part'),'0123456789');save(path.join(root,'manifest.json'),{name:job.id,version:'1.0',files:[{path:'data/part',size:10,hash:'10'}]});files.push({path:'data',size:10,hash:'10'});const res=await run(install);assert.equal(res.state,'done');assert(fs.statSync(p).isFile());assert(!fs.existsSync(path.join(stage,'committed.json')));
+""")
+
+    def test_tree_with_user_data_stays_intact(self):
+        self.exercise(r"""
+const p=path.join(root,'data');fs.mkdirSync(p);fs.writeFileSync(path.join(p,'part'),'0123456789');save(path.join(root,'manifest.json'),{name:job.id,version:'1.0',files:[{path:'data/part',size:10,hash:'10'}]});files.push({path:'data',size:10,hash:'10'});fs.writeFileSync(path.join(p,'notes'),'private');const res=await run(install);assert.equal(res.state,'error');assert.equal(fs.readFileSync(path.join(p,'notes'),'utf8'),'private');
+""")
+
+    def test_rollback_tree_migration(self):
+        self.exercise(r"""
+const p=path.join(root,'data');fs.mkdirSync(p);fs.writeFileSync(path.join(p,'part'),'0123456789');save(path.join(root,'manifest.json'),{name:job.id,version:'1.0',files:[{path:'data/part',size:10,hash:'10'}]});files.push({path:'data',size:10,hash:'10'});const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(from===cfg)throw Error('break');rename(from,to)};const res=await run(install);assert.equal(res.state,'error');assert.equal(fs.readFileSync(path.join(p,'part'),'utf8'),'0123456789');
+fs.renameSync=rename;assert.equal((await run(install)).state,'done');
+""")
+
+    def test_cleanup_only_known_stage(self):
+        self.exercise(r"""
+const extra={path:'extra.bin',size:'10',hash:'10'};
+files.push(extra);
+const write=api.writeConfig;
+api.writeConfig=()=>{throw Error('interrupted')};
+assert.equal((await run(install)).state,'error');
+const kept=path.join(stage,'new','keep.me');
+fs.writeFileSync(kept,'user');
+files.pop(); api.writeConfig=write;
+const r=await run(install,{...job,runId:'next'});assert.equal(r.state,'done');assert(!fs.existsSync(path.join(stage,'new','extra.bin')));assert.equal(fs.readFileSync(kept,'utf8'),'user');
+""")
+
     def test_limiter_fifo_downshift_and_cancel(self):
         self.exercise("""
 const bucket=new pre.TokenBucketLimiter(64);

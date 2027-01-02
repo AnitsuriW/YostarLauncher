@@ -294,7 +294,7 @@ namespace YostarDesktop {
                         if(HasReparsePoint(folder,dir)){result.Skipped++;continue;}
                         string file=Path.Combine(dir,"meta.json");
                         if(!File.Exists(file) || (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0){result.Skipped++;continue;}
-                        var meta=Store.Read<CacheMeta>(file,64*1024*1024);
+                        var meta=Store.Read<CacheMeta>(file,64*1024*1024,true);
                         if(meta==null || meta.id!=g.id || Store.VersionNumber(meta.version)==null || String.IsNullOrEmpty(meta.basis) ||
                            Path.GetFileName(dir)!=CacheDirName(meta.version,meta.basis)){result.Skipped++;continue;}
                         if(Store.Newer(meta.version,version))continue;
@@ -306,6 +306,26 @@ namespace YostarDesktop {
             }
         }catch(Exception){result.Retry=true;}
         return result;
+    }
+    internal sealed class CacheChoice {
+        internal string Version,Basis;
+        internal long Bytes;
+    }
+    internal static List<CacheChoice> ReviewCaches(string folder,string id){
+        var choices=new List<CacheChoice>();
+        string pre=Path.Combine(folder,DirectoryName);
+        if(!Directory.Exists(pre) || HasReparsePoint(folder,pre))return choices;
+        foreach(string dir in Directory.GetDirectories(pre,"v-*")){
+            string file=Path.Combine(dir,"meta.json");
+            if(HasReparsePoint(folder,dir) || !File.Exists(file) || (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)continue;
+            var m=Store.Read<CacheMeta>(file,64*1024*1024,true);
+            if(m==null || m.id!=id || Store.VersionNumber(m.version)==null || String.IsNullOrEmpty(m.basis) ||
+                Path.GetFileName(dir)!=CacheDirName(m.version,m.basis))continue;
+            var result=new CleanupResult();
+            if(DeleteCacheVersionSafe(folder,m.version,m.basis,id,result,true) && result.Bytes>0)
+                choices.Add(new CacheChoice{Version=m.version,Basis=m.basis,Bytes=result.Bytes});
+        }
+        return choices;
     }
     internal static bool DeleteCacheVersionSafe(string gameFolder,string version,string basis,string expectedGameId=null,CleanupResult result=null,bool measure=false){
         if(String.IsNullOrWhiteSpace(gameFolder) || String.IsNullOrWhiteSpace(version) || !Path.IsPathRooted(gameFolder))
@@ -326,7 +346,7 @@ namespace YostarDesktop {
                 }
                 string metaFile=Path.Combine(targetDir,"meta.json");
                 if(!File.Exists(metaFile))return false;
-                var meta=Store.Read<CacheMeta>(metaFile,64*1024*1024);
+                var meta=Store.Read<CacheMeta>(metaFile,64*1024*1024,true);
                 if(meta==null ||
                    String.IsNullOrEmpty(meta.id) || !String.Equals(meta.id,expectedGameId,StringComparison.OrdinalIgnoreCase) ||
                    String.IsNullOrEmpty(meta.version) || !String.Equals(meta.version,version,StringComparison.Ordinal) ||

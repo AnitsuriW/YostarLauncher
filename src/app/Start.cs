@@ -293,6 +293,7 @@ namespace YostarDesktop {
         Text("GameDirLabel").Text=L.T("游戏目录","ゲームフォルダ","Game Folder");
         Btn("Locate").Content=L.T("选择目录","フォルダ選択","Browse");
         Text("UninstallLabel").Text=L.T("卸载","アンインストール","Uninstall");
+        Btn("ReviewCaches").Content=L.T("管理预下载缓存","事前ダウンロードの管理","Manage pre-download cache");
         var ug=Btn("UninstallGame");
         string ugLabel=L.T("卸载游戏","ゲームを削除","Uninstall Game");
         ug.Content=ugLabel;
@@ -424,6 +425,7 @@ namespace YostarDesktop {
         Get<RadioButton>("GeneralTab").Checked+=(s,e)=>SettingsPage(false);
         Get<RadioButton>("AboutTab").Checked+=(s,e)=>SettingsPage(true);
         Bind("Locate",Locate);
+        Bind("ReviewCaches",()=>ReviewCaches(active));
         Bind("UninstallGame",()=>UninstallGameFlow(active));
         Bind("UninstallLauncher",()=>UninstallLauncherFlow(active));
         Bind("Options",Options);
@@ -639,6 +641,7 @@ namespace YostarDesktop {
             bool lingering=games.Any(g=>g.LingeringInstall || (g.Predownload!=null && g.Predownload.Lingering));
             if(jobs.Length==0 && preJobs.Length==0 && !lingering && !games.Any(g=>g.MaintenanceBusy))return;
             ClosePredownloadDialog();
+            if(appDialogResult!=null)CloseAppDialog(false);
             foreach(var g in games)if(g.Predownload.RestorePlan!=null)g.Predownload.RestorePlan.Cancel();
             e.Cancel=true;closing=true;
             foreach(var g in jobs)g.Transfer.Pause();
@@ -2407,6 +2410,59 @@ namespace YostarDesktop {
         if(g==null || closing)return;
         StartPredownloadAsync(g);
     }
+    async void ReviewCaches(Game g){
+        if(check || closing || g==null)return;
+        string folder=g.Folder;
+        if(g.Busy || RefreshBlocked(g) || g.Pending || g.Running() || g.LauncherRunning()){
+            Warn(Store.InstallError("locked"));return;
+        }
+        g.Sweeping=true;
+        Btn("ReviewCaches").IsEnabled=false;
+        try{
+            var choices=await Task.Run(()=>PredownloadStore.ReviewCaches(folder,g.id));
+            if(closing || active!=g || folder!=g.Folder)return;
+            if(choices.Count==0){Warn(L.T("没有可确认的缓存。","削除可能なキャッシュはありません。","No verified cache files."));return;}
+            foreach(var choice in choices){
+                if(closing || active!=g || folder!=g.Folder)return;
+                string leaf=PredownloadStore.CacheDirName(choice.Version,choice.Basis);
+                bool ok=await ShowAppDialogAsync(g.DisplayName+" · "+choice.Version,
+                    Path.Combine(folder,PredownloadStore.DirectoryName,leaf)+"\n"+
+                    L.F("删除约 {0} 已确认缓存？之后可能需要重新下载。","確認済みの約 {0} を削除しますか？再ダウンロードが必要になる場合があります。",
+                        "Delete {0} of verified cache? You may need to download it again.",Transfer.FormatBytes(choice.Bytes)),
+                    L.T("删除","削除","Delete"),L.T("跳过","スキップ","Skip"),true);
+                if(!ok || closing || active!=g || folder!=g.Folder)continue;
+                var removed=new CleanupResult();
+                bool clean=await Task.Run(()=>{
+                    using(var lease=Store.AcquireDirectoryLock(folder)){
+                        var size=new CleanupResult();
+                        return lease!=null && g.Inspect(folder)!=null && !g.LauncherRunning() && !g.Running() && !g.Pending &&
+                            PredownloadStore.DeleteCacheVersionSafe(folder,choice.Version,choice.Basis,g.id,size,true) &&
+                            size.Bytes==choice.Bytes &&
+                            PredownloadStore.DeleteCacheVersionSafe(folder,choice.Version,choice.Basis,g.id,removed);
+                    }
+                });
+                if(clean || removed.Bytes>0)ForgetCache(g,folder,choice.Version,choice.Basis);
+                if(!clean && !closing)await ShowAppDialogAsync(g.DisplayName,
+                    L.T("已保留变化、占用或归属不明的文件。","変更中、使用中または所有元不明のファイルは保持しました。","Changed, busy or unknown files were kept."));
+            }
+        }catch(Exception){if(!closing)Warn(Store.InstallError("files"));}
+        finally{Btn("ReviewCaches").IsEnabled=true;g.Sweeping=false;ArmVersionTimer();CloseAfterMaintenance();}
+    }
+    void ForgetCache(Game g,string folder,string version,string basis){
+        var rec=PredownloadStore.GetRecord(g.id);
+        if(!String.Equals(rec.gameFolder,folder,StringComparison.OrdinalIgnoreCase))return;
+        if(rec.completedVersion==version && rec.completedBasis==basis){
+            rec.completedVersion=rec.completedBasis=null;rec.completionNotified=rec.completionDismissed=false;
+        }
+        if(rec.pausedVersion==version && rec.pausedBasis==basis){rec.paused=false;rec.lastReceived=rec.lastTotal=0;}
+        if(rec.approved!=null && rec.approved.version==version && rec.approved.basis==basis)rec.approved=null;
+        if(g.Predownload.ActiveVersion==version && g.Predownload.ActiveBasis==basis && !g.HasActiveWriter){
+            rec.UnmarkStarted(version);
+            g.Predownload=new PredownloadRuntime();
+        }
+        SavePredownload();
+        if(active==g && !closing)UpdatePredownloadUi();
+    }
     async void CancelPredownloadAsync(Game g){
         if(g==null || g.Current==null || g.Current.preload==null || closing)return;
         string boundFolder=g.Folder;
@@ -2437,7 +2493,11 @@ namespace YostarDesktop {
                 Warn(L.T("目录正被其他任务占用，请稍后再试。","フォルダが他のタスクで使用中です。しばらくしてから再試行してください。","The folder is busy with another task. Please try again later."));
                 return;
             }
-            deleted=PredownloadStore.DeleteCacheVersionSafe(boundFolder,boundTarget.version,boundTarget.basis,g.id);
+            g.Sweeping=true;
+            try{
+                deleted=await Task.Run(()=>!g.LauncherRunning() &&
+                    PredownloadStore.DeleteCacheVersionSafe(boundFolder,boundTarget.version,boundTarget.basis,g.id));
+            }finally{g.Sweeping=false;ArmVersionTimer();CloseAfterMaintenance();}
         }
         if(!deleted){
             Warn(L.T("部分缓存被占用或归属不明，已保留。","使用中または所有元不明のファイルを保持しました。","Busy or unrecognized cache files were preserved."));
