@@ -14,7 +14,8 @@ namespace YostarDesktop {
  }
  public sealed class PredownloadPlan {
     public string state,version,basis,reason,runId;
-    public long downloadSize,requiredSpace,seq;
+    public string manifestHash;
+    public long downloadSize,cachedBytes,remainingDownloadSize,requiredSpace,seq;
     public int protocol;
     public int fileCount;
     public bool noDownloadRequired,complete;
@@ -39,6 +40,7 @@ namespace YostarDesktop {
     public List<string> ignoredVersions=new List<string>();
     public List<string> startedVersions=new List<string>();
     public string completedVersion,completedBasis,gameFolder,pausedVersion,pausedBasis;
+    public PredownloadPlan approved;
     public bool completionDismissed,completionNotified,paused;
     public long lastReceived,lastTotal;
 
@@ -361,6 +363,7 @@ namespace YostarDesktop {
     }
     public static string ErrorMessage(string reason){
         switch(reason){
+            case "plan_changed":return L.T("预下载清单或所需容量已变化，请重新确认。","事前ダウンロードの内容または容量が変わりました。再度ご確認ください。","Pre-download contents or size changed. Please confirm again.");
             case "receipt":return L.T("无法确认预下载结果，请重新检查缓存。","事前ダウンロードのキャッシュを再確認してください。","Pre-download result unknown. Recheck the cache.");
             case "exhausted":case "files":case "size":case "manifest":return Store.InstallError(reason);
             case "space":return L.T("磁盘空间不足，无法预下载","ストレージの空き容量が不足しています","Not enough disk space for pre-download");

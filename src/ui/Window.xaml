@@ -947,6 +947,7 @@
       <StackPanel>
        <TextBlock Name="PredownloadNoDownloadText" Foreground="#45D483" FontSize="13.5" TextWrapping="Wrap" Visibility="Collapsed"/>
        <StackPanel Name="PredownloadInfoStack">
+        <TextBlock Name="PredownloadBudget" Foreground="White" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,6"/>
         <TextBlock Name="PredownloadNoticeText" Foreground="#D2D3D8" FontSize="13" LineHeight="20" TextWrapping="Wrap"/>
         <Button Name="PredownloadOpenLimit" Style="{StaticResource PredownloadLink}" HorizontalAlignment="Left"
                 Foreground="#6CCFFF" FontSize="12.5" Margin="-4,4,0,12"/>

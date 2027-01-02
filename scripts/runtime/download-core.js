@@ -326,7 +326,7 @@ function failureDetails(error, state) {
   else if (status === 404 || reason === 'PREDOWNLOAD_CONFIG_INVALID') reason = 'manifest'
   else if (isConnectivityError(error) || isRetryableMetadataError(error)) reason = 'network'
   else if (!['network','space','access','checksum','path','version','manifest','occupied','size','paused',
-             'unavailable','rate_limit','cache_conflict','provider','files'].includes(reason)) reason = 'files'
+             'unavailable','rate_limit','cache_conflict','provider','files','plan_changed'].includes(reason)) reason = 'files'
   // Keep only diagnostic identifiers, never messages, paths, or signed URLs.
   const operation = error.syscall || error.phase || ''
   const detail = 'phase=' + state + ' code=' + errorToken(error) +

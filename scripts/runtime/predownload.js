@@ -493,8 +493,10 @@ async function execute(job, api, report, signal, limiter, session) {
 
     if (signal.aborted) throw Error('paused')
   }
+  const remainingDownloadSize = plan.downloadSize - plan.cachedBytes
   if (job.mode === 'plan') {
     return {
+      manifestHash, cachedBytes:plan.cachedBytes, remainingDownloadSize,
       state: 'plan',
       version: target.version,
       basis: target.basis,
@@ -506,6 +508,13 @@ async function execute(job, api, report, signal, limiter, session) {
     }
   }
 
+  // Recheck consent before reserving space, creating cache files or contacting a CDN.
+  const approved = job.approved
+  if ((approved || job.protocol != null) && (!approved || approved.manifestHash !== manifestHash ||
+      !Number.isSafeInteger(approved.remainingDownloadSize) || remainingDownloadSize > approved.remainingDownloadSize ||
+      !Number.isSafeInteger(approved.requiredSpace) || plan.requiredSpace > approved.requiredSpace)) {
+    throw Error('plan_changed')
+  }
   if (plan.noDownloadRequired || plan.complete) {
     await verifyAll()
     return {

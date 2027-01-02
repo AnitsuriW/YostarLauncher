@@ -864,7 +864,7 @@ namespace YostarDesktop {
             CleanupTransferFiles(result,request,result+".new",result+".final");
         }
     }
-    public static async Task<Transfer> RunPredownloadAsync(Game g,PreloadData target,int speedLimitKb,Action changed,Action onLingeringExited=null,Action onStarted=null){
+    public static async Task<Transfer> RunPredownloadAsync(Game g,PreloadData target,PredownloadPlan approved,int speedLimitKb,Action changed,Action onLingeringExited=null,Action onStarted=null){
         var dirLock=AcquireDirectoryLock(g.Folder);
         if(dirLock==null){
             DownloadDiagnostics.Write("predownload",g.id,"","error","locked","directory lock busy");
@@ -883,7 +883,7 @@ namespace YostarDesktop {
             start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
             coordinator=new DownloadCoordinator(runId,true,g.Folder);
             Save(request,new{
-                mode="download",
+                mode="download",approved,
                 retryRun=g.Predownload.ExhaustedRun,
                 protocol=DownloadCoordinator.Protocol,
                 g.id,
