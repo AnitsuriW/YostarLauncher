@@ -237,14 +237,15 @@ async function install(job,api,report,signal,session) {
   if (!predownload.validFormal(game) || !basis ||
       (oldConfig && older(version,oldConfig.version)) || exe.toLowerCase()!==job.exe.toLowerCase() ||
       JSON.stringify(game.game_start_params||[])!==JSON.stringify(job.args)) throw Error('version')
-  if (session.nextManifest && (session.version!==version || session.basis!==basis)) throw Error('version')
+  // A retry may resolve to a different release. Never reuse the previous manifest in that case.
+  if (session.version!==version || session.basis!==basis) session.nextManifest=null
   Object.assign(session,{version,basis})
   const fetchManifest=async sig=>{
     const url=await core.retryMetadata(()=>api.manifestUrl({version,path:basis}),sig)
     const manifestUrl=typeof api.requestFn==='function' ? url : secure(url).href
     return core.retryMetadata(()=>api.manifest(manifestUrl),sig)
   }
-  const rawManifest=session.nextManifest || await fetchManifest(signal)
+  const rawManifest=(session.nextManifest!==true && session.nextManifest) || await fetchManifest(signal)
   const manifest=predownload.validateManifest(rawManifest)
   const names=new Set([configName,manifestName,...manifest.file.map(item=>item.path.toLowerCase())])
   if (!names.has(exe.toLowerCase()) || (job.process && !names.has(job.process.toLowerCase()))) throw Error('manifest')
@@ -290,12 +291,14 @@ async function install(job,api,report,signal,session) {
       cacheMetaMatches=cm.manifestHash===manifestHash
     }
   }
+  const sources=predownload.releaseCaches(root,job.id,version,cacheDir)
+  if (hasCacheDir) sources.unshift(cacheDir)
   const isCachePartialTrusted=relName=>{
     if (!cacheMetaMatches || !cacheMeta) return false
     if (cacheMeta.trustedPartials && typeof cacheMeta.trustedPartials==='object') {
       return cacheMeta.trustedPartials[relName.toLowerCase()]===manifestHash
     }
-    return true
+    return false
   }
   for (const item of manifest.file) {
     if (signal.aborted) throw Error('paused')
@@ -322,35 +325,30 @@ async function install(job,api,report,signal,session) {
       curSavedRaw=0
     }
     const curSaved=curSavedRaw<size?curSavedRaw:0
-    let reusedComplete=false
-    let copyCompleteFrom=null
+    let sourceIndex=0
     let copyPartialFrom=null
     let copyPartialSize=0, partialStat
-    if (hasCacheDir) {
-      const cached=path.join(cacheDir,name+'.tmp')
-      if (exists(cached)) {
-        try {
-          predownload.ensureSafePath(root,cached)
-          const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
-          if (cstat && cstat.isFile()) {
-            if (cstat.size===size && await valid(cached,item)) {
-              // Defer complete cache copy until after disk space check (independent copy, no hard-link alias).
-              copyCompleteFrom=cached
-              reusedComplete=true
-            } else if (isCachePartialTrusted(name) && cstat.size>0 && cstat.size<size && cstat.size>curSaved) {
-              copyPartialFrom=cached
-              copyPartialSize=cstat.size
-              partialStat=cstat
-            }
-          }
-        } catch (error) {
-          if (signal.aborted || error.message==='path') throw error
+    for (;sourceIndex<sources.length;sourceIndex++) {
+      if (signal.aborted) throw Error('paused')
+      const cached=path.join(sources[sourceIndex],name+'.tmp')
+      try {
+        predownload.ensureSafePath(root,cached)
+        const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
+        if (!cstat?.isFile()) continue
+        if (cstat.size===size && await valid(cached,item)) break
+        if (sources[sourceIndex]===cacheDir && isCachePartialTrusted(name) &&
+            cstat.size>curSaved && cstat.size<size) {
+          copyPartialFrom=cached
+          copyPartialSize=cstat.size
+          partialStat=cstat
         }
+      } catch (error) {
+        if (signal.aborted || (error.message==='path' && sources[sourceIndex]===cacheDir)) throw error
       }
     }
-    if (reusedComplete) {
+    if (sourceIndex<sources.length) {
       required+=size
-      pendingCompleteCopies.push({name,item,from:copyCompleteFrom,to:target,size})
+      pendingCompleteCopies.push({name,item,sourceIndex,to:target,size})
       verifiedBytes+=size
       continue
     }
@@ -371,7 +369,19 @@ async function install(job,api,report,signal,session) {
   const space=await core.reserveSpace(session,root,required,signal)
   for (const copy of pendingCompleteCopies) {
     if (signal.aborted) throw Error('paused')
-    const ok=await copyVerifiedCandidate(copy.from,copy.to,file=>valid(file,copy.item),signal)
+    let ok=false
+    for (const dir of sources.slice(copy.sourceIndex)) {
+      if (signal.aborted) throw Error('paused')
+      try {
+        const from=predownload.ensureSafePath(root,path.join(dir,copy.name+'.tmp'))
+        if (!fs.lstatSync(from,{throwIfNoEntry:false})?.isFile()) continue
+        if (dir!==sources[copy.sourceIndex] && !await valid(from,copy.item)) continue
+        ok=await copyVerifiedCandidate(from,copy.to,file=>valid(file,copy.item),signal)
+        if (ok) break
+      } catch (error) {
+        if (signal.aborted || !['ENOENT','EBUSY','EPERM','EACCES'].includes(error.code)) throw error
+      }
+    }
     if (ok) space.written(copy.size)
     if (!ok) {
       // Source changed mid-copy: candidate temp was discarded without overwriting any valid partial prefix.
@@ -433,6 +443,9 @@ async function install(job,api,report,signal,session) {
       probeUrlBuilder:(host,i)=>buildUrl(host,queue[i%queue.length].name),
       onAuthOrMissingRefresh:async (_err, refreshSignal)=>{
         const sig=refreshSignal || signal
+        const latest=await core.retryMetadata(()=>api.game(sig),sig)
+        if (latest.game_latest_version!==version || latest.game_latest_file_path!==basis)
+          throw Object.assign(Error('manifest'),{nextManifest:true})
         const refreshedDomains=await core.retryMetadata(()=>api.domains(),sig)
         const refreshedHosts=[...new Set([refreshedDomains?.primary_cdn,refreshedDomains?.back_up_cdn].filter(Boolean))]
         const nextManifest=await fetchManifest(sig)

@@ -282,6 +282,26 @@ function hasSymlinkDeep(dir) {
   return false
 }
 
+// Index directories once. Extra caches are read-only sources, never resumable prefixes.
+function releaseCaches(root, id, version, exact) {
+  const base = ensureSafePath(root, path.join(root, PREDOWNLOAD_DIRECTORY))
+  if (!exists(base)) return []
+  const result = []
+  for (const entry of fs.readdirSync(base, {withFileTypes:true})) {
+    if (!entry.isDirectory() || !/^v-[0-9.]+-[a-f0-9]{16}$/.test(entry.name)) continue
+    try {
+      const dir = path.join(base, entry.name)
+      const data = ensureSafePath(root, path.join(dir, 'data'))
+      if (data.toLowerCase() === exact.toLowerCase()) continue
+      const meta = readJson(ensureSafePath(root, path.join(dir, 'meta.json')))
+      if (meta?.id !== id || !validVersion(meta.version) || versionCompare(meta.version,version)>0 ||
+          typeof meta.basis !== 'string' || !meta.basis || getCacheDirectory(root,meta) !== data) continue
+      result.push({data, version:meta.version})
+    } catch (_) { /* Unrelated or unreadable directory. */ }
+  }
+  return result.sort((a,b)=>versionCompare(b.version,a.version) || a.data.localeCompare(b.data)).map(x=>x.data)
+}
+
 function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGameId = null) {
   if (!expectedGameId) return 0
   if (!/^\d+(?:\.\d+)*$/.test(String(installedVersion || ''))) return 0
@@ -799,5 +819,6 @@ module.exports.normalizeManifestPath = normalizeManifestPath
 module.exports.validateManifest = validateManifest
 module.exports.ensureSafePath = ensureSafePath
 module.exports.reuseCachedFiles = reuseCachedFiles
+module.exports.releaseCaches = releaseCaches
 module.exports.clearObsoletePredownloadCaches = clearObsoletePredownloadCaches
 module.exports.TokenBucketLimiter = TokenBucketLimiter

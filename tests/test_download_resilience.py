@@ -1594,9 +1594,35 @@ assert.equal((await run(install)).state,'done');
 assert.equal(read(path.join(stage,'committed.json')).runId,job.runId);
 """)
 
+    def test_cross_release_only_reuses_verified_complete_files(self):
+        self.exercise("""
+function candidate(version,basis,bytes,id=job.id){
+  const dir=pre.getCacheDirectory(root,{version,basis});
+  fs.mkdirSync(dir,{recursive:true});
+  save(path.join(dir,'..','meta.json'),{id,version,basis});
+  fs.writeFileSync(path.join(dir,job.exe+'.tmp'),bytes);
+  return dir;
+}
+const earlier=candidate('1.9','beta','0123456789');
+candidate('2.0','other','xxxxxxxxxx');
+candidate('2.0','v2','01234');
+candidate('1.99','foreign','0123456789','OTHER');
+candidate('3.0','future','0123456789');
+let reads=0;
+api.hash=async f=>{
+  if(f.startsWith(earlier))reads++;
+  return fs.readFileSync(f,'utf8')==='0123456789'?'10':'0';
+};
+api.domains=async()=>{throw Error('unexpected network');};
+assert.equal((await run(install)).state,'done');
+assert.equal(reads,1);
+assert.equal(fs.readFileSync(path.join(root,job.exe),'utf8'),'0123456789');
+""")
+
     def test_shrinking_cache_cannot_replace_longer_formal_prefix(self):
         self.exercise("""
 const meta={...target,id:job.id,manifestHash:core.computeManifestHash(files)};
+meta.trustedPartials={'game.exe':meta.manifestHash};
 fs.mkdirSync(path.join(stage,'new'),{recursive:true});
 save(path.join(stage,'owner.json'),job.id);
 save(path.join(stage,'target.json'),meta);
