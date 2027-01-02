@@ -90,6 +90,25 @@ namespace YostarDesktop {
     public long LastReceived,LastTotal,Shortfall;
     public PredownloadPlan Plan;
     public bool PlanCalculating;
+    internal bool RestoreDeferred;
+    internal bool ApplyReadyPlan(PredownloadPlan plan,PreloadData target,string folder,PredownloadGameRecord rec){
+        if(plan==null || plan.state!="plan" || !(plan.complete || plan.noDownloadRequired) ||
+            !PredownloadStore.IsSameTarget(target,plan.version,plan.basis) || Active)return false;
+        Status="completed";
+        ActiveVersion=plan.version;
+        ActiveBasis=plan.basis;
+        ErrorReason=PlanError=null;
+        LastReceived=LastTotal=plan.downloadSize;
+        RestoreDeferred=false;
+        rec.completedVersion=plan.version;
+        rec.completedBasis=plan.basis;
+        rec.gameFolder=folder;
+        rec.approved=null;
+        rec.paused=false;
+        rec.completionNotified=true; // The open plan dialog already tells the user.
+        rec.MarkStarted(plan.version);
+        return true;
+    }
     internal int DialogPlans;
     internal System.Threading.CancellationTokenSource RestorePlan;
     public string PlanError;

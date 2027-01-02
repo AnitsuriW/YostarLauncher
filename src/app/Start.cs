@@ -1042,12 +1042,10 @@ namespace YostarDesktop {
         if(check || !Store.Config.online || closing)return;
         var schedule=g.Schedule;
         if(g.Busy || RefreshBlocked(g) || disconnected || schedule.LimitedUntil>NowSeconds){
-            if(!versionsOnly && !schedule.FullInFlight)schedule.Full=true;
+            if(!versionsOnly)schedule.RequestFull();
             return;
         }
-        if(!versionsOnly)schedule.Full=schedule.News=false;
-        schedule.FullInFlight=!versionsOnly;
-        if(!contentOnly)schedule.Pending=false;
+        schedule.BeginRefresh(versionsOnly,contentOnly);
         g.Busy=true;
         bool previousPreload=g.PreloadChecked;
         if(!contentOnly)g.PreloadChecked=false;
@@ -1083,6 +1081,7 @@ namespace YostarDesktop {
         if(!contentOnly)schedule.Complete(NowSeconds,g.GameChecked==true,g.PreloadChecked,g.RetryAfter);
         else schedule.LimitedUntil=Math.Max(schedule.LimitedUntil,NowSeconds+g.RetryAfter);
         bool changed=!light || previousPreload!=g.PreloadChecked || g.VersionChanged || previous!=g.GameChecked || priorInstall!=g.CleanupIdentity;
+        if(!contentOnly && g.Predownload.RestoreDeferred && schedule.CanRestore(NowSeconds))changed=true;
         if(!contentOnly && changed && !RefreshBlocked(g) && (g.GameChecked==true || priorInstall!=g.CleanupIdentity))
             SyncPredownloadStateAfterRefresh(g,versionsOnly || g.GameChecked!=true);
         if(active==g){
@@ -1888,6 +1887,8 @@ namespace YostarDesktop {
                !g.PreparingInstall && !g.Uninstalling && predownloadDialogGame!=g &&
                PredownloadStore.IsSameTarget(target,rt.ActiveVersion,rt.ActiveBasis) &&
                PredownloadStore.IsSameTarget(target,rec.completedVersion,rec.completedBasis)){
+                rt.RestoreDeferred=!g.PreloadChecked || !g.Schedule.CanRestore(NowSeconds);
+                if(rt.RestoreDeferred || g.LauncherRunning())return;
                 rt.PlanCalculating=true;
                 rt.RestorePlan=new CancellationTokenSource();
                 PredownloadPlan plan;
@@ -2280,6 +2281,10 @@ namespace YostarDesktop {
             if(!SamePredownload(g,folder,target.version,target.basis)){ApplyPredownloadPlanUi(g,null,"unavailable");return;}
             g.Predownload.PlanFolder=folder;
             g.Predownload.Plan=plan;
+            if(runtime==g.Predownload && runtime.ApplyReadyPlan(plan,target,folder,PredownloadStore.GetRecord(g.id))){
+                SavePredownload();
+                UpdatePredownloadUi();
+            }
             ApplyPredownloadPlanUi(g,plan,plan!=null?plan.reason:"receipt");
         }catch(Exception){
             if(!ct.IsCancellationRequested)ApplyPredownloadPlanUi(g,null,"files");

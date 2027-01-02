@@ -29,6 +29,17 @@ namespace YostarDesktop {
         fallback=valid && !accept?next:null;
         return accept;
     }
+    internal void BeginRefresh(bool versionsOnly,bool contentOnly){
+        if(!versionsOnly)Full=News=false;
+        FullInFlight=!versionsOnly && !contentOnly;
+        if(!contentOnly)Pending=false;
+    }
+    internal void RequestFull(){
+        if(!FullInFlight)Full=true;
+    }
+    internal bool CanRestore(long now){
+        return FormalFailures==0 && PreloadFailures==0 && LastPreload>=0 && Retry<=now && LimitedUntil<=now;
+    }
     internal long Next(bool focus){
         if(Full || News)return LimitedUntil;
         if(Pending || FormalFailures>0 || PreloadFailures>0 || LastFormal<0 || LastPreload<0)

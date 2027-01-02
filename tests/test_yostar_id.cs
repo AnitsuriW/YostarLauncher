@@ -219,6 +219,28 @@ namespace YostarDesktop {
         if(schedule.Due(859,true) || !schedule.Due(860,false) || schedule.FormalFailures!=0)
             throw new Exception("Version backoff mismatch");
         schedule=new VersionSchedule();
+        schedule.BeginRefresh(false,true);
+        schedule.RequestFull();
+        if(!schedule.Full)throw new Exception("F5 lost during news-only refresh");
+        schedule.BeginRefresh(false,false);
+        schedule.RequestFull();
+        if(schedule.Full)throw new Exception("Duplicate full refresh");
+        schedule.Complete(10,true,false,240);
+        if(schedule.CanRestore(300))throw new Exception("Restored using stale preload");
+        schedule.Complete(20,true,true,0);
+        if(schedule.CanRestore(249) || !schedule.CanRestore(250))throw new Exception("Restore ignored server deadline");
+        foreach(bool complete in new[]{true,false}){
+            var runtime=new PredownloadRuntime{Status="failed",ErrorReason="plan_changed"};
+            var record=new PredownloadGameRecord{paused=true};
+            var target=new PreloadData{version="2.0",basis="p"};
+            var ready=new PredownloadPlan{state="plan",version="2.0",basis="p",complete=complete,noDownloadRequired=!complete};
+            if(!runtime.ApplyReadyPlan(ready,target,"folder",record) || runtime.Status!="completed" ||
+               runtime.ErrorReason!=null || record.paused || !record.completionNotified || record.completedBasis!="p")
+                throw new Exception("Ready plan left stale failure or pause state");
+            ready.basis="changed";
+            if(runtime.ApplyReadyPlan(ready,target,"folder",record))throw new Exception("Wrong plan identity");
+        }
+        schedule=new VersionSchedule();
         schedule.Complete(0,true,true,0);
         int polls=0;
         for(int now=15;now<=8*3600;now+=15)
