@@ -214,6 +214,7 @@ namespace YostarDesktop {
         if(schedule.Due(119,true) || !schedule.Due(120,true) || schedule.Due(599,false) || !schedule.Due(600,false))
             throw new Exception("Version detection deadline mismatch");
         schedule.Complete(600,true,false,0);
+        if(schedule.Next(false)!=660 || schedule.Due(659,true))throw new Exception("Single route retry deadline");
         schedule.Complete(660,true,false,200);
         if(schedule.Due(859,true) || !schedule.Due(860,false) || schedule.FormalFailures!=0)
             throw new Exception("Version backoff mismatch");
@@ -224,6 +225,10 @@ namespace YostarDesktop {
             if(schedule.Due(now,false)){polls++;schedule.Complete(now,true,true,0);}
         if(polls!=48)throw new Exception("Unexpected eight-hour polling budget");
         var release=new VersionData{game_latest_version="1.10",game_lowest_version="1.9"};
+        var stale=new VersionData{game_latest_version="9.0"};
+        if(schedule.Accept(stale,release,"1.9") || !schedule.Accept(stale,release,"1.9") ||
+           schedule.Accept(stale,release,"2.0") || schedule.Accept(stale,release,"2.0"))
+            throw new Exception("Rollback must be confirmed and respect local version");
         if(!Store.Newer("1.10","1.9") || Store.Newer("1.1.0","1.1") ||
            release.Accepts(new VersionData{game_latest_version="1.9"},"1.9") ||
            release.Accepts(new VersionData{game_latest_version="1.11",game_lowest_version="1.12"},"1.9") ||
@@ -332,6 +337,16 @@ namespace YostarDesktop {
             var early=PredownloadStore.Sweep(external,gameDir,"1.2.0");
             if(!early.Retry || !File.Exists(owned))throw new Exception("Changed config alone authorized cache removal");
             Store.Save(Path.Combine(gameDir,"manifest.json"),new{name=external.id,version="1.2.0",files=new[]{new{path=external.exe}}});
+            string stage=Path.Combine(gameDir,".yostar-install");
+            Directory.CreateDirectory(stage);
+            var proof=new{id=external.id,version="1.2.0",basis="prod",runId="commit",manifestHash=new string('a',64),state="done"};
+            Store.Save(Path.Combine(stage,"imports.json"),proof);
+            if(!Store.InstallPending(external,gameDir))throw new Exception("Uncommitted import ignored");
+            Store.Save(Path.Combine(stage,"last-receipt.json"),proof);
+            if(Store.InstallPending(external,gameDir))throw new Exception("Cleanup must not block play");
+            Store.Save(Path.Combine(stage,"journal.json"),new{});
+            if(!Store.InstallPending(external,gameDir))throw new Exception("Journal must block play");
+            foreach(string name in new[]{"journal.json","last-receipt.json","imports.json"})File.Delete(Path.Combine(stage,name));
             using(var locked=File.Open(owned,FileMode.Open,FileAccess.Read,FileShare.None)){
                 if(!PredownloadStore.Sweep(external,gameDir,"1.2.0").Retry)throw new Exception("Locked file not deferred");
             }

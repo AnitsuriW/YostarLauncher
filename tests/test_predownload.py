@@ -27,6 +27,20 @@ def run_node(script, env=None):
 
 
 class PredownloadRuntimeTest(unittest.TestCase):
+    def test_content_refresh_does_not_requery_game_versions(self):
+        run_node("""
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+const calls=[];
+const Axios={get:async url=>{calls.push(url);return {code:200,data:{}};}};
+vm.runInNewContext(fs.readFileSync('scripts/runtime/feed-main.js','utf8'),{
+  Axios,process:{env:{YOSTAR_CONTENT_ONLY:'1',YOSTAR_PUBLIC_RESULT:'result'}},setTimeout:()=>{},
+  require:name=>name==='fs'?{writeFileSync:()=>{},renameSync:()=>{}}:
+    name==='electron'?{app:{exit:()=>{}}}:require('./scripts/runtime/predownload')
+});
+assert.equal(calls.length,3);
+assert(!calls.includes('/api/launcher/game/config'));
+""")
+
     def test_light_refresh_uses_two_routes_and_distinguishes_withdrawal(self):
         run_node("""
 const assert=require('node:assert/strict'), fs=require('fs'), vm=require('vm');
@@ -254,6 +268,8 @@ async function poll(data){
             self.assertEqual(data['plan']['state'], 'plan')
             self.assertEqual(data['plan']['downloadSize'], 200 + 18)
             self.assertEqual(data['plan']['requiredSpace'], 150 + 18)
+            self.assertEqual(data['plan']['cachedBytes'], 50)
+            self.assertEqual(data['plan']['remainingDownloadSize'], 168)
             self.assertFalse(data['plan']['noDownloadRequired'])
             self.assertFalse(data['plan']['complete'])
             self.assertTrue(data['traversalBlocked'])
