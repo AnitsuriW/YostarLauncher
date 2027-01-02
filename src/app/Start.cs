@@ -977,7 +977,7 @@ namespace YostarDesktop {
         });
     }
     static bool RefreshBlocked(Game g){
-        return g.HasActiveWriter || g.PreparingInstall || g.Uninstalling || g.Predownload.Preparing ||
+        return g.Sweeping || g.HasActiveWriter || g.PreparingInstall || g.Uninstalling || g.Predownload.Preparing ||
             g.Predownload.PlanCalculating || g.Predownload.DialogPlans>0;
     }
     async void PollVersions(bool focus){
@@ -1724,7 +1724,8 @@ namespace YostarDesktop {
         g.CleanupIdentity=identity;
         g.CleanupDue=0;
         var tickets=PredownloadStore.Config.cleanup;
-        if(Directory.Exists(Path.Combine(g.Folder,PredownloadStore.DirectoryName))){
+        if(Directory.Exists(Path.Combine(g.Folder,PredownloadStore.DirectoryName)) ||
+           Store.HasCleanupMarkers(Path.Combine(g.Folder,".yostar-install"))){
             CleanupTicket previous;
             tickets.TryGetValue(key,out previous);
             var ticket=new CleanupTicket{version=local.version,runId=runId,reason="verify"};

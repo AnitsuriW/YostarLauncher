@@ -251,6 +251,45 @@ async function restoreImports(root,stage,job,api,committed) {
   fs.unlinkSync(log)
 }
 
+// Offline, idempotent post-commit maintenance. The desktop holds the directory
+// lease and verifies the installed configuration and manifest before invoking it.
+function finishInstalled(job) {
+  const root=path.resolve(job.folder), stage=path.join(root,stageName)
+  predownload.ensureSafePath(root,stage)
+  const marker=name=>safe(stage,name+'.json')
+  const local=read(safe(root,configName))
+  if (!job.commitRun || !job.id || local.tag!==job.id || local.version!==job.version ||
+      exists(marker('journal')) || !exists(safe(root,manifestName))) throw Error('path')
+  const committed=exists(marker('committed'))
+  const rec=read(marker(committed?'committed':'last-receipt'))
+  if (rec.id!==job.id || rec.runId!==job.commitRun || rec.version!==job.version ||
+      !rec.basis || !rec.manifestHash || (!committed && rec.state!=='done')) throw Error('path')
+  for (const kind of ['owner','idle']) {
+    if (exists(marker(kind)) && read(marker(kind))!==job.id) throw Error('path')
+  }
+  for (const kind of ['imports','pending-cleanup']) {
+    if (!exists(marker(kind))) continue
+    const m=read(marker(kind))
+    if (m.id!==job.id || m.version!==job.version || m.runId!==rec.runId ||
+        (kind==='imports' && (m.basis!==rec.basis || m.manifestHash!==rec.manifestHash ||
+          path.relative(root,m.root)!==''))) throw Error('path')
+  }
+  if (committed) {
+    if (!extractChanges(rec,job.id)) throw Error('path')
+    // Publish a fallback before finishCommit can remove the commit record.
+    const {id,version,basis,runId,manifestHash}=rec
+    write(marker('last-receipt'),{id,version,basis,runId,manifestHash,state:'done'})
+    finishCommit(stage,job.id)
+  }
+  if (exists(marker('owner'))) {
+    if (exists(marker('idle'))) throw Error('path')
+    move(marker('owner'),marker('idle'))
+  }
+  for (const kind of ['imports','pending-cleanup','last-receipt'])
+    if (exists(marker(kind))) fs.unlinkSync(marker(kind))
+  return local.version
+}
+
 async function install(job,api,report,signal,session) {
   const root=path.resolve(job.folder)
   const stage=path.join(root,stageName)
@@ -686,7 +725,7 @@ module.exports = async function run(file,output,api) {
   }
   let finalPayload=null
   try {
-    const version=await core.withManifestReplan(async session=>{
+    const version=job.mode==='finish' ? finishInstalled(job) : await core.withManifestReplan(async session=>{
       try { return await install(job,api,report,controller.signal,session) }
       finally { Object.assign(lastSnapshot,session.budget,{networkBytes:session.networkBytes}) }
     },controller,job,file)

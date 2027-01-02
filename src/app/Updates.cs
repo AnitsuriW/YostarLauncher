@@ -421,6 +421,27 @@ namespace YostarDesktop {
         }catch(Exception){}
         return null;
     }
+    internal static bool FinishInstalled(Game g,string folder,string version){
+        string run=CommittedRun(g,folder);
+        if(run==null || !IsProviderUpToDate(g))return false;
+        string profile=Path.Combine(Profile,"install",g.id);
+        string request=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json"),result=request+".result";
+        var start=Provider(g,profile,result);
+        start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
+        Save(request,new{mode="finish",g.id,folder,version,commitRun=run,runId=run,
+            protocol=DownloadCoordinator.Protocol,parent=Process.GetCurrentProcess().Id});
+        try{
+            using(var proc=Process.Start(start)){
+                if(!proc.WaitForExit(60000)){
+                    try{proc.Kill();}catch(Exception){}
+                    WaitUntilProcessExited(proc,proc.Id,"cleanup",g.id,run);
+                    return false;
+                }
+                var receipt=ReadFinalResult(result,run);
+                return proc.ExitCode==0 && receipt!=null && receipt.state=="done" && receipt.version==version;
+            }
+        }finally{CleanupTransferFiles(result,request,result+".new",result+".final");}
+    }
     static void AcknowledgeInstallReceipt(Game g,string expectedRunId){
         if(String.IsNullOrEmpty(expectedRunId))return;
         try{

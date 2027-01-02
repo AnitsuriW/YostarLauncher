@@ -254,11 +254,10 @@ namespace YostarDesktop {
         try{
             string pre=Path.Combine(folder,DirectoryName),stage=Path.Combine(folder,".yostar-install");
             using(var lease=Store.AcquireDirectoryLock(folder)){
-                if(!Directory.Exists(pre))return result;
+                if(!Directory.Exists(pre) && !Store.HasCleanupMarkers(stage))return result;
                 if(HasReparsePoint(folder,pre)){result.Skipped++;return result;}
-                if(lease==null || g.Running() || g.LauncherRunning() ||
-                   new[]{"owner.json","journal.json","committed.json","pending-cleanup.json","imports.json"}
-                     .Any(name=>File.Exists(Path.Combine(stage,name)))){result.Retry=true;return result;}
+                if(lease==null || g.Running() || g.LauncherRunning() || HasReparsePoint(folder,stage) ||
+                   Store.InstallPending(g,folder)){result.Retry=true;return result;}
                 string cfg=Path.Combine(folder,"game-launcher-config.json"),mf=Path.Combine(folder,"manifest.json");
                 if(((File.GetAttributes(cfg)|File.GetAttributes(mf))&FileAttributes.ReparsePoint)!=0){result.Skipped++;return result;}
                 using(File.Open(cfg,FileMode.Open,FileAccess.Read,FileShare.Read))
@@ -272,6 +271,11 @@ namespace YostarDesktop {
                         result.Retry=true;
                         return result;
                     }
+                    if(Store.HasCleanupMarkers(stage) && !Store.FinishInstalled(g,folder,version)){
+                        result.Retry=true;
+                        return result;
+                    }
+                    if(!Directory.Exists(pre))return result;
                     foreach(string dir in Directory.GetDirectories(pre,"v-*")){
                         if(HasReparsePoint(folder,dir)){result.Skipped++;continue;}
                         string file=Path.Combine(dir,"meta.json");
