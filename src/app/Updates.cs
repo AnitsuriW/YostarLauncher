@@ -324,7 +324,7 @@ namespace YostarDesktop {
         }
     }
     sealed class InstallReceipt {
-        public string id,version,runId,state,basis,manifestHash;
+        public string id,version,runId,state,basis,manifestHash,manifestDigest,root;
     }
     static void LogTransferResult(string kind,string gameId,string runId,Transfer result,int exitCode){
         if(!String.IsNullOrEmpty(result.progressWarning))
@@ -377,25 +377,38 @@ namespace YostarDesktop {
         }
     }
     internal static bool HasCleanupMarkers(string stage){
-        return File.Exists(Path.Combine(stage,"imports.json")) || File.Exists(Path.Combine(stage,"committed.json")) ||
+        return (File.Exists(Path.Combine(stage,"owner.json")) && File.Exists(Path.Combine(stage,"last-receipt.json"))) ||
+            File.Exists(Path.Combine(stage,"imports.json")) || File.Exists(Path.Combine(stage,"committed.json")) ||
             File.Exists(Path.Combine(stage,"pending-cleanup.json"));
     }
+    static bool MatchesInstalled(Game g,string folder,InstallReceipt rec){
+        if(rec==null || rec.id!=g.id || String.IsNullOrEmpty(rec.runId) || String.IsNullOrEmpty(rec.basis) ||
+           String.IsNullOrEmpty(rec.manifestHash) || VersionNumber(rec.version)==null)return false;
+        return PredownloadStore.MatchesManifest(g,folder,rec.version,rec.basis,rec.manifestDigest);
+    }
     // Only a receipt for this install can turn a leftover import into cleanup-only work.
-    internal static string CommittedRun(Game g,string folder){
+    internal static string CommittedRun(Game g,string folder,string expectedRun=null){
         string stage=Path.Combine(folder,".yostar-install");
         if(File.Exists(Path.Combine(stage,"journal.json")) || !File.Exists(Path.Combine(folder,"manifest.json")))return null;
         var local=g.Inspect(folder);
         if(local==null || VersionNumber(local.version)==null)return null;
         bool committing=File.Exists(Path.Combine(stage,"committed.json"));
         var rec=Read<InstallReceipt>(Path.Combine(stage,committing?"committed.json":"last-receipt.json"),64*1024*1024);
-        if(rec==null || rec.id!=g.id || rec.version!=local.version || String.IsNullOrEmpty(rec.runId) ||
-           String.IsNullOrEmpty(rec.basis) || String.IsNullOrEmpty(rec.manifestHash) || (!committing && rec.state!="done"))return null;
+        if(rec==null || rec.version!=local.version || (expectedRun!=null && rec.runId!=expectedRun) ||
+           (!committing && rec.state!="done") || !MatchesInstalled(g,folder,rec))return null;
+        string target=Path.Combine(stage,"target.json");
+        if(!committing && File.Exists(Path.Combine(stage,"owner.json")) && File.Exists(target)){
+            var plan=Read<InstallReceipt>(target);
+            if(plan==null || plan.id!=rec.id || plan.version!=rec.version || plan.basis!=rec.basis ||
+               plan.manifestHash!=rec.manifestHash || plan.runId!=rec.runId)return null;
+        }
         foreach(string name in new[]{"imports.json","pending-cleanup.json"}){
             string path=Path.Combine(stage,name);
             if(!File.Exists(path))continue;
             var marker=Read<InstallReceipt>(path,64*1024*1024);
             if(marker==null || marker.id!=rec.id || marker.runId!=rec.runId || marker.version!=rec.version ||
-               (name=="imports.json" && (marker.basis!=rec.basis || marker.manifestHash!=rec.manifestHash)))return null;
+               (name=="imports.json" && (marker.basis!=rec.basis || marker.manifestHash!=rec.manifestHash ||
+                   !String.Equals(marker.root,Path.GetFullPath(folder).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))))return null;
         }
         return rec.runId;
     }
@@ -412,12 +425,7 @@ namespace YostarDesktop {
             if(File.Exists(Path.Combine(stage,"journal.json")) || !File.Exists(Path.Combine(g.Folder,"manifest.json")))return null;
             var installed=g.Inspect(g.Folder);
             if(installed==null || String.IsNullOrEmpty(installed.version))return null;
-            foreach(string name in new[]{"last-receipt.json","committed.json"}){
-                var rec=Read<InstallReceipt>(Path.Combine(stage,name),64*1024*1024);
-                if(rec!=null && rec.runId==expectedRunId && rec.id==g.id && rec.version==installed.version &&
-                   !String.IsNullOrEmpty(rec.basis) && !String.IsNullOrEmpty(rec.manifestHash) &&
-                   (name=="committed.json" || rec.state=="done"))return rec.version;
-            }
+            if(CommittedRun(g,g.Folder,expectedRunId)!=null)return installed.version;
         }catch(Exception){}
         return null;
     }
@@ -731,7 +739,8 @@ namespace YostarDesktop {
             }
             if(finalResult.state=="done"){
                 var installed=g.Inspect(g.Folder);
-                if(installed==null || installed.version!=finalResult.version)
+                if(installed==null || installed.version!=finalResult.version ||
+                   await Task.Run(()=>CommittedRun(g,g.Folder,runId))==null)
                     finalResult=new Transfer{state="error",reason="receipt"};
             }
             LogTransferResult("formal",g.id,runId,finalResult,proc.ExitCode);

@@ -11,7 +11,7 @@ const exists = file => fs.existsSync(file)
 const mkdir = dir => fs.mkdirSync(dir, {recursive:true})
 
 function write(file, data) {
-  core.writeCriticalJson(file, data)
+  core.writeCriticalJson(file, data, 5, true)
 }
 
 function relative(name) {
@@ -121,10 +121,27 @@ function rollback(root, stage, expectedId = null) {
   fs.unlinkSync(journal)
 }
 
+function validatePublished(dir,meta) {
+  const local=read(safe(dir,configName))
+  const file=safe(dir,manifestName)
+  const raw=read(file)
+  if (local.tag!==meta.id || local.version!==meta.version ||
+      (meta.exe && (String(local.name).replace(/\.exe$/i,'')+'.exe').toLowerCase()!==meta.exe.toLowerCase()) ||
+      (meta.args && JSON.stringify(local.params||[])!==JSON.stringify(meta.args)) ||
+      raw.name!==meta.id || raw.version!==meta.version || raw.basis!==meta.basis ||
+      core.computeManifestHash(predownload.validateManifest({source:'/',file:raw.files}).file)!==meta.manifestHash)
+    throw Error('manifest')
+  const digest=require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+  if (meta.manifestDigest && meta.manifestDigest!==digest) throw Error('manifest')
+  return digest
+}
+
 function finishCommit(stage, expectedId = null) {
   const receipt=safe(stage,'committed.json')
   if (!exists(receipt)) return
-  const changes=extractChanges(read(receipt), expectedId)
+  const record=read(receipt)
+  const changes=extractChanges(record, expectedId)
+  if (record.manifestDigest) validatePublished(path.dirname(stage),record)
   if (!changes) throw Error('path')
   // Validate the entire receipt and every path before deleting the first backup.
   for (const change of changes) {
@@ -132,6 +149,7 @@ function finishCommit(stage, expectedId = null) {
     const backup=safe(stage,'old/'+change.name)
     if (exists(safe(stage,'new/'+change.name)) && !change.remove) throw Error('path')
     if (change.remove ? exists(file) : !fs.statSync(file,{throwIfNoEntry:false})?.isFile()) throw Error('path')
+    if (change.backupToken && exists(backup) && core.fileToken(backup,true)!==change.backupToken) throw Error('occupied')
     if (exists(backup) && (change.hadOriginal===false || !fs.statSync(backup).isFile())) throw Error('path')
   }
   const dirs=new Set()
@@ -148,27 +166,47 @@ function finishCommit(stage, expectedId = null) {
   fs.unlinkSync(receipt)
 }
 
-function commit(root,stage,changes,meta) {
+function commit(root,stage,changes,meta,expected,unchanged) {
+  const check=file=>{
+    if (expected.has(file) && core.fileToken(file)!==expected.get(file)) throw Error('occupied')
+  }
+  const checkAll=()=>{ for (const file of expected.keys()) check(file) }
+  unchanged()
+  checkAll()
   const journal=safe(stage,'journal.json')
   const trackedChanges=changes.map(change=>{
     const file=safe(root,change.name)
     if (exists(safe(stage,'old/'+change.name)) || (exists(file) && !fs.statSync(file).isFile())) throw Error('path')
     if (change.remove && !exists(file)) throw Error('path')
     if (!change.remove && !fs.statSync(safe(stage,'new/'+change.name),{throwIfNoEntry:false})?.isFile()) throw Error('path')
-    return Object.assign({},change,{hadOriginal:exists(file)})
+    return Object.assign({},change,{hadOriginal:exists(file),backupToken:core.fileToken(file,true)})
   })
   const record={schema:1,...meta,changes:trackedChanges}
   if (!extractChanges(record,meta.id)) throw Error('path')
   write(journal,record)
   try {
+    unchanged()
+    checkAll()
     for (const change of trackedChanges) {
       const file=safe(root,change.name)
+      check(file)
       if (exists(file)) {
         if (!fs.statSync(file).isFile()) throw Error('path')
-        move(file,safe(stage,'old/'+change.name))
+        const backup=safe(stage,'old/'+change.name)
+        move(file,backup)
+        if (core.fileToken(backup,true)!==change.backupToken) throw Error('occupied')
       }
-      if (!change.remove) move(safe(stage,'new/'+change.name),file)
+      if (!change.remove) {
+        const incoming=safe(stage,'new/'+change.name)
+        check(incoming)
+        if (exists(file)) throw Error('occupied')
+        move(incoming,file)
+        expected.delete(incoming)
+      }
+      expected.set(file,core.fileToken(file))
     }
+    checkAll()
+    validatePublished(root,meta)
     fs.renameSync(journal,safe(stage,'committed.json'))
   } catch (error) {
     rollback(root,stage,meta && meta.id ? meta.id : null)
@@ -206,6 +244,28 @@ function ownedSource(root,id,dir,name,owners) {
   return meta
 }
 
+// Disarm the old path before either cleanup implementation can see a
+// replacement file. Group writes by cache, including interrupted moves.
+function retireMovedPaths(root,id,files) {
+  const groups=new Map()
+  for (const f of files) {
+    const dir=predownload.getCacheDirectory(root,f)
+    if (!groups.has(dir)) groups.set(dir,[])
+    groups.get(dir).push(f)
+  }
+  for (const [dir,items] of groups) {
+    const metaFile=predownload.ensureSafePath(root,path.join(dir,'..','meta.json'))
+    if (!exists(metaFile)) continue
+    const meta=read(metaFile)
+    if (meta.id!==id || meta.version!==items[0].version || meta.basis!==items[0].basis) continue
+    for (const f of items) {
+      for (const map of [meta.trustedPartials,meta.cleanupOnly])
+        if (map) for (const key of [f.name,f.name.toLowerCase()]) delete map[key]
+    }
+    write(metaFile,meta)
+  }
+}
+
 function quarantineImport(stage,file,intent) {
   const stat=fs.lstatSync(file,{bigint:true})
   if (!stat.isFile() || stat.nlink!==1n || String(stat.ino)!==intent.ino ||
@@ -237,7 +297,7 @@ async function restoreImports(root,stage,job,api,committed,restored) {
     fs.unlinkSync(log)
     return
   }
-  const owners=new Map()
+  const owners=new Map(), displaced=[]
   for (const file of data.files) {
     const name=relative(file.name)
     const dest=safe(stage,'new/'+name)
@@ -246,13 +306,17 @@ async function restoreImports(root,stage,job,api,committed,restored) {
     if (!stat || String(stat.ino)!==file.ino || String(stat.dev)!==file.dev) continue
     const dir=predownload.getCacheDirectory(root,file)
     const src=predownload.ensureSafePath(root,path.join(dir,name+'.tmp'))
-    if (!stat.isFile() || stat.nlink!==1n ||
-        !ownedSource(root,job.id,dir,name,owners)) throw Error('cache_conflict')
+    if (!stat.isFile() || stat.nlink!==1n) throw Error('cache_conflict')
+    const owned=ownedSource(root,job.id,dir,name,owners)
+    if (owned && exists(src)) displaced.push(file)
     if (Number(stat.size)!==file.size || String(await api.hash(dest))!==file.hash) {
       quarantineImport(stage,dest,file)
       continue
     }
     predownload.ensureSafePath(root,src)
+    // If the source marker disappeared, keep the verified staged copy.
+    // Only a fresh formal manifest may authorize installing it.
+    if (!owned) continue
     if (exists(src)) {
       // Another updater may have restored a cache. Leave both copies untouched.
       if (!fs.lstatSync(src).isFile()) throw Error('cache_conflict')
@@ -263,6 +327,7 @@ async function restoreImports(root,stage,job,api,committed,restored) {
     if (after.dev===stat.dev && after.ino===stat.ino && after.size===stat.size && after.mtimeNs===stat.mtimeNs)
       restored.set(src,{stamp:stamp(after),hash:file.hash})
   }
+  retireMovedPaths(root,job.id,displaced)
   fs.unlinkSync(log)
 }
 
@@ -279,6 +344,7 @@ function finishInstalled(job) {
   const rec=read(marker(committed?'committed':'last-receipt'))
   if (rec.id!==job.id || rec.runId!==job.commitRun || rec.version!==job.version ||
       !rec.basis || !rec.manifestHash || (!committed && rec.state!=='done')) throw Error('path')
+  validatePublished(root,rec)
   for (const kind of ['owner','idle']) {
     if (exists(marker(kind)) && read(marker(kind))!==job.id) throw Error('path')
   }
@@ -292,8 +358,8 @@ function finishInstalled(job) {
   if (committed) {
     if (!extractChanges(rec,job.id)) throw Error('path')
     // Publish a fallback before finishCommit can remove the commit record.
-    const {id,version,basis,runId,manifestHash}=rec
-    write(marker('last-receipt'),{id,version,basis,runId,manifestHash,state:'done'})
+    const {changes,...proof}=rec
+    write(marker('last-receipt'),{...proof,state:'done'})
     finishCommit(stage,job.id)
   }
   if (exists(marker('owner'))) {
@@ -334,6 +400,10 @@ async function install(job,api,report,signal,session) {
       fs.unlinkSync(pendingCleanup)
     }
   }
+  const unchanged=core.installGuard(root), expected=new Map()
+  const remember=file=>expected.set(file,core.fileToken(file))
+  remember(config)
+  remember(safe(root,manifestName))
   const oldConfig=exists(safe(root,configName)) ? read(safe(root,configName)) : null
   if (oldConfig && oldConfig.tag!==job.id) throw Error('path')
   report('checking',0)
@@ -361,6 +431,7 @@ async function install(job,api,report,signal,session) {
   const manifestHash=core.computeManifestHash(manifest.file)
   // Recover existing work first, but do not mark an idle game pending on a failed preflight.
   if (signal.aborted) throw Error('paused')
+  unchanged()
   if (!existing) {
     const init=fs.mkdtempSync(stage+'.init-')
     const marker=path.join(init,'owner.json')
@@ -378,6 +449,8 @@ async function install(job,api,report,signal,session) {
     if (!exists(owner) && !exists(idle) && !exists(lastReceipt)) throw Error('path')
     for (const f of [owner,idle]) if (exists(f) && read(f)!==job.id) throw Error('path')
   }
+  // A previous successful receipt must never authorize a new pending run.
+  if (exists(lastReceipt)) fs.unlinkSync(lastReceipt)
   if (!exists(owner)) {
     if (exists(idle)) fs.renameSync(idle,owner)
     else write(owner,job.id)
@@ -439,6 +512,7 @@ async function install(job,api,report,signal,session) {
     if (signal.aborted) throw Error('paused')
     const name=relative(item.path)
     const local=safe(root,name)
+    remember(local)
     const target=safe(stage,'new/'+name)
     report('checking',Math.floor(100*checked++/manifest.file.length))
     if (await valid(local,item)) {
@@ -527,6 +601,7 @@ async function install(job,api,report,signal,session) {
   const budget=session.budget={requiredSpace:required,reuseBytes:verifiedBytes+partialBytes+
     pendingCopies.reduce((n,c)=>n+c.partialStat.size-c.task.received,0),movedBytes:0}
   budget.downloadSize=total-budget.reuseBytes
+  unchanged()
   const space=await core.reserveSpace(session,root,required,signal)
   const record={schema:1,id:job.id,root,runId:job.runId,version,basis,manifestHash,files:intents}
   if (intents.length) core.writeCriticalJson(imports,record,5,true)
@@ -611,7 +686,7 @@ async function install(job,api,report,signal,session) {
   budget.reuseBytes=verifiedBytes+partialBytes
   budget.downloadSize=total-budget.reuseBytes
   // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
-  write(targetFile,{id:job.id,version,basis,manifestHash})
+  write(targetFile,{id:job.id,version,basis,manifestHash,runId:job.runId||''})
   let received=verifiedBytes+partialBytes
   const buildUrl=(host,name)=>{
     const base=typeof api.requestFn==='function' ? new URL(host) : secure(host)
@@ -699,6 +774,7 @@ async function install(job,api,report,signal,session) {
     const targetToVerify=changesSet.has(name.toLowerCase())
       ? safe(stage,'new/'+name)
       : safe(root,name)
+    if (!expected.has(targetToVerify)) remember(targetToVerify)
     if (!(await valid(targetToVerify,item))) {
       const moved=intents.find(file=>file.imported && file.name===name)
       if (!moved) throw Error('checksum')
@@ -709,9 +785,13 @@ async function install(job,api,report,signal,session) {
   const previous=safe(root,manifestName)
   if (oldConfig && exists(previous)) {
     const old=read(previous)
-    if (old.name===job.id) for (const item of old.files||[]) {
-      const name=relative(item.path)
-      if (!names.has(name.toLowerCase()) && await valid(safe(root,name),item)) changes.push({name,remove:true})
+    if (old.name===job.id && predownload.validVersion(old.version) &&
+        !predownload.versionCompare(old.version,oldConfig.version) && Array.isArray(old.files)) for (const item of old.files) {
+      const name=predownload.normalizeManifestPath(item.path)
+      if (names.has(name.toLowerCase())) continue
+      const file=safe(root,name)
+      remember(file)
+      if (await valid(file,item)) changes.push({name,remove:true})
     }
   }
   if (signal.aborted) throw Error('paused')
@@ -722,7 +802,14 @@ async function install(job,api,report,signal,session) {
     gameUninstallScript:game.game_uninstall_script||''
   })
   changes.push({name:manifestName},{name:configName})
-  commit(root,stage,changes,{id:job.id,version,basis,manifestHash,runId:job.runId||''})
+  const proof={id:job.id,version,basis,manifestHash,runId:job.runId||'',exe:job.exe,args:job.args}
+  const incoming=safe(stage,'new')
+  proof.manifestDigest=validatePublished(incoming,proof)
+  remember(safe(incoming,configName))
+  remember(safe(incoming,manifestName))
+  unchanged()
+  retireMovedPaths(root,job.id,intents.filter(f=>f.imported))
+  commit(root,stage,changes,proof,expected,unchanged)
   if (intents.length) try { fs.unlinkSync(imports) } catch (_) {}
   // Post-commit cleanup is best-effort; never turn a committed install into a failure.
   try {

@@ -416,6 +416,7 @@ async function execute(job, api, report, signal, limiter, session) {
   if (!exists(root) || fs.lstatSync(root).isSymbolicLink()) throw Error('path')
   const configFile = ensureSafePath(root, path.join(root, CONFIG_NAME))
   if (!exists(configFile)) throw Error('path')
+  const unchanged = core.installGuard(root)
   const localConfig = readJson(configFile)
   if (!job.id || localConfig?.tag !== job.id) throw Error('path')
   const localVersion = String(localConfig?.version || '').trim()
@@ -493,6 +494,7 @@ async function execute(job, api, report, signal, limiter, session) {
 
     if (signal.aborted) throw Error('paused')
   }
+  unchanged()
   const remainingDownloadSize = plan.downloadSize - plan.cachedBytes
   if (job.mode === 'plan') {
     return {
@@ -534,6 +536,7 @@ async function execute(job, api, report, signal, limiter, session) {
   let hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
   if (needsNetwork && !hosts.length) throw Error('manifest')
 
+  unchanged()
   // A directory can appear or change ownership during hashing or network waits.
   ensureSafePath(root, metaFile)
   if (existingMeta ? !exists(metaFile) || JSON.stringify(readJson(metaFile)) !== JSON.stringify(existingMeta)
@@ -690,6 +693,7 @@ async function execute(job, api, report, signal, limiter, session) {
   emitProgress('checking', true)
   // Re-verify every file in the manifest before reporting completion.
   await verifyAll()
+  unchanged()
   return {
     state: 'done',
     version: target.version,

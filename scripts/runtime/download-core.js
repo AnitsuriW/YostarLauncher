@@ -77,6 +77,25 @@ function writeCriticalJson(file, data, retries = 5, durable = false) {
   throw lastError
 }
 
+// The launcher's lease does not cover another updater or a user's edits.
+function fileToken(file, renamed=false) {
+  const s=fs.lstatSync(file,{bigint:true,throwIfNoEntry:false})
+  if (!s) return null
+  if (s.isSymbolicLink()) throw Error('path')
+  return [s.dev,s.ino,s.size,s.mtimeNs,renamed?'':s.ctimeNs].join(':')
+}
+
+function installGuard(root) {
+  const dir=fs.lstatSync(root,{bigint:true})
+  const files=['game-launcher-config.json','manifest.json'].map(name=>path.join(root,name))
+  const initial=files.map(f=>fileToken(f))
+  return () => {
+    const now=fs.lstatSync(root,{bigint:true})
+    if (!now.isDirectory() || now.dev!==dir.dev || now.ino!==dir.ino ||
+        files.some((f,i)=>fileToken(f)!==initial[i])) throw Error('occupied')
+  }
+}
+
 function computeManifestHash(files) {
   const normalized = (files || [])
     .map(item => [
@@ -1596,6 +1615,7 @@ async function runDownloadQueue(options) {
 }
 
 module.exports = {
+  fileToken, installGuard,
   TRANSIENT_FS_CODES,
   monotonicMs,
   sleep,

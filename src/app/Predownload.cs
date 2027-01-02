@@ -247,8 +247,23 @@ namespace YostarDesktop {
     }
     sealed class InstalledEntry {public string path;}
     sealed class InstalledManifest {
-        public string name,version;
+        public string name,version,basis;
         public InstalledEntry[] files;
+    }
+    internal static bool MatchesManifest(Game g,string folder,string version,string basis=null,string digest=null){
+        string file=Path.Combine(folder,"manifest.json");
+        try{
+            using(var input=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                var manifest=Store.Read<InstalledManifest>(file,64*1024*1024);
+                if(manifest==null || manifest.name!=g.id || manifest.version!=version ||
+                   (basis!=null && manifest.basis!=basis) || manifest.files==null ||
+                   !manifest.files.Any(item=>item!=null && item.path!=null &&
+                       String.Equals(item.path.TrimStart('/'),g.exe,StringComparison.OrdinalIgnoreCase)))return false;
+                if(digest==null)return true;
+                using(var sha=SHA256.Create())
+                    return String.Equals(BitConverter.ToString(sha.ComputeHash(input)).Replace("-",""),digest,StringComparison.OrdinalIgnoreCase);
+            }
+        }catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
     }
     // Keep both publisher records open without sharing writes while confirming an external upgrade.
     internal static CleanupResult Sweep(Game g,string folder,string version){
@@ -265,11 +280,8 @@ namespace YostarDesktop {
                 using(File.Open(cfg,FileMode.Open,FileAccess.Read,FileShare.Read))
                 using(File.Open(mf,FileMode.Open,FileAccess.Read,FileShare.Read)){
                     var installed=g.Inspect(folder);
-                    var manifest=Store.Read<InstalledManifest>(mf,64*1024*1024);
                     if(installed==null || installed.version!=version || Store.VersionNumber(version)==null ||
-                       manifest==null || manifest.version!=version || manifest.name!=g.id ||
-                       manifest.files==null || !manifest.files.Any(item=>item!=null && item.path!=null &&
-                           String.Equals(item.path.TrimStart('/'),g.exe,StringComparison.OrdinalIgnoreCase))){
+                       !MatchesManifest(g,folder,version)){
                         result.Retry=true;
                         return result;
                     }

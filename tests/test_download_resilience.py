@@ -1517,7 +1517,7 @@ const api = {{
   hash:async f=>String(fs.statSync(f).size),
   requestFn:async(_,start)=>Object.assign(require('stream').Readable.from([Buffer.from('0123456789'.slice(start))]),
     {{statusCode:start?206:200,headers:start?{{'content-range':'bytes '+start+'-9/10'}}:{{}}}}),
-  writeManifest:(f,v,b,id,items)=>save(f,{{name:id,files:items}}), writeConfig:save
+  writeManifest:(f,v,b,id,items)=>save(f,{{name:id,version:v,basis:b,files:items}}), writeConfig:save
 }};
 async function run(fn, data=job) {{
   const request=path.join(root,'request'), result=path.join(root,'result');
@@ -1531,6 +1531,67 @@ console.log('finished');
 }})().catch(e=>{{console.error(e); process.exitCode=1;}});
 """)
             self.assertEqual(result.strip(), 'finished')
+
+    def test_external_update_wins(self):
+        self.exercise(r"""
+const req=api.requestFn; api.requestFn=async (...args)=>{save(cfg,{tag:job.id,version:'3.0',name:job.exe});save(path.join(root,'manifest.json'),{name:job.id,version:'3.0',files:[{path:job.exe,size:14,hash:'14'}]});fs.writeFileSync(path.join(root,job.exe),'newer_external');return req(...args);};
+const r=await run(install,{...job,expectedVersion:target.version,expectedBasis:target.basis});assert.equal(r.reason,'occupied');
+assert.equal(read(cfg).version,'3.0');
+assert.equal(fs.readFileSync(path.join(root,job.exe),'utf8'),'newer_external');
+""")
+
+    def test_preload_external_update(self):
+        self.exercise(r"""
+const p={...job,version:'3.0',basis:'v3'};let cfgUsed=0; const plan=await run(pre,{...p,mode:'plan'});const prev=api.manifest;api.manifest=(...a)=>{save(cfg,{tag:job.id,version:'3.0',name:job.exe});return prev(...a)};const req=api.requestFn;api.requestFn=(...args)=>{cfgUsed++;return req(...args)};const r=await run(pre,{...p,mode:'download',approved:plan}); assert.equal(r.reason,'occupied');assert.equal(cfgUsed,0);
+""")
+
+    def test_late_modified_removal(self):
+        self.exercise(r"""
+const removed=path.join(root,'outdated.bin');fs.writeFileSync(removed,'old');save(path.join(root,'manifest.json'),{name:job.id,version:'1.0',files:[{path:'outdated.bin',size:'3',hash:'3'}]});const write=api.writeConfig;api.writeConfig=(...args)=>{fs.writeFileSync(removed,'user changed data');write(...args)};const r=await run(install);assert.equal(r.reason,'occupied');assert.equal(fs.readFileSync(removed,'utf8'),'user changed data');
+""")
+
+    def test_late_created_target(self):
+        self.exercise(r"""
+fs.unlinkSync(cfg);const req=api.requestFn;api.requestFn=async(...args)=>{fs.writeFileSync(path.join(root,job.exe),'my_existing_file');return req(...args)};const r=await run(install);assert.equal(r.reason,'occupied');assert.equal(fs.readFileSync(path.join(root,job.exe),'utf8'),'my_existing_file');
+""")
+
+    def test_late_modified_retained_file(self):
+        self.exercise(r"""
+let n=0;const oldHash=api.hash;const p=path.join(root,job.exe);fs.writeFileSync(p,'0123456789');const old=path.join(root,'obsolete');fs.writeFileSync(old,'old');save(path.join(root,'manifest.json'),{name:job.id,version:'1.0',files:[{path:'obsolete',size:'3',hash:'3'}]});api.hash=async (f)=>{const r=await oldHash(f);if(f===old)fs.writeFileSync(p,'other');return r};const res=await run(install);assert.equal(res.reason,'occupied');assert.equal(read(cfg).version,'1.0');
+""")
+
+    def test_no_delete_from_mismatched_manifest(self):
+        self.exercise(r"""
+const old=path.join(root,'untouched.bin');fs.writeFileSync(old,'older');save(path.join(root,'manifest.json'),{name:job.id,version:'3.0',files:[{path:'untouched.bin',size:5,hash:'5'}]});const x=await run(install);assert.equal(x.state,'done');assert(fs.existsSync(old));
+""")
+
+    def test_recreated_cache_survives_cleanup(self):
+        self.exercise(r"""
+job.moveCache=true;fs.mkdirSync(cache,{recursive:true});const src=path.join(cache,job.exe+'.tmp');save(path.join(cache,'..','meta.json'),{...target,id:job.id,manifestHash:'old',trustedPartials:{'game.exe':'old'}});fs.writeFileSync(src,'0123456789');
+const rename=fs.renameSync;fs.renameSync=(from,to)=>{rename(from,to);if(from===src)throw Error('interrupted')};await run(install);fs.renameSync=rename;fs.writeFileSync(src,'XXXXXXXXXX');
+api.hash=async f=>fs.readFileSync(f,'utf8')==='0123456789'?'10':'77';
+const b=await run(install,{...job,runId:'retry'});assert.equal(b.state,'done');assert.equal(fs.readFileSync(src,'utf8'),'XXXXXXXXXX');
+pre.clearObsoletePredownloadCaches(root,'2.0',job.id);assert(fs.existsSync(src));
+""")
+
+    def test_missing_source_proof_uses_staged_file(self):
+        self.exercise(r"""
+job.moveCache=true;fs.mkdirSync(cache,{recursive:true});const src=path.join(cache,job.exe+'.tmp');save(path.join(cache,'..','meta.json'),{...target,id:job.id,manifestHash:'old',trustedPartials:{'game.exe':'old'}});fs.writeFileSync(src,'0123456789');
+const rename=fs.renameSync;fs.renameSync=(from,to)=>{rename(from,to);if(from===src)throw Error('interrupted')};await run(install);fs.renameSync=rename;fs.unlinkSync(path.join(cache,'..','meta.json'));api.domains=async()=>{throw Error('unexpected network')};
+api.hash=async f=>fs.readFileSync(f,'utf8')==='0123456789'?'10':'77';
+const b=await run(install,{...job,runId:'retry'});assert.equal(b.state,'done');assert.equal(read(cfg).version,'2.0');
+""")
+
+    def test_writer_must_publish_valid_metadata(self):
+        self.exercise(r"""
+api.writeConfig=(out,data)=>{save(out,{...data,version:'1.3'})};const obsolete=pre.getCacheDirectory(root,{version:'1.9',basis:'v19'});fs.mkdirSync(obsolete,{recursive:true});save(path.join(obsolete,'..','meta.json'),{version:'1.9',basis:'v19',id:job.id,manifestHash:'old',trustedPartials:{'a.bin':'old'}});fs.writeFileSync(path.join(obsolete,'a.bin.tmp'),'abc');const r=await run(install);assert.equal(r.reason,'manifest');assert.equal(read(cfg).version,'1.0');assert(fs.existsSync(obsolete));
+""")
+
+    def test_critical_proofs_synced(self):
+        self.exercise(r"""
+const write=core.writeCriticalJson, seen=[];
+core.writeCriticalJson=(file,body,n,durable)=>{if(['journal.json','last-receipt.json'].includes(path.basename(file)))seen.push(durable);return write(file,body,n,durable)};assert.equal((await run(install)).state,'done');assert.deepEqual(seen,[true,true]);
+""")
 
     def test_limiter_fifo_downshift_and_cancel(self):
         self.exercise("""
