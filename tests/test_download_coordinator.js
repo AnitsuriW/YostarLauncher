@@ -32,6 +32,9 @@ async function main() {
   const amount = Math.floor(disk.bavail * disk.bsize * 0.7)
   await space(formal,amount)
   await assert.rejects(space(pre,amount),e=>e.message==='space' && e.shortfall>0 && e.shortfall<=amount)
+  // A reservation on another volume must not count against this request.
+  await pre.ask({op:'space',volume:'different',bytes:amount},signal)
+  await space(formal,amount)
   await space(formal,0)
   await space(pre,amount)
   await space(pre,0)

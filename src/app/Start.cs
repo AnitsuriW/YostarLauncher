@@ -2200,8 +2200,7 @@ namespace YostarDesktop {
         Show("PredownloadInfoStack",true);
         Show("PredownloadDialogErrorRow",false);
         Btn("PredownloadStartBtn").IsEnabled=false;
-        long? free=Store.GetDriveAvailableSpace(g.Folder);
-        Text("PredownloadFreeSpace").Text=free.HasValue?Transfer.FormatBytes(free.Value):"--";
+        Text("PredownloadFreeSpace").Text="--";
         Text("PredownloadFreeSpace").Foreground=BrushOf("#B4B8C0");
         Text("PredownloadRequiredSpace").Text=L.T("准备中…","準備中…","Preparing…");
         Show("PredownloadDialog",true);
@@ -2211,7 +2210,7 @@ namespace YostarDesktop {
     }
     void ApplyPredownloadPlanUi(Game g,PredownloadPlan plan,string error){
         if(predownloadDialogGame!=g || Get<Grid>("PredownloadDialog").Visibility!=Visibility.Visible)return;
-        long? free=Store.GetDriveAvailableSpace(g.Folder);
+        long? free=DownloadCoordinator.Available(g.Folder,plan!=null?plan.volume:null);
         Text("PredownloadFreeSpace").Text=free.HasValue?Transfer.FormatBytes(free.Value):"--";
         if(plan==null || plan.state!="plan"){
             Show("PredownloadDialogErrorRow",true);
@@ -2241,7 +2240,8 @@ namespace YostarDesktop {
         Text("PredownloadFreeSpace").Foreground=BrushOf(lowSpace?"#FF7B73":"#B4B8C0");
         if(lowSpace){
             Show("PredownloadDialogErrorRow",true);
-            Text("PredownloadDialogErrorText").Text=PredownloadStore.ErrorMessage("space");
+            Text("PredownloadDialogErrorText").Text=PredownloadStore.ErrorMessage("space")+
+                L.F(" · 还需 {0}"," · 不足 {0}"," · Short by {0}",Transfer.FormatBytes(plan.requiredSpace-free.Value));
         }
         Btn("PredownloadStartBtn").IsEnabled=!lowSpace;
     }

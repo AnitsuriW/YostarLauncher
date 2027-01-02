@@ -975,10 +975,10 @@ module.exports = async function run(file,output,api) {
     },controller,job,file)
     finalPayload={state:'done',version,runId,seq:reporter.getSeq()+1}
   } catch (error) {
-    const {reason,detail}=core.failureDetails(error,lastSnapshot.state)
+    const {reason,detail,shortfall}=core.failureDetails(error,lastSnapshot.state)
     finalPayload=reason==='paused' || error.name==='AbortError'
       ? {state:'paused',percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
-      : {state:'error',reason,detail,exhausted:!!error.exhausted,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
+      : {state:'error',reason,detail,shortfall,exhausted:!!error.exhausted,percent:lastSnapshot.percent,received:lastSnapshot.received,total:lastSnapshot.total,runId,seq:reporter.getSeq()+1}
   } finally {
     clearInterval(timer)
     reporter.stop()

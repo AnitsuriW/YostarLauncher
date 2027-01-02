@@ -1732,6 +1732,20 @@ assert.equal(calls,1);
 assert.equal(queries,2);
 """)
 
+    def test_space_shortfall_reaches_both_receipts(self):
+        self.exercise(r"""
+const p={...job,version:'3.0',basis:'v3'};
+const plan=await run(pre,{...p,mode:'plan'});
+assert.equal(plan.volume,String(fs.statSync(root,{bigint:true}).dev));
+core.reserveSpace=async()=>{throw Object.assign(Error('space'),{shortfall:12345})};
+const a=await run(install);
+const b=await run(pre,{...p,mode:'download',approved:plan});
+for(const result of [a,b]){
+  assert.equal(result.reason,'space');
+  assert.equal(result.shortfall,12345);
+}
+""")
+
     def test_optional_update_space_failure_preserves_play(self):
         self.exercise(r"""
 fs.writeFileSync(path.join(root,job.exe),'older');
@@ -1786,6 +1800,7 @@ const t={name:'x'}, ac=new AbortController();
 let n=0;
 await assert.rejects(core.runDownloadQueue({
   tasks:[t],hosts:['https://test.invalid'],signal:ac.signal,retryBackoffMs:[0],
+  requestFn:()=>assert.fail('transport called after a local failure'),
   downloadTask:async()=>{
     if(++n===15)ac.abort();
     throw Object.assign(Error('cannot access local file'),{code:'ENAMETOOLONG'});

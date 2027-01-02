@@ -511,6 +511,7 @@ async function execute(job, api, report, signal, limiter, session) {
   if (job.mode === 'plan') {
     return {
       manifestHash, cachedBytes:plan.cachedBytes, remainingDownloadSize,
+      volume:String(fs.statSync(root,{bigint:true}).dev),
       state: 'plan',
       version: target.version,
       basis: target.basis,

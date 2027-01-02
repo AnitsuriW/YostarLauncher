@@ -13,7 +13,7 @@ namespace YostarDesktop {
     public long? decompression_size;
  }
  public sealed class PredownloadPlan {
-    public string state,version,basis,reason,runId;
+    public string state,version,basis,reason,runId,volume;
     public string manifestHash;
     public long downloadSize,cachedBytes,remainingDownloadSize,requiredSpace,seq;
     public int protocol;
