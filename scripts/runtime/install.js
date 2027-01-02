@@ -214,11 +214,18 @@ function quarantineImport(stage,file,intent) {
   move(file,path.join(dir,relative(intent.name)))
 }
 
+function sameRoot(root,recorded) {
+  if (typeof recorded!=='string' || !path.isAbsolute(recorded) || path.relative(root,recorded)!=='') return false
+  if (root===recorded) return true
+  const a=fs.lstatSync(root,{bigint:true}), b=fs.lstatSync(recorded,{bigint:true,throwIfNoEntry:false})
+  return a.isDirectory() && b?.isDirectory() && a.ino!==0n && a.dev===b.dev && a.ino===b.ino
+}
+
 async function restoreImports(root,stage,job,api,committed) {
   const log=safe(stage,'imports.json')
   if (!exists(log)) return
   const data=read(log)
-  if (data.schema!==1 || data.id!==job.id || data.root!==root || !data.runId ||
+  if (data.schema!==1 || data.id!==job.id || !sameRoot(root,data.root) || !data.runId ||
       !Array.isArray(data.files) || !data.version || !data.basis || !data.manifestHash) throw Error('path')
   if (committed && committed.id===data.id && committed.runId===data.runId &&
       committed.version===data.version && committed.manifestHash===data.manifestHash) {
@@ -272,7 +279,7 @@ function finishInstalled(job) {
     const m=read(marker(kind))
     if (m.id!==job.id || m.version!==job.version || m.runId!==rec.runId ||
         (kind==='imports' && (m.basis!==rec.basis || m.manifestHash!==rec.manifestHash ||
-          path.relative(root,m.root)!==''))) throw Error('path')
+          !sameRoot(root,m.root)))) throw Error('path')
   }
   if (committed) {
     if (!extractChanges(rec,job.id)) throw Error('path')
@@ -301,7 +308,7 @@ async function install(job,api,report,signal,session) {
   const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json'), lastReceipt=safe(stage,'last-receipt.json')
   const imports=safe(stage,'imports.json'),receipt=safe(stage,'committed.json')
   if (existing) {
-    if (fs.lstatSync(stage).isSymbolicLink() || path.dirname(fs.realpathSync(stage))!==fs.realpathSync(root)) throw Error('path')
+    if (fs.lstatSync(stage).isSymbolicLink() || !sameRoot(fs.realpathSync(root),path.dirname(fs.realpathSync(stage)))) throw Error('path')
     // Read-only corruption check: never mutate backups or state if committed.json and journal.json coexist.
     if (exists(safe(stage,'committed.json')) && exists(safe(stage,'journal.json'))) throw Error('path')
     // Validate ownership before restoring markers or touching any previous transaction.
@@ -314,7 +321,10 @@ async function install(job,api,report,signal,session) {
     finishCommit(stage,job.id)
     rollback(root,stage,job.id)
     await restoreImports(root,stage,job,api,committed)
-    if (exists(pendingCleanup)) fs.unlinkSync(pendingCleanup)
+    if (exists(pendingCleanup)) {
+      if (!exists(owner) && !exists(idle)) write(idle,job.id)
+      fs.unlinkSync(pendingCleanup)
+    }
   }
   const oldConfig=exists(safe(root,configName)) ? read(safe(root,configName)) : null
   if (oldConfig && oldConfig.tag!==job.id) throw Error('path')
@@ -358,6 +368,7 @@ async function install(job,api,report,signal,session) {
   } else {
     predownload.ensureSafePath(root,stage)
     if (!exists(owner) && !exists(idle) && !exists(lastReceipt)) throw Error('path')
+    for (const f of [owner,idle]) if (exists(f) && read(f)!==job.id) throw Error('path')
   }
   if (!exists(owner)) {
     if (exists(idle)) fs.renameSync(idle,owner)
