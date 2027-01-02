@@ -297,38 +297,24 @@ async function install(job,api,report,signal,session) {
   if (fs.lstatSync(root).isSymbolicLink()) throw Error('path')
   const config=safe(root,configName)
   if (!job.id || (exists(config) && read(config)?.tag!==job.id)) throw Error('path')
-  if (!exists(stage)) {
-    const init=fs.mkdtempSync(stage+'.init-')
-    const marker=path.join(init,'owner.json')
-    try {
-      write(marker,job.id)
-      if (exists(stage)) throw Error('path')
-      fs.renameSync(init,stage)
-    } catch (error) {
-      try { fs.unlinkSync(marker) } catch (_) {}
-      try { fs.rmdirSync(init) } catch (_) {}
-      throw error
-    }
-  }
-  if (fs.lstatSync(stage).isSymbolicLink() || path.dirname(fs.realpathSync(stage))!==fs.realpathSync(root)) throw Error('path')
-  // Read-only corruption check: never mutate backups or state if committed.json and journal.json coexist.
-  if (exists(safe(stage,'committed.json')) && exists(safe(stage,'journal.json'))) throw Error('path')
+  const existing=exists(stage)
   const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json'), lastReceipt=safe(stage,'last-receipt.json')
-  // Validate ownership before restoring markers or touching any previous transaction.
-  if ((exists(owner) && read(owner)!==job.id) || (exists(idle) && read(idle)!==job.id)) throw Error('path')
-  for (const file of [pendingCleanup,lastReceipt]) {
-    if (exists(file) && read(file)?.id!==job.id) throw Error('path')
-  }
-  if (!exists(owner) && !exists(idle) && !exists(pendingCleanup) && !exists(lastReceipt)) throw Error('path')
   const imports=safe(stage,'imports.json'),receipt=safe(stage,'committed.json')
-  const committed=exists(receipt)?read(receipt):exists(lastReceipt)?read(lastReceipt):null
-  finishCommit(stage,job.id)
-  rollback(root,stage,job.id)
-  await restoreImports(root,stage,job,api,committed)
-  if (exists(pendingCleanup)) fs.unlinkSync(pendingCleanup)
-  if (!exists(owner)) {
-    if (exists(idle)) fs.renameSync(idle,owner)
-    else write(owner,job.id)
+  if (existing) {
+    if (fs.lstatSync(stage).isSymbolicLink() || path.dirname(fs.realpathSync(stage))!==fs.realpathSync(root)) throw Error('path')
+    // Read-only corruption check: never mutate backups or state if committed.json and journal.json coexist.
+    if (exists(safe(stage,'committed.json')) && exists(safe(stage,'journal.json'))) throw Error('path')
+    // Validate ownership before restoring markers or touching any previous transaction.
+    if ((exists(owner) && read(owner)!==job.id) || (exists(idle) && read(idle)!==job.id)) throw Error('path')
+    for (const file of [pendingCleanup,lastReceipt]) {
+      if (exists(file) && read(file)?.id!==job.id) throw Error('path')
+    }
+    if (!exists(owner) && !exists(idle) && !exists(pendingCleanup) && !exists(lastReceipt)) throw Error('path')
+    const committed=exists(receipt)?read(receipt):exists(lastReceipt)?read(lastReceipt):null
+    finishCommit(stage,job.id)
+    rollback(root,stage,job.id)
+    await restoreImports(root,stage,job,api,committed)
+    if (exists(pendingCleanup)) fs.unlinkSync(pendingCleanup)
   }
   const oldConfig=exists(safe(root,configName)) ? read(safe(root,configName)) : null
   if (oldConfig && oldConfig.tag!==job.id) throw Error('path')
@@ -355,6 +341,28 @@ async function install(job,api,report,signal,session) {
   const names=new Set([configName,manifestName,...manifest.file.map(item=>item.path.toLowerCase())])
   if (!names.has(exe.toLowerCase()) || (job.process && !names.has(job.process.toLowerCase()))) throw Error('manifest')
   const manifestHash=core.computeManifestHash(manifest.file)
+  // Recover existing work first, but do not mark an idle game pending on a failed preflight.
+  if (signal.aborted) throw Error('paused')
+  if (!existing) {
+    const init=fs.mkdtempSync(stage+'.init-')
+    const marker=path.join(init,'owner.json')
+    try {
+      write(marker,job.id)
+      if (exists(stage)) throw Error('path')
+      fs.renameSync(init,stage)
+    } catch (error) {
+      try { fs.unlinkSync(marker) } catch (_) {}
+      try { fs.rmdirSync(init) } catch (_) {}
+      throw error
+    }
+  } else {
+    predownload.ensureSafePath(root,stage)
+    if (!exists(owner) && !exists(idle) && !exists(lastReceipt)) throw Error('path')
+  }
+  if (!exists(owner)) {
+    if (exists(idle)) fs.renameSync(idle,owner)
+    else write(owner,job.id)
+  }
   const targetFile=safe(stage,'target.json')
   const savedTarget=exists(targetFile) ? read(targetFile) : null
   if (savedTarget && savedTarget.id!==job.id) throw Error('path')
