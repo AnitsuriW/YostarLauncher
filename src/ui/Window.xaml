@@ -380,6 +380,7 @@
        <TextBlock Name="DownloadPercent" Foreground="#20B8FF" FontSize="22" FontWeight="Bold" VerticalAlignment="Bottom" LineHeight="24"/>
        <TextBlock Name="DownloadSize" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Bottom" Margin="8,0,0,2"/>
       </StackPanel>
+      <TextBlock Name="DownloadBudget" Visibility="Collapsed" Foreground="#B4B8C0" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <Border Name="DownloadTrack" Height="8" CornerRadius="4" Background="#2E3136" ClipToBounds="True" Margin="0,0,0,12">
        <Grid>
         <Border>
@@ -650,6 +651,7 @@
           <TextBlock Name="GameDirLabel" Width="126" VerticalAlignment="Center" Text="游戏目录"/>
           <TextBlock Name="DirectoryLabel" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
          </DockPanel>
+         <Button Name="ReviewCaches" HorizontalAlignment="Right" Margin="0,6,0,0" Style="{StaticResource Action}"/>
          <Border Name="UninstallDivider" Height="1" Background="#3C3C3F" Margin="0,10,0,8"/>
          <DockPanel Name="UninstallRow" MinHeight="38" Margin="0,4,0,0">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
@@ -946,6 +948,7 @@
       <StackPanel>
        <TextBlock Name="PredownloadNoDownloadText" Foreground="#45D483" FontSize="13.5" TextWrapping="Wrap" Visibility="Collapsed"/>
        <StackPanel Name="PredownloadInfoStack">
+        <TextBlock Name="PredownloadBudget" Foreground="White" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,6"/>
         <TextBlock Name="PredownloadNoticeText" Foreground="#D2D3D8" FontSize="13" LineHeight="20" TextWrapping="Wrap"/>
         <Button Name="PredownloadOpenLimit" Style="{StaticResource PredownloadLink}" HorizontalAlignment="Left"
                 Foreground="#6CCFFF" FontSize="12.5" Margin="-4,4,0,12"/>

@@ -61,6 +61,17 @@ namespace YostarDesktop {
         lock(Jobs)Jobs.Add(this);
         Task.Run((Func<Task>)Serve);
     }
+    // Use the worker's volume identity for the preview as well as the binding reservation.
+    internal static long? Available(string folder,string volume,DownloadCoordinator except=null){
+        if(String.IsNullOrEmpty(volume))return null;
+        lock(Jobs){
+            long free;
+            if(!GetDiskFreeSpaceEx(folder,out free,IntPtr.Zero,IntPtr.Zero))return null;
+            foreach(var job in Jobs)
+                if(job!=except && job.volume==volume)free-=job.reserved;
+            return Math.Max(0,free);
+        }
+    }
     async Task Serve(){
         try{
             await Task.Factory.FromAsync(pipe.BeginWaitForConnection,pipe.EndWaitForConnection,null).ConfigureAwait(false);
@@ -81,18 +92,10 @@ namespace YostarDesktop {
                         Reply(msg.id);
                     }else if(msg.op=="space"){
                         if(msg.bytes<0 || String.IsNullOrEmpty(msg.volume))return;
-                        long available;
-                        // Query inside the same critical section as reservations. Disk free
-                        // already excludes existing prefixes and completed writes.
-                        string error=null;
-                        if(!GetDiskFreeSpaceEx(folder,out available,IntPtr.Zero,IntPtr.Zero))error="files";
-                        else{
-                            foreach(var job in Jobs)
-                                if(job!=this && job.volume==msg.volume)available-=job.reserved;
-                            if(msg.bytes>available)error="space";
-                            else{volume=msg.volume;reserved=msg.bytes;}
-                        }
-                        Reply(msg.id,0,false,error);
+                        var available=Available(folder,msg.volume,this);
+                        if(!available.HasValue)Reply(msg.id,0,false,"files");
+                        else if(msg.bytes>available.Value)Reply(msg.id,0,false,"space",msg.bytes-available.Value);
+                        else{volume=msg.volume;reserved=msg.bytes;Reply(msg.id);}
                     }else if(msg.op=="reduce"){
                         if(msg.bytes>=0 && msg.bytes<=reserved)reserved=msg.bytes;
                     }else if(msg.op=="restore" && msg.retryAfterMs>0){
@@ -122,8 +125,8 @@ namespace YostarDesktop {
         }
     }
     // Called under Jobs. Never block the scheduler on a reader or on the UI thread.
-    void Reply(int id,long waitMs=0,bool service=false,string error=null){
-        string line=new JavaScriptSerializer().Serialize(new{id,waitMs,service,error});
+    void Reply(int id,long waitMs=0,bool service=false,string error=null,long shortfall=0){
+        string line=new JavaScriptSerializer().Serialize(new{id,waitMs,service,error,shortfall});
         writes=writes.ContinueWith(_=>{
             try{writer.WriteLine(line);}
             catch(Exception){pipe.Dispose();}
