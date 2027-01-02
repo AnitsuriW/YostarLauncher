@@ -209,6 +209,15 @@ namespace YostarDesktop {
     }
 
     static void CheckPredownloadStateAndCache(){
+        var release=new VersionData{game_latest_version="1.10",game_lowest_version="1.9"};
+        if(!Store.Newer("1.10","1.9") || Store.Newer("1.1.0","1.1") ||
+           release.Accepts(new VersionData{game_latest_version="1.9"},"1.9") ||
+           release.Accepts(new VersionData{game_latest_version="1.11",game_lowest_version="1.12"},"1.9") ||
+           release.Required("1.9") || !release.Required("1.8") ||
+           release.Offers(new PreloadData{version="1.10.0"},"1.9") ||
+           !release.Offers(new PreloadData{version="1.11"},"1.9") ||
+           release.Offers(new PreloadData{version="1.11"},"1.8"))
+            throw new Exception("Formal release and preload state mismatch");
         string dirName=PredownloadStore.CacheDirName("1.1.0","prod/AZUPRO_JP/1.1.0");
         string expectedHex;
         using(var sha=System.Security.Cryptography.SHA256.Create()){

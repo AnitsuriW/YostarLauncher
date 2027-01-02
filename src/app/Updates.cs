@@ -422,7 +422,8 @@ namespace YostarDesktop {
     }
     public static Version VersionNumber(string value) {
         Version v;
-        if(!Version.TryParse(value,out v))return null;
+        if(value==null || !System.Text.RegularExpressions.Regex.IsMatch(value,@"\A[0-9]+(\.[0-9]+){1,3}\z") ||
+           !Version.TryParse(value,out v))return null;
         return new Version(v.Major,v.Minor,Math.Max(0,v.Build),Math.Max(0,v.Revision));
     }
     public static bool Newer(string latest,string local) {

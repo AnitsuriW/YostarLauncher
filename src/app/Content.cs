@@ -221,7 +221,20 @@ namespace YostarDesktop {
     }
  }
  public sealed class Base {public string launcher_background_img,preload_desc;}
- public sealed class VersionData {public string game_latest_version,game_lowest_version,decompression_size;}
+ public sealed class VersionData {
+    public string game_latest_version,game_lowest_version,game_latest_file_path,decompression_size;
+    public bool Required(string local){return Store.Newer(game_lowest_version,local);}
+    public bool Accepts(VersionData next,string local){
+        if(next==null || Store.VersionNumber(next.game_latest_version)==null ||
+           Store.Newer(game_latest_version,next.game_latest_version) || Store.Newer(local,next.game_latest_version))return false;
+        return String.IsNullOrEmpty(next.game_lowest_version) ||
+            (Store.VersionNumber(next.game_lowest_version)!=null && !next.Required(next.game_latest_version));
+    }
+    public bool Offers(PreloadData target,string local){
+        return target!=null && !Required(local) && Store.Newer(target.version,local) &&
+            (String.IsNullOrEmpty(game_latest_version) || Store.Newer(target.version,game_latest_version));
+    }
+ }
  public sealed class Social {public bool? social_media_resource_open;public SocialLink[] social_media_resource_list;}
  public sealed class SocialLink {public string social_media_channel,jump_url;}
  public sealed class News {
@@ -344,12 +357,17 @@ namespace YostarDesktop {
         if(value!=null && value.status!=null && value.status.ContainsKey("startup") && g.HasOfficialLauncher){
             if(await PrepareProviderAsync(g,true))value=await Fetch(g,versionsOnly);
         }
-        g.GameChecked=value!=null && value.game!=null && VersionNumber(value.game.game_latest_version)!=null;
+        var installed=g.Inspect(g.Folder);
+        g.GameChecked=value!=null && (g.Current.game??new VersionData()).Accepts(value.game,installed==null?null:installed.version);
         if(g.GameChecked==true){
             g.Current.game=value.game;
             string preloadStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
             if(preloadStatus=="none" || (preloadStatus=="ok" && value.preload!=null))
                 g.Current.preload=value.preload;
+            // A fresh formal release supersedes a cached preload even when its endpoint timed out.
+            if(g.Current.preload!=null && !Newer(g.Current.preload.version,value.game.game_latest_version))
+                g.Current.preload=null;
+            value.preload=g.Current.preload;
             Save(g.LocalFile,g.Current);
         } else if(value!=null){
             value.game=null;

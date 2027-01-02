@@ -234,7 +234,7 @@ async function install(job,api,report,signal,session) {
   const version=game.game_latest_version
   const basis=game.game_latest_file_path
   const exe=String(game.game_start_exe_name).replace(/\.exe$/i,'')+'.exe'
-  if (!/^\d+(\.\d+){1,3}$/.test(version) || !basis ||
+  if (!predownload.validFormal(game) || !basis ||
       (oldConfig && older(version,oldConfig.version)) || exe.toLowerCase()!==job.exe.toLowerCase() ||
       JSON.stringify(game.game_start_params||[])!==JSON.stringify(job.args)) throw Error('version')
   if (session.nextManifest && (session.version!==version || session.basis!==basis)) throw Error('version')

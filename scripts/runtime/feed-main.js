@@ -44,6 +44,7 @@
   function project(name, data) {
     if (name === 'base') return {launcher_background_img:data.launcher_background_img || '',preload_desc:data.preload_desc || ''}
     if (name === 'game') return {
+      game_latest_file_path:data.game_latest_file_path || '',
       game_latest_version:data.game_latest_version || '',
       game_lowest_version:data.game_lowest_version || '',
       decompression_size:data.decompression_size || ''
@@ -98,6 +99,10 @@
           result.status[name]='service'
           return
         }
+        if (name==='game' && !predownload.validFormal(reply.data)) {
+          result.status.game='invalid'
+          return
+        }
         result[name]=project(name,reply.data)
         result.status[name]='ok'
       } catch(error) {
@@ -120,7 +125,7 @@
         } else {
           const disabled=[preloadRaw.is_online,preloadRaw.is_effective,preloadRaw.is_preload].some(v=>v===0 || v===false)
           const version=preloadRaw.game_latest_version
-          const released=typeof version==='string' && /^\d+(\.\d+){1,3}$/.test(version) &&
+          const released=predownload.validVersion(version) &&
             predownload.versionCompare(version,result.game.game_latest_version)<=0
           result.status.preload=disabled || released ? 'none' : 'invalid'
         }

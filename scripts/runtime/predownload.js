@@ -16,6 +16,16 @@ function writeJson(file, data) {
   core.writeCriticalJson(file, data)
 }
 
+function validVersion(v) {
+  return typeof v === 'string' && /^[0-9]+(?:\.[0-9]+){1,3}$/.test(v) &&
+    v.split('.').every(n => Number(n) <= 2147483647)
+}
+function validFormal(game) {
+  const min = game?.game_lowest_version
+  return validVersion(game?.game_latest_version) &&
+    (min == null || min === '' || validVersion(min) && versionCompare(min, game.game_latest_version) <= 0)
+}
+
 function versionCompare(v1 = '', v2 = '') {
   const a = String(v1 || '').split('.')
   const b = String(v2 || '').split('.')
@@ -50,7 +60,7 @@ function parsePredownloadTarget(value, formalVersion, descriptionUrl = '') {
   }
   const version = typeof value.game_latest_version === 'string' ? value.game_latest_version.trim() : ''
   const basis = typeof value.game_latest_file_path === 'string' ? value.game_latest_file_path.trim() : ''
-  if (!version || !basis) return null
+  if (!validVersion(version) || !basis) return null
   if (formalVersion && versionCompare(version, formalVersion) <= 0) return null
   const decompressionSize = value.decompression_size == null ? null : parseCapacity(value.decompression_size)
   const size = parseCapacity(value.size == null ? 0 : value.size)
@@ -388,7 +398,7 @@ async function execute(job, api, report, signal, limiter, session) {
 
   report('checking', 0)
   const formal = await core.retryMetadata(sig => api.game(sig), signal)
-  if (!formal || !formal.game_latest_version) throw Error('network')
+  if (!validFormal(formal)) throw Error('network')
   if (formal.game_lowest_version && versionCompare(localVersion, formal.game_lowest_version) < 0) {
     throw Error('unavailable')
   }
@@ -779,6 +789,8 @@ async function run(file, output, api) {
 
 module.exports = run
 module.exports.PREDOWNLOAD_DIRECTORY = PREDOWNLOAD_DIRECTORY
+module.exports.validVersion = validVersion
+module.exports.validFormal = validFormal
 module.exports.versionCompare = versionCompare
 module.exports.parseCapacity = parseCapacity
 module.exports.parsePredownloadTarget = parsePredownloadTarget

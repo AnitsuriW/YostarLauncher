@@ -1240,7 +1240,7 @@ namespace YostarDesktop {
         bool busy=!check&&((started.TryGetValue(active.id,out time)&&DateTime.UtcNow-time<TimeSpan.FromSeconds(8))||active.Running());
         var remote=active.Current.game;
         bool newer=config!=null && Store.Newer(remote.game_latest_version,config.version);
-        bool required=config!=null && Store.Newer(remote.game_lowest_version,config.version);
+        bool required=config!=null && remote.Required(config.version);
         bool pending=active.Pending || active.PendingLauncher;
         bool needLauncher=!active.HasOfficialLauncher && (config==null || required);
         bool play=!busy && !pending && !required && config!=null && !active.Installing && !active.Uninstalling;
@@ -1275,10 +1275,10 @@ namespace YostarDesktop {
         var config=active.Inspect(active.Folder);
         if(active.Installing){PauseInstall(active.Transfer);return;}
         if(active.PreparingInstall || active.Uninstalling)return;
-        if(!active.HasOfficialLauncher && (config==null || Store.Newer(active.Current.game.game_lowest_version,config.version) || active.PendingLauncher)){
+        if(!active.HasOfficialLauncher && (config==null || active.Current.game.Required(config.version) || active.PendingLauncher)){
             DownloadOfficialLauncherFlow(active);return;
         }
-        if(active.Pending || config==null || Store.Newer(active.Current.game.game_lowest_version,config.version)){
+        if(active.Pending || config==null || active.Current.game.Required(config.version)){
             Install(active);return;
         }
         if(active.Running()){PlayState();return;}
@@ -1601,7 +1601,10 @@ namespace YostarDesktop {
         }
     }
     static bool SamePredownload(Game g,string folder,string version,string basis){
-        return g.Folder==folder && g.Current!=null && PredownloadStore.IsSameTarget(g.Current.preload,version,basis);
+        if(g.Folder!=folder || g.Pending || g.Current==null || g.Current.game==null ||
+           !PredownloadStore.IsSameTarget(g.Current.preload,version,basis))return false;
+        var installed=g.Inspect(folder);
+        return installed!=null && g.Current.game.Offers(g.Current.preload,installed.version);
     }
     void BroadcastPredownloadLimit(){
         int kb=PredownloadStore.EffectiveSpeedLimitKb;
@@ -1891,8 +1894,7 @@ namespace YostarDesktop {
         var remote=active.Current!=null?active.Current.game:null;
         var installed=active.Inspect(active.Folder);
         string localVer=(check && predownloadPreviewLocalVersion!=null)?predownloadPreviewLocalVersion:(installed!=null?installed.version:null);
-        bool forceUpdate=!String.IsNullOrEmpty(localVer) && remote!=null && !String.IsNullOrEmpty(remote.game_lowest_version) && Store.Newer(remote.game_lowest_version,localVer);
-        if(String.IsNullOrEmpty(localVer) || forceUpdate || target==null || !Store.Newer(target.version,localVer)){
+        if(active.Pending || remote==null || !remote.Offers(target,localVer)){
             Show("PredownloadBtnHost",false);
             Show("PredownloadHoverCard",false);
             return;
