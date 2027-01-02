@@ -308,9 +308,12 @@ namespace YostarDesktop {
             Directory.CreateDirectory(Path.Combine(cacheDir,"data"));
             Store.Save(Path.Combine(cacheDir,"meta.json"),new{id="AZUPRO_JP",version="1.1.0",basis="prod/1.1.0",
                 manifestHash="abc",trustedPartials=new Dictionary<string,string>{{"owned.bin","abc"}}});
+            var measured=new CleanupResult();
             string owned=Path.Combine(cacheDir,"data","owned.bin.tmp"), unknown=Path.Combine(cacheDir,"data","notes.tmp");
             File.WriteAllText(owned,"owned");
             File.WriteAllText(unknown,"keep");
+            if(!PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0","AZUPRO_JP",measured,true) ||
+               measured.Bytes!=5 || !File.Exists(owned))throw new Exception("Cache preview changed files");
             if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0","AZUPRO_JP") ||
                File.Exists(owned) || File.ReadAllText(unknown)!="keep")
                 throw new Exception("Mixed cache cleanup must preserve unregistered files");

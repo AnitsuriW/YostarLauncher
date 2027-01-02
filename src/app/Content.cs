@@ -127,6 +127,9 @@ namespace YostarDesktop {
     internal readonly VersionSchedule Schedule=new VersionSchedule();
     internal bool PreloadChecked,VersionChanged;
     internal int RetryAfter;
+    internal string CleanupIdentity;
+    internal long CleanupDue;
+    internal bool Sweeping;
     public DateTime Checked;
     public bool LauncherRunning() {
         var found=Process.GetProcessesByName(id+"_Gamelauncher");

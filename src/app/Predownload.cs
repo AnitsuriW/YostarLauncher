@@ -20,9 +20,20 @@ namespace YostarDesktop {
     public bool noDownloadRequired,complete;
  }
  public sealed class PredownloadConfig {
+    public Dictionary<string,CleanupTicket> cleanup=new Dictionary<string,CleanupTicket>();
     public bool speedLimitEnabled;
     public int speedLimitKb=1024;
     public Dictionary<string,PredownloadGameRecord> games=new Dictionary<string,PredownloadGameRecord>(StringComparer.OrdinalIgnoreCase);
+ }
+ public sealed class CleanupTicket {
+    public string version,reason,runId;
+    public int attempts;
+    public long nextUtc;
+ }
+ internal sealed class CleanupResult {
+    internal long Bytes;
+    internal int Removed,Skipped;
+    internal bool Retry;
  }
  public sealed class PredownloadGameRecord {
     public List<string> ignoredVersions=new List<string>();
@@ -118,6 +129,7 @@ namespace YostarDesktop {
     public static PredownloadConfig Load(string filePath=null){
         string target=filePath??ConfigFile;
         var loaded=Store.Read<PredownloadConfig>(target)??new PredownloadConfig();
+        if(loaded.cleanup==null)loaded.cleanup=new Dictionary<string,CleanupTicket>();
         if(loaded.games==null)loaded.games=new Dictionary<string,PredownloadGameRecord>(StringComparer.OrdinalIgnoreCase);
         loaded.speedLimitKb=ClampSpeedLimit(loaded.speedLimitKb<=0?DefaultSpeedLimitKb:loaded.speedLimitKb);
         if(filePath==null)config=loaded;
@@ -210,7 +222,7 @@ namespace YostarDesktop {
     }
     sealed class CacheMeta {
         public string id,version,basis,manifestHash;
-        public Dictionary<string,string> trustedPartials;
+        public Dictionary<string,string> trustedPartials,cleanupOnly;
     }
     sealed class GameConfigOwner {
         public string tag;
@@ -231,7 +243,46 @@ namespace YostarDesktop {
             return false;
         }catch(Exception){return true;}
     }
-    public static bool DeleteCacheVersionSafe(string gameFolder,string version,string basis,string expectedGameId=null){
+    sealed class InstalledManifest {
+        public string name,version;
+        public object[] files;
+    }
+    // Keep both publisher records open without sharing writes while confirming an external upgrade.
+    internal static CleanupResult Sweep(Game g,string folder,string version){
+        var result=new CleanupResult();
+        try{
+            string pre=Path.Combine(folder,DirectoryName),stage=Path.Combine(folder,".yostar-install");
+            using(var lease=Store.AcquireDirectoryLock(folder)){
+                if(lease==null || g.Running() || g.LauncherRunning() || HasReparsePoint(folder,pre) ||
+                   new[]{"owner.json","journal.json","committed.json","pending-cleanup.json","imports.json"}
+                     .Any(name=>File.Exists(Path.Combine(stage,name)))){result.Retry=true;return result;}
+                string cfg=Path.Combine(folder,"game-launcher-config.json"),mf=Path.Combine(folder,"manifest.json");
+                if(((File.GetAttributes(cfg)|File.GetAttributes(mf))&FileAttributes.ReparsePoint)!=0){result.Skipped++;return result;}
+                using(File.Open(cfg,FileMode.Open,FileAccess.Read,FileShare.Read))
+                using(File.Open(mf,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                    var installed=g.Inspect(folder);
+                    var manifest=Store.Read<InstalledManifest>(mf,64*1024*1024);
+                    if(installed==null || installed.version!=version || Store.VersionNumber(version)==null ||
+                       manifest==null || manifest.version!=version || manifest.name!=g.id ||
+                       manifest.files==null || manifest.files.Length==0){result.Skipped++;return result;}
+                    foreach(string dir in Directory.GetDirectories(pre,"v-*")){
+                        if(HasReparsePoint(folder,dir)){result.Skipped++;continue;}
+                        string file=Path.Combine(dir,"meta.json");
+                        if(!File.Exists(file) || (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0){result.Skipped++;continue;}
+                        var meta=Store.Read<CacheMeta>(file,64*1024*1024);
+                        if(meta==null || meta.id!=g.id || Store.VersionNumber(meta.version)==null || String.IsNullOrEmpty(meta.basis) ||
+                           Path.GetFileName(dir)!=CacheDirName(meta.version,meta.basis)){result.Skipped++;continue;}
+                        if(Store.Newer(meta.version,version))continue;
+                        if(g.LauncherRunning() || g.Running()){result.Retry=true;break;}
+                        if(DeleteCacheVersionSafe(folder,meta.version,meta.basis,g.id,result))result.Removed++;
+                        else result.Skipped++;
+                    }
+                }
+            }
+        }catch(Exception){result.Retry=true;}
+        return result;
+    }
+    internal static bool DeleteCacheVersionSafe(string gameFolder,string version,string basis,string expectedGameId=null,CleanupResult result=null,bool measure=false){
         if(String.IsNullOrWhiteSpace(gameFolder) || String.IsNullOrWhiteSpace(version) || !Path.IsPathRooted(gameFolder))
             return false;
         try{
@@ -258,18 +309,26 @@ namespace YostarDesktop {
                     return false;
                 // Only delete entries the download worker actually registered.
                 string data=Path.Combine(targetDir,"data");
-                if(meta.trustedPartials!=null && !String.IsNullOrEmpty(meta.manifestHash)){
-                    foreach(var item in meta.trustedPartials){
+                foreach(var owned in new[]{meta.trustedPartials,meta.cleanupOnly}){
+                    if(owned==null || String.IsNullOrEmpty(meta.manifestHash))continue;
+                    foreach(var item in owned){
                         if(item.Value!=meta.manifestHash || String.IsNullOrEmpty(item.Key) ||
                            item.Key.Split('/').Any(p=>p.Length==0 || p=="." || p==".." ||
                                p.EndsWith(".") || p.EndsWith(" ") || p.IndexOfAny(Path.GetInvalidFileNameChars())>=0))continue;
                         string file=Path.Combine(data,item.Key.Replace('/',Path.DirectorySeparatorChar)+".tmp");
-                        if(File.Exists(file))File.Delete(file);
+                        if(File.Exists(file)){
+                            if(HasReparsePoint(fullRoot,file) || (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)return false;
+                            long size=new FileInfo(file).Length;
+                            if(!measure)File.Delete(file);
+                            if(result!=null)result.Bytes+=size;
+                        }
+                        if(measure)continue;
                         for(string dir=Path.GetDirectoryName(file);dir!=data && Directory.Exists(dir) &&
                             !Directory.EnumerateFileSystemEntries(dir).Any();dir=Path.GetDirectoryName(dir))
                             Directory.Delete(dir,false);
                     }
                 }
+                if(measure)return true;
                 if(Directory.Exists(data) && !Directory.EnumerateFileSystemEntries(data).Any())Directory.Delete(data,false);
                 if(Directory.EnumerateFileSystemEntries(targetDir).Any(p=>!String.Equals(p,metaFile,StringComparison.OrdinalIgnoreCase)))return false;
                 File.Delete(metaFile);
@@ -279,7 +338,7 @@ namespace YostarDesktop {
                 try{Directory.Delete(preRoot,false);}catch{}
             }
             return true;
-        }catch(Exception){return false;}
+        }catch(Exception){if(result!=null)result.Retry=true;return false;}
     }
     public static string ErrorMessage(string reason){
         switch(reason){

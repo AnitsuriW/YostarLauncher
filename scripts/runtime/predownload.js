@@ -325,7 +325,7 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
       if (expectedGameId && meta.id !== expectedGameId) continue
       const expectedDir = path.dirname(getCacheDirectory(resolvedRoot, {version: meta.version, basis: meta.basis || ''}))
       if (path.resolve(expectedDir).toLowerCase() !== path.resolve(dir).toLowerCase()) continue
-      const trusted = meta.trustedPartials || {}
+      const trusted = {...meta.cleanupOnly, ...meta.trustedPartials}
       const data = path.join(dir,'data')
       for (const [key, hash] of Object.entries(trusted)) {
         if (!meta.manifestHash || hash !== meta.manifestHash) continue
@@ -464,7 +464,7 @@ async function execute(job, api, report, signal, limiter, session) {
     if (hasPerFileTrustMap) {
       return existingMeta.trustedPartials[name.toLowerCase()] === manifestHash
     }
-    return true
+    return false
   }
 
   const valid = async (file, item) => {
@@ -575,13 +575,18 @@ async function execute(job, api, report, signal, limiter, session) {
         }
       }
     }
+    // A change of manifest must not turn a deletion receipt into a resumable prefix.
+    const cleanupOnly = Object.create(null)
+    for (const [key, hash] of Object.entries({...existingMeta.cleanupOnly, ...existingMeta.trustedPartials})) {
+      if (hash && hash === existingMeta.manifestHash && !nextTrustedPartials[key]) cleanupOnly[key] = manifestHash
+    }
     // Record per-file manifest ownership so skipped files' old .tmp partials can never inherit new manifestHash.
     core.writeCriticalJson(metaFile, {
       id: job.id || '',
       version: target.version,
       basis: target.basis,
       manifestHash,
-      trustedPartials: nextTrustedPartials
+      cleanupOnly, trustedPartials: nextTrustedPartials
     })
   }
   const requestFn = api.requestFn || defaultRequest

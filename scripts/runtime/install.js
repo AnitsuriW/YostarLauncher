@@ -527,7 +527,11 @@ async function install(job,api,report,signal,session) {
   } catch (_) {
     try { write(pendingCleanup,{id:job.id,version,runId:job.runId||''}) } catch (_) {}
   }
-  try { predownload.clearObsoletePredownloadCaches(root,version,job.id) } catch (_) {}
+  // If transaction recovery is still pending the desktop will revisit these caches later.
+  try {
+    if (!exists(safe(stage,'committed.json')) && !exists(pendingCleanup))
+      predownload.clearObsoletePredownloadCaches(root,version,job.id)
+  } catch (_) { /* the desktop rechecks after receipt validation and on startup */ }
   return version
 }
 
