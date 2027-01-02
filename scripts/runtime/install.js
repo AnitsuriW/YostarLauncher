@@ -221,7 +221,12 @@ function sameRoot(root,recorded) {
   return a.isDirectory() && b?.isDirectory() && a.ino!==0n && a.dev===b.dev && a.ino===b.ino
 }
 
-async function restoreImports(root,stage,job,api,committed) {
+// Reuse verification only inside this attempt. The final manifest pass always reads the bytes.
+function stamp(stat) {
+  return [stat.dev,stat.ino,stat.size,stat.mtimeNs,stat.ctimeNs].join(':')
+}
+
+async function restoreImports(root,stage,job,api,committed,restored) {
   const log=safe(stage,'imports.json')
   if (!exists(log)) return
   const data=read(log)
@@ -254,6 +259,9 @@ async function restoreImports(root,stage,job,api,committed) {
       continue
     }
     move(dest,src)
+    const after=fs.lstatSync(src,{bigint:true})
+    if (after.dev===stat.dev && after.ino===stat.ino && after.size===stat.size && after.mtimeNs===stat.mtimeNs)
+      restored.set(src,{stamp:stamp(after),hash:file.hash})
   }
   fs.unlinkSync(log)
 }
@@ -304,7 +312,7 @@ async function install(job,api,report,signal,session) {
   if (fs.lstatSync(root).isSymbolicLink()) throw Error('path')
   const config=safe(root,configName)
   if (!job.id || (exists(config) && read(config)?.tag!==job.id)) throw Error('path')
-  const existing=exists(stage)
+  const existing=exists(stage), restored=new Map()
   const owner=safe(stage,'owner.json'), idle=safe(stage,'idle.json'), pendingCleanup=safe(stage,'pending-cleanup.json'), lastReceipt=safe(stage,'last-receipt.json')
   const imports=safe(stage,'imports.json'),receipt=safe(stage,'committed.json')
   if (existing) {
@@ -320,7 +328,7 @@ async function install(job,api,report,signal,session) {
     const committed=exists(receipt)?read(receipt):exists(lastReceipt)?read(lastReceipt):null
     finishCommit(stage,job.id)
     rollback(root,stage,job.id)
-    await restoreImports(root,stage,job,api,committed)
+    await restoreImports(root,stage,job,api,committed,restored)
     if (exists(pendingCleanup)) {
       if (!exists(owner) && !exists(idle)) write(idle,job.id)
       fs.unlinkSync(pendingCleanup)
@@ -452,7 +460,7 @@ async function install(job,api,report,signal,session) {
       curSavedRaw=0
     }
     const curSaved=curSavedRaw<size?curSavedRaw:0
-    let sourceIndex=0
+    let sourceIndex=0, verifiedStat
     let copyPartialFrom=null
     let copyPartialSize=0, partialStat
     for (;sourceIndex<sources.length;sourceIndex++) {
@@ -462,7 +470,14 @@ async function install(job,api,report,signal,session) {
         predownload.ensureSafePath(root,cached)
         const cstat=fs.lstatSync(cached,{throwIfNoEntry:false})
         if (!cstat?.isFile()) continue
-        if (cstat.size===size && await valid(cached,item)) break
+        if (cstat.size===size) {
+          const stat=fs.lstatSync(cached,{bigint:true})
+          const prior=restored.get(cached)
+          if ((prior?.hash===item.hash && prior.stamp===stamp(stat)) || await valid(cached,item)) {
+            verifiedStat=stat
+            break
+          }
+        }
         if (sources[sourceIndex]===cacheDir && isCachePartialTrusted(name) &&
             cstat.size>curSaved && cstat.size<size) {
           copyPartialFrom=cached
@@ -481,7 +496,9 @@ async function install(job,api,report,signal,session) {
           const source=predownload.ensureSafePath(root,path.join(dir,name+'.tmp'))
           const stat=fs.lstatSync(source,{bigint:true})
           const meta=ownedSource(root,job.id,dir,name,owners)
-          if (meta && stat.isFile() && stat.nlink===1n && stat.dev===stageDevice && stat.ino!==0n) {
+          if (meta && stat.isFile() && stat.nlink===1n && stat.dev===stageDevice && stat.ino!==0n &&
+              stamp(stat)===stamp(verifiedStat)) {
+            copy.verifiedStat=verifiedStat
             copy.intent={name,size,hash:String(item.hash),version:meta.version,basis:meta.basis,
               dev:String(stat.dev),ino:String(stat.ino)}
             intents.push(copy.intent)
@@ -531,7 +548,10 @@ async function install(job,api,report,signal,session) {
         if (!['ENOENT','EBUSY','EPERM','EACCES','EXDEV','ENOTSUP'].includes(error.code)) throw error
       }
       if (moved) {
-        if (await valid(copy.to,copy.item)) {
+        const after=fs.lstatSync(copy.to,{bigint:true})
+        const before=copy.verifiedStat
+        if (after.isFile() && after.dev===before.dev && after.ino===before.ino &&
+            after.size===before.size && after.mtimeNs===before.mtimeNs) {
           copy.intent.imported=true
           budget.movedBytes+=copy.size
           continue
@@ -679,7 +699,12 @@ async function install(job,api,report,signal,session) {
     const targetToVerify=changesSet.has(name.toLowerCase())
       ? safe(stage,'new/'+name)
       : safe(root,name)
-    if (!(await valid(targetToVerify,item))) throw Error('checksum')
+    if (!(await valid(targetToVerify,item))) {
+      const moved=intents.find(file=>file.imported && file.name===name)
+      if (!moved) throw Error('checksum')
+      quarantineImport(stage,targetToVerify,moved)
+      throw Object.assign(Error('checksum'),{nextManifest:rawManifest})
+    }
   }
   const previous=safe(root,manifestName)
   if (oldConfig && exists(previous)) {
