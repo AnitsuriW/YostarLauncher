@@ -280,12 +280,14 @@ namespace YostarDesktop {
             // Unowned cache without meta.json must be preserved.
             string oldBasisDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","basis-a");
             Directory.CreateDirectory(oldBasisDir);
-            if(PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || !Directory.Exists(oldBasisDir))
-                throw new Exception("CleanupSupersededCache must preserve cache without meta.json");
-            // Same-version different-basis owned cache cleanup should delete old basis dir.
-            File.WriteAllText(Path.Combine(oldBasisDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.1.0\",\"basis\":\"basis-a\"}");
-            if(!PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || Directory.Exists(oldBasisDir))
-                throw new Exception("CleanupSupersededCache failed to delete old basis cache");
+            rec.gameFolder=gameDir;
+            rec.completedVersion="1.6.2";
+            rec.paused=true;
+            rec.pausedVersion="1.7.0";
+            if(rec.ConsumeInstalled(gameDir,"1.5.12") || rec.ConsumeInstalled(tmpRoot,"1.6.4") ||
+               !rec.ConsumeInstalled(gameDir,"1.6.4") || !rec.paused || rec.completedVersion!=null ||
+               !Directory.Exists(oldBasisDir))
+                throw new Exception("Release handoff lost future state or cache");
             // Ownership mismatch in meta.json must block deletion.
             string foreignDir=PredownloadStore.CacheVersionDir(gameDir,"1.2.0","basis-x");
             Directory.CreateDirectory(foreignDir);

@@ -31,6 +31,18 @@ namespace YostarDesktop {
     public bool completionDismissed,completionNotified,paused;
     public long lastReceived,lastTotal;
 
+    public bool ConsumeInstalled(string folder,string local){
+        if(!String.Equals(folder,gameFolder,StringComparison.OrdinalIgnoreCase) ||
+           Store.VersionNumber(local)==null || Store.VersionNumber(completedVersion)==null ||
+           Store.Newer(completedVersion,local))return false;
+        if(!paused || (pausedVersion==completedVersion && pausedBasis==completedBasis)){
+            paused=false;
+            lastReceived=lastTotal=0;
+        }
+        completedVersion=completedBasis=null;
+        completionDismissed=completionNotified=false;
+        return true;
+    }
     public bool IsIgnored(string version){
         return !String.IsNullOrEmpty(version) && ignoredVersions!=null &&
                ignoredVersions.Any(v=>String.Equals(v,version,StringComparison.Ordinal));
@@ -65,6 +77,8 @@ namespace YostarDesktop {
     public long LastReceived,LastTotal;
     public PredownloadPlan Plan;
     public bool PlanCalculating;
+    internal int DialogPlans;
+    internal System.Threading.CancellationTokenSource RestorePlan;
     public string PlanError;
     public string AutoPromptedKey;
     public bool Lingering,Preparing;
@@ -266,16 +280,6 @@ namespace YostarDesktop {
             }
             return true;
         }catch(Exception){return false;}
-    }
-    public static bool CleanupSupersededCache(string gameFolder,string oldVersion,string oldBasis,string newVersion,string newBasis,string formalVersion,string expectedGameId=null){
-        if(String.IsNullOrWhiteSpace(gameFolder) || String.IsNullOrWhiteSpace(oldVersion))return true;
-        if(String.Equals(oldVersion,newVersion,StringComparison.Ordinal) &&
-           String.Equals(oldBasis??"",newBasis??"",StringComparison.Ordinal))return true;
-        if(!String.IsNullOrWhiteSpace(formalVersion) && String.Equals(oldVersion,formalVersion,StringComparison.Ordinal))return true;
-        return DeleteCacheVersionSafe(gameFolder,oldVersion,oldBasis,expectedGameId);
-    }
-    public static bool CleanupSupersededCache(string gameFolder,string oldVersion,string oldBasis,string newVersion,string formalVersion){
-        return CleanupSupersededCache(gameFolder,oldVersion,oldBasis,newVersion,oldBasis,formalVersion,null);
     }
     public static string ErrorMessage(string reason){
         switch(reason){
