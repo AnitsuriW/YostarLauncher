@@ -206,6 +206,14 @@ function ownedSource(root,id,dir,name,owners) {
   return meta
 }
 
+function quarantineImport(stage,file,intent) {
+  const stat=fs.lstatSync(file,{bigint:true})
+  if (!stat.isFile() || stat.nlink!==1n || String(stat.ino)!==intent.ino ||
+      String(stat.dev)!==intent.dev) throw Error('cache_conflict')
+  const dir=fs.mkdtempSync(path.join(stage,'preserved-'))
+  move(file,path.join(dir,relative(intent.name)))
+}
+
 async function restoreImports(root,stage,job,api,committed) {
   const log=safe(stage,'imports.json')
   if (!exists(log)) return
@@ -227,8 +235,11 @@ async function restoreImports(root,stage,job,api,committed) {
     const dir=predownload.getCacheDirectory(root,file)
     const src=predownload.ensureSafePath(root,path.join(dir,name+'.tmp'))
     if (!stat.isFile() || stat.nlink!==1n ||
-        !ownedSource(root,job.id,dir,name,owners) || Number(stat.size)!==file.size ||
-        String(await api.hash(dest))!==file.hash) throw Error('cache_conflict')
+        !ownedSource(root,job.id,dir,name,owners)) throw Error('cache_conflict')
+    if (Number(stat.size)!==file.size || String(await api.hash(dest))!==file.hash) {
+      quarantineImport(stage,dest,file)
+      continue
+    }
     predownload.ensureSafePath(root,src)
     if (exists(src)) {
       // Another updater may have restored a cache. Leave both copies untouched.
@@ -462,10 +473,13 @@ async function install(job,api,report,signal,session) {
         if (!['ENOENT','EBUSY','EPERM','EACCES','EXDEV','ENOTSUP'].includes(error.code)) throw error
       }
       if (moved) {
-        if (!await valid(copy.to,copy.item)) throw Error('checksum')
-        copy.intent.imported=true
-        budget.movedBytes+=copy.size
-        continue
+        if (await valid(copy.to,copy.item)) {
+          copy.intent.imported=true
+          budget.movedBytes+=copy.size
+          continue
+        }
+        quarantineImport(stage,copy.to,copy.intent)
+        copy.sourceIndex++
       }
       // A failed rename cannot consume space that another game reserved.
       budget.requiredSpace+=copy.size
