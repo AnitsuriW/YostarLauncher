@@ -226,11 +226,15 @@ async function restoreImports(root,stage,job,api,committed) {
     if (!stat || String(stat.ino)!==file.ino || String(stat.dev)!==file.dev) continue
     const dir=predownload.getCacheDirectory(root,file)
     const src=predownload.ensureSafePath(root,path.join(dir,name+'.tmp'))
-    if (!stat.isFile() || stat.nlink!==1n || exists(src) ||
+    if (!stat.isFile() || stat.nlink!==1n ||
         !ownedSource(root,job.id,dir,name,owners) || Number(stat.size)!==file.size ||
         String(await api.hash(dest))!==file.hash) throw Error('cache_conflict')
     predownload.ensureSafePath(root,src)
-    if (exists(src)) throw Error('cache_conflict')
+    if (exists(src)) {
+      // Another updater may have restored a cache. Leave both copies untouched.
+      if (!fs.lstatSync(src).isFile()) throw Error('cache_conflict')
+      continue
+    }
     move(dest,src)
   }
   fs.unlinkSync(log)
@@ -494,11 +498,17 @@ async function install(job,api,report,signal,session) {
   for (const copy of pendingCopies) {
     if (signal.aborted) throw Error('paused')
     const {from,task,partialStat}=copy
-    const ok=await copyVerifiedCandidate(from,task.target,tmp=>{
-      const now=fs.lstatSync(from,{throwIfNoEntry:false})
-      return now?.isFile() && now.ino===partialStat.ino && now.ctimeMs===partialStat.ctimeMs &&
-        now.size===partialStat.size && fs.statSync(tmp).size===now.size
-    },signal)
+    let ok=false
+    try {
+      predownload.ensureSafePath(root,from)
+      ok=await copyVerifiedCandidate(from,task.target,tmp=>{
+        const now=fs.lstatSync(from,{throwIfNoEntry:false})
+        return now?.isFile() && now.ino===partialStat.ino && now.ctimeMs===partialStat.ctimeMs &&
+          now.size===partialStat.size && fs.statSync(tmp).size===now.size
+      },signal)
+    } catch (error) {
+      if (signal.aborted || !['ENOENT','EBUSY','EPERM','EACCES'].includes(error.code)) throw error
+    }
     if (ok) {
       partialBytes+=partialStat.size-task.received
       task.received=partialStat.size
@@ -630,10 +640,13 @@ async function install(job,api,report,signal,session) {
     try { write(pendingCleanup,{id:job.id,version,runId:job.runId||''}) } catch (_) {}
   }
   // If transaction recovery is still pending the desktop will revisit these caches later.
+  const stats={bytes:0,deferred:0}
   try {
     if (!exists(imports) && !exists(safe(stage,'committed.json')) && !exists(pendingCleanup))
-      predownload.clearObsoletePredownloadCaches(root,version,job.id)
-  } catch (_) { /* the desktop rechecks after receipt validation and on startup */ }
+      predownload.clearObsoletePredownloadCaches(root,version,job.id,stats)
+  } catch (_) { stats.deferred++ }
+  budget.cleanedBytes=stats.bytes
+  budget.cleanupDeferred=stats.deferred
   return version
 }
 
@@ -673,7 +686,7 @@ module.exports = async function run(file,output,api) {
     clearInterval(timer)
     reporter.stop()
   }
-  for (const key of ['networkBytes','requiredSpace','movedBytes','reuseBytes','downloadSize'])
+  for (const key of ['networkBytes','requiredSpace','movedBytes','reuseBytes','downloadSize','cleanedBytes','cleanupDeferred'])
     if (lastSnapshot[key]!=null) finalPayload[key]=lastSnapshot[key]
   finalPayload.protocol=job.protocol
   finalPayload.progressWarning=reporter.diagnostics()

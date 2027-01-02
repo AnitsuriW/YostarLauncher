@@ -302,7 +302,7 @@ function releaseCaches(root, id, version, exact) {
   return result.sort((a,b)=>versionCompare(b.version,a.version) || a.data.localeCompare(b.data)).map(x=>x.data)
 }
 
-function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGameId = null) {
+function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGameId = null, stats = {bytes:0, deferred:0}) {
   if (!expectedGameId) return 0
   if (!/^\d+(?:\.\d+)*$/.test(String(installedVersion || ''))) return 0
   const resolvedRoot = path.resolve(gamePath)
@@ -321,7 +321,7 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
     if (!exists(metaFile)) continue
     try {
       const meta = readJson(metaFile)
-      if (!meta || !meta.version || meta.version !== match[1]) continue
+      if (!meta || !validVersion(meta.version) || !meta.basis || meta.version !== match[1]) continue
       if (expectedGameId && meta.id !== expectedGameId) continue
       const expectedDir = path.dirname(getCacheDirectory(resolvedRoot, {version: meta.version, basis: meta.basis || ''}))
       if (path.resolve(expectedDir).toLowerCase() !== path.resolve(dir).toLowerCase()) continue
@@ -330,7 +330,11 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
       for (const [key, hash] of Object.entries(trusted)) {
         if (!meta.manifestHash || hash !== meta.manifestHash) continue
         const file = ensureSafePath(dir, path.join(data, normalizeManifestPath(key) + '.tmp'))
-        if (fs.lstatSync(file, {throwIfNoEntry:false})?.isFile()) fs.unlinkSync(file)
+        const stat = fs.lstatSync(file, {throwIfNoEntry:false})
+        if (stat?.isFile()) {
+          fs.unlinkSync(file)
+          stats.bytes += stat.size
+        }
         for (let p=path.dirname(file); p!==data && exists(p) && !fs.readdirSync(p).length; p=path.dirname(p)) fs.rmdirSync(p)
       }
       if (exists(data) && !fs.readdirSync(data).length) fs.rmdirSync(data)
@@ -339,6 +343,7 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
       fs.unlinkSync(metaFile)
       fs.rmdirSync(dir)
     } catch (_) {
+      stats.deferred++
       continue
     }
     removed++

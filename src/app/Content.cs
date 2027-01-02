@@ -16,7 +16,7 @@ namespace YostarDesktop {
  internal sealed class VersionSchedule {
     internal long LastFormal=-1,LastPreload=-1,Retry,LimitedUntil;
     internal int FormalFailures,PreloadFailures;
-    internal bool Pending,Full,Light;
+    internal bool Pending,Full,FullInFlight;
     internal bool Due(long now,bool focus){
         return now>=LimitedUntil && now>=Retry && (Pending || LastFormal<0 ||
             now-LastFormal >= (focus?120:600) || LastPreload<0 || now-LastPreload >= (focus?120:600));
@@ -391,6 +391,8 @@ namespace YostarDesktop {
         if(g.GameChecked==true){
             g.Current.game=value.game;
             string preloadStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
+            if(versionsOnly && value.preload!=null && String.IsNullOrEmpty(value.preload.description_url) && g.Current.@base!=null)
+                value.preload.description_url=g.Current.@base.preload_desc;
             if(preloadStatus=="none" || (preloadStatus=="ok" && value.preload!=null))
                 g.Current.preload=value.preload;
             // A fresh formal release supersedes a cached preload even when its endpoint timed out.

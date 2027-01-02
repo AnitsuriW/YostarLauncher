@@ -380,6 +380,7 @@
        <TextBlock Name="DownloadPercent" Foreground="#20B8FF" FontSize="22" FontWeight="Bold" VerticalAlignment="Bottom" LineHeight="24"/>
        <TextBlock Name="DownloadSize" Foreground="#B4B8C0" FontSize="13" VerticalAlignment="Bottom" Margin="8,0,0,2"/>
       </StackPanel>
+      <TextBlock Name="DownloadBudget" Visibility="Collapsed" Foreground="#B4B8C0" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10"/>
       <Border Name="DownloadTrack" Height="8" CornerRadius="4" Background="#2E3136" ClipToBounds="True" Margin="0,0,0,12">
        <Grid>
         <Border>

@@ -1594,6 +1594,86 @@ assert.equal((await run(install)).state,'done');
 assert.equal(read(path.join(stage,'committed.json')).runId,job.runId);
 """)
 
+    def test_move_fallback_reserves_copy_and_external_source_survives_failure(self):
+        self.exercise("""
+job.moveCache=true;
+fs.mkdirSync(cache,{recursive:true});
+const src=path.join(cache,job.exe+'.tmp');
+save(path.join(cache,'..','meta.json'),{...target,id:job.id,manifestHash:'m',trustedPartials:{'game.exe':'m'}});
+fs.writeFileSync(src,'0123456789');
+const rename=fs.renameSync;
+fs.renameSync=(from,to)=>{
+  if(from===src)throw Object.assign(Error('cross-device'),{code:'EXDEV'});
+  rename(from,to);
+};
+fs.statfsSync=()=>({bavail:9,bsize:1});
+const short=await run(install);
+assert.equal(short.reason,'space');
+assert.equal(short.requiredSpace,10);
+assert.equal(fs.readFileSync(src,'utf8'),'0123456789');
+fs.statfsSync=()=>({bavail:10,bsize:1});
+const done=await run(install);
+assert.equal(done.state,'done');
+assert.equal(done.movedBytes,0);
+assert.equal(done.reuseBytes,10);
+""")
+
+    def test_formal_handoff_network_delta_and_cleanup(self):
+        self.exercise("""
+const old={version:'1.6.2',basis:'pre'};
+const dir=pre.getCacheDirectory(root,old);
+fs.mkdirSync(dir,{recursive:true});
+const owned={};
+for(const name of [job.exe,'B','C','D','E']){
+  fs.writeFileSync(path.join(dir,name+'.tmp'),name==='D'?'xxxxxxxxxx':'0123456789');
+  owned[name]='owner';
+}
+save(path.join(dir,'..','meta.json'),{...old,id:job.id,manifestHash:'owner',trustedPartials:owned});
+for(const name of ['B','C','D','F']) files.push({path:name,size:'10',hash:'10'});
+api.hash=async f=>fs.readFileSync(f,'utf8')==='0123456789'?'10':'0';
+const request=api.requestFn, hits=[];
+api.requestFn=(url,start)=>{hits.push(path.basename(url));return request(url,start);};
+const done=await run(install);
+assert.equal(done.state,'done');
+assert.deepEqual(hits.sort(),['D','F']);
+assert.equal(done.downloadSize,20);
+assert.equal(done.reuseBytes,30);
+assert.equal(done.cleanedBytes,50);
+assert(!fs.existsSync(path.join(root,'E')));
+assert(!fs.existsSync(dir));
+""")
+
+    def test_committed_move_is_not_reversed_on_recovery(self):
+        self.exercise("""
+job.moveCache=true;
+fs.mkdirSync(cache,{recursive:true});
+save(path.join(cache,'..','meta.json'),{...target,id:job.id,manifestHash:'m',trustedPartials:{'game.exe':'m'}});
+fs.writeFileSync(path.join(cache,job.exe+'.tmp'),'0123456789');
+const unlink=fs.unlinkSync;
+fs.unlinkSync=file=>{
+  if(path.basename(file)==='imports.json')throw Object.assign(Error('locked'),{code:'EBUSY'});
+  unlink(file);
+};
+assert.equal((await run(install)).state,'done');
+assert(fs.existsSync(path.join(stage,'imports.json')));
+fs.unlinkSync=unlink;
+api.domains=async()=>{throw Error('unexpected network');};
+assert.equal((await run(install,{...job,runId:'next'})).state,'done');
+assert(!fs.existsSync(path.join(stage,'imports.json')));
+assert.equal(fs.readFileSync(path.join(root,job.exe),'utf8'),'0123456789');
+""")
+
+    def test_changed_release_requires_new_confirmation(self):
+        self.exercise("""
+job.expectedVersion='1.5';
+assert.equal((await run(install)).reason,'version');
+assert.equal(read(cfg).version,'1.0');
+job.expectedVersion='2.0';
+job.expectedBasis='earlier';
+assert.equal((await run(install)).reason,'version');
+assert.equal(read(cfg).version,'1.0');
+""")
+
     def test_move_import_recovers_after_interrupted_rename(self):
         self.exercise("""
 job.moveCache=true;

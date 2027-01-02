@@ -18,7 +18,7 @@ namespace YostarDesktop {
     public string state,reason,version,basis,filePath,runId,detail,progressWarning;
     public int percent,appliedLimitKb,protocol;
     public long seq,appliedLimitSeq,retryAt;
-    public long? received,total,networkBytes,requiredSpace,reuseBytes,downloadSize,movedBytes;
+    public long? received,total,networkBytes,requiredSpace,reuseBytes,downloadSize,movedBytes,cleanedBytes,cleanupDeferred;
     public string Budget {
         get {
             if(!requiredSpace.HasValue)return "";
@@ -330,7 +330,8 @@ namespace YostarDesktop {
         if(!String.IsNullOrEmpty(result.progressWarning))
             DownloadDiagnostics.Write(kind,gameId,runId,"warn","progress_write_failed",result.progressWarning);
         DownloadDiagnostics.Write(kind,gameId,runId,result.state??"error",result.reason,
-            "exit="+exitCode+" network="+result.networkBytes+" reuse="+result.reuseBytes+" moved="+result.movedBytes+" extra="+result.requiredSpace+(String.IsNullOrEmpty(result.detail)?"":" "+result.detail));
+            "exit="+exitCode+" network="+result.networkBytes+" reuse="+result.reuseBytes+" moved="+result.movedBytes+" extra="+result.requiredSpace+
+            " cleaned="+result.cleanedBytes+" deferred="+result.cleanupDeferred+(String.IsNullOrEmpty(result.detail)?"":" "+result.detail));
     }
     static bool IsTerminalState(string state){
         return state=="done" || state=="paused" || state=="error";

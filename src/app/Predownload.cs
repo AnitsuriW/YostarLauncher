@@ -243,9 +243,10 @@ namespace YostarDesktop {
             return false;
         }catch(Exception){return true;}
     }
+    sealed class InstalledEntry {public string path;}
     sealed class InstalledManifest {
         public string name,version;
-        public object[] files;
+        public InstalledEntry[] files;
     }
     // Keep both publisher records open without sharing writes while confirming an external upgrade.
     internal static CleanupResult Sweep(Game g,string folder,string version){
@@ -253,7 +254,9 @@ namespace YostarDesktop {
         try{
             string pre=Path.Combine(folder,DirectoryName),stage=Path.Combine(folder,".yostar-install");
             using(var lease=Store.AcquireDirectoryLock(folder)){
-                if(lease==null || g.Running() || g.LauncherRunning() || HasReparsePoint(folder,pre) ||
+                if(!Directory.Exists(pre))return result;
+                if(HasReparsePoint(folder,pre)){result.Skipped++;return result;}
+                if(lease==null || g.Running() || g.LauncherRunning() ||
                    new[]{"owner.json","journal.json","committed.json","pending-cleanup.json","imports.json"}
                      .Any(name=>File.Exists(Path.Combine(stage,name)))){result.Retry=true;return result;}
                 string cfg=Path.Combine(folder,"game-launcher-config.json"),mf=Path.Combine(folder,"manifest.json");
@@ -264,7 +267,11 @@ namespace YostarDesktop {
                     var manifest=Store.Read<InstalledManifest>(mf,64*1024*1024);
                     if(installed==null || installed.version!=version || Store.VersionNumber(version)==null ||
                        manifest==null || manifest.version!=version || manifest.name!=g.id ||
-                       manifest.files==null || manifest.files.Length==0){result.Skipped++;return result;}
+                       manifest.files==null || !manifest.files.Any(item=>item!=null && item.path!=null &&
+                           String.Equals(item.path.TrimStart('/'),g.exe,StringComparison.OrdinalIgnoreCase))){
+                        result.Retry=true;
+                        return result;
+                    }
                     foreach(string dir in Directory.GetDirectories(pre,"v-*")){
                         if(HasReparsePoint(folder,dir)){result.Skipped++;continue;}
                         string file=Path.Combine(dir,"meta.json");
@@ -319,7 +326,15 @@ namespace YostarDesktop {
                         if(File.Exists(file)){
                             if(HasReparsePoint(fullRoot,file) || (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)return false;
                             long size=new FileInfo(file).Length;
-                            if(!measure)File.Delete(file);
+                            if(!measure){
+                                try{File.Delete(file);}
+                                catch(IOException){
+                                    if(result==null)throw;
+                                    System.Threading.Thread.Sleep(120);
+                                    if(HasReparsePoint(fullRoot,file) || (File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)return false;
+                                    File.Delete(file);
+                                }
+                            }
                             if(result!=null)result.Bytes+=size;
                         }
                         if(measure)continue;
