@@ -87,7 +87,7 @@ namespace YostarDesktop {
     public string Status="idle";
     public string ErrorReason;
     public string ActiveVersion,ActiveBasis;
-    public long LastReceived,LastTotal;
+    public long LastReceived,LastTotal,Shortfall;
     public PredownloadPlan Plan;
     public bool PlanCalculating;
     internal int DialogPlans;
@@ -377,7 +377,7 @@ namespace YostarDesktop {
         switch(reason){
             case "plan_changed":return L.T("预下载清单或所需容量已变化，请重新确认。","事前ダウンロードの内容または容量が変わりました。再度ご確認ください。","Pre-download contents or size changed. Please confirm again.");
             case "receipt":return L.T("无法确认预下载结果，请重新检查缓存。","事前ダウンロードのキャッシュを再確認してください。","Pre-download result unknown. Recheck the cache.");
-            case "exhausted":case "files":case "size":case "manifest":return Store.InstallError(reason);
+            case "recovery":case "exhausted":case "files":case "size":case "manifest":return Store.InstallError(reason);
             case "space":return L.T("磁盘空间不足，无法预下载","ストレージの空き容量が不足しています","Not enough disk space for pre-download");
             case "network":return L.T("网络连接异常，请稍后重试","通信エラーが発生しました。しばらくしてからお試しください","Network error. Please try again later");
             case "unavailable":return L.T("当前预下载版本已失效，请重新检查更新","この事前ダウンロードバージョンは利用できなくなりました","This pre-download version is no longer available");

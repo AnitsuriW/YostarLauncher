@@ -1622,6 +1622,61 @@ const cfg2=path.join(root,'game-launcher-config.json');fs.writeFileSync(path.joi
 job.moveCache=true;const dir=pre.getCacheDirectory(root,{version:'1.8',basis:'old'});fs.mkdirSync(dir,{recursive:true});save(path.join(dir,'..','meta.json'),{version:'1.8',basis:'old',id:job.id,manifestHash:'old',trustedPartials:{'game.exe':'old'}});fs.writeFileSync(path.join(dir,job.exe+'.tmp'),'0123456789');const rename=fs.renameSync;fs.renameSync=(from,to)=>{rename(from,to);if(from.endsWith('.tmp') && from.startsWith(dir))throw Error('interrupted')};await run(install);fs.renameSync=rename;const p={...job,version:'3.0',basis:'v3'};const plan=await run(pre,{...p,mode:'plan'});const d=await run(pre,{...p,mode:'download',approved:plan});assert.equal(plan.reason,'cache_conflict');assert.equal(d.reason,'cache_conflict');
 """)
 
+    def test_bounded_local_errors(self):
+        self.exercise(r"""
+api.retryBackoffMs=[0];Math.random=()=>0;
+let n=0, q=0; const req=api.requestFn;api.requestFn=(...a)=>{q++;return req(...a)};
+api.hash=async(f)=>{if(++n<=14)throw Error('read failure');return '10'};const r=await run(install);assert.equal(r.reason,'files');assert.equal(q,1);assert.equal(n,1);
+""")
+
+    def test_before_request_local_failure(self):
+        self.exercise(r"""
+Math.random=()=>0;const t={name:'x'}, ac=new AbortController();let n=0;
+try{await core.runDownloadQueue({tasks:[t],hosts:['https://test.invalid'],signal:ac.signal,requestFn:async()=>{},retryBackoffMs:[0],downloadTask:async(_t,h)=>{if(++n===15)ac.abort();throw Object.assign(Error('cannot access local file'),{code:'ENAMETOOLONG'})},verifyTask:async()=>true})}catch(e){assert.equal(e.code,'ENAMETOOLONG');}assert.equal(n,1);assert.equal(t.totalAttempts,0);
+""")
+
+    def test_invalid_move_degrades_safely(self):
+        self.exercise(r"""
+job.moveCache=true;fs.mkdirSync(cache,{recursive:true});const src=path.join(cache,job.exe+'.tmp');save(path.join(cache,'..','meta.json'),{...target,id:job.id,manifestHash:'old',trustedPartials:{'game.exe':'old'}});fs.writeFileSync(src,'0123456789');
+const rename=fs.renameSync;fs.renameSync=(from,to)=>{if(from===src)throw Object.assign(Error('unsupported rename'),{code:'EINVAL'});rename(from,to)};const r=await run(install);assert.equal(r.state,'done');assert.equal(r.movedBytes,0);assert.equal(r.requiredSpace,10);
+""")
+
+    def test_preload_rechecks_prefix_after_domain_lookup(self):
+        self.exercise(r"""
+const p={...job,version:'3.0',basis:'v3'},dir=pre.getCacheDirectory(root,p),h=core.computeManifestHash(files);fs.mkdirSync(dir,{recursive:true});save(path.join(dir,'..','meta.json'),{id:job.id,version:p.version,basis:p.basis,manifestHash:h,trustedPartials:{'game.exe':h}});const file=path.join(dir,job.exe+'.tmp');fs.writeFileSync(file,'012345678');const approved=await run(pre,{...p,mode:'plan'});let start=-1;const prev=api.domains;api.domains=async()=>{fs.truncateSync(file,0);return prev()};const req=api.requestFn;api.requestFn=(url,offset)=>{start=offset;return req(url,offset)};const r=await run(pre,{...p,mode:'download',approved});assert.equal(r.reason,'plan_changed');assert.equal(start,-1);
+""")
+
+    def test_preload_full_restart_needs_consent(self):
+        self.exercise(r"""
+const p={...job,version:'3.0',basis:'v3'},dir=pre.getCacheDirectory(root,p),h=core.computeManifestHash(files);fs.mkdirSync(dir,{recursive:true});save(path.join(dir,'..','meta.json'),{id:job.id,version:p.version,basis:p.basis,manifestHash:h,trustedPartials:{'game.exe':h}});const file=path.join(dir,job.exe+'.tmp');fs.writeFileSync(file,'012345678');const approved=await run(pre,{...p,mode:'plan'});let start=-1;const prev=api.domains;api.domains=async()=>{return prev()};const req=api.requestFn;api.requestFn=(url,offset)=>{start=offset;return req(url,0)};const r=await run(pre,{...p,mode:'download',approved});assert.equal(r.reason,'plan_changed');
+assert.equal(fs.readFileSync(file,'utf8'),'012345678');
+const updated=await run(pre,{...p,mode:'plan'});
+assert.equal(updated.remainingDownloadSize,10);
+const done=await run(pre,{...p,mode:'download',approved:updated});
+assert.equal(done.state,'done');assert.equal(done.networkBytes,10);assert.equal(start,0);
+""")
+
+    def test_recovery_rebuild_is_explicit(self):
+        self.exercise(r"""
+const file=path.join(root,'job'),open=(opts)=>core.openRecovery(file,opts,'a',10);
+const a=open(job);a.block(null,50000);fs.appendFileSync(a.file,'\ninvalid\n');
+assert.throws(()=>open({...job,runId:'reject'}),/recovery/);
+const b=open({...job,runId:'fix',retryRun:'reject'});
+assert(b.delay()>40000);assert(fs.readdirSync(root).some(n=>n.includes('.damaged-')));
+fs.writeFileSync(b.file,'{"schema":');
+assert.throws(()=>open(job),/recovery/);assert.equal(open({...job,retryRun:job.runId}).used({name:'x'}),0);
+""")
+
+    def test_no_header_429_blocks_next_file(self):
+        self.exercise(r"""
+let calls=0;
+const ctrl=new AbortController();
+const t=[{name:'a'},{name:'b'}];
+await assert.rejects(core.runDownloadQueue({tasks:t,hosts:['https://test.invalid'],maxConcurrency:1,
+signal:ctrl.signal,downloadTask:async()=>{calls++;throw Object.assign(Error('network'),{httpStatus:429})},
+verifyTask:async()=>true,onStateChange:(st,at)=>{if(st==='waiting'){assert(at-Date.now()>4000);ctrl.abort()}}}),/paused/);assert.equal(calls,1);assert(core.spaceMargin(100)>core.spaceMargin(1));
+""")
+
     def test_limiter_fifo_downshift_and_cancel(self):
         self.exercise("""
 const bucket=new pre.TokenBucketLimiter(64);

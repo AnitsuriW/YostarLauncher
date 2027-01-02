@@ -345,12 +345,12 @@ function failureDetails(error, state) {
   else if (status === 404 || reason === 'PREDOWNLOAD_CONFIG_INVALID') reason = 'manifest'
   else if (isConnectivityError(error) || isRetryableMetadataError(error)) reason = 'network'
   else if (!['network','space','access','checksum','path','version','manifest','occupied','size','paused',
-             'unavailable','rate_limit','cache_conflict','provider','files','plan_changed'].includes(reason)) reason = 'files'
+             'unavailable','rate_limit','cache_conflict','provider','files','plan_changed','recovery'].includes(reason)) reason = 'files'
   // Keep only diagnostic identifiers, never messages, paths, or signed URLs.
   const operation = error.syscall || error.phase || ''
   const detail = 'phase=' + state + ' code=' + errorToken(error) +
     (/^[a-zA-Z_]{1,32}$/.test(operation) ? ' op=' + operation : '')
-  return {reason, detail}
+  return {reason, detail,shortfall:error.shortfall}
 }
 
 function isHttpStatusHostHealthy(error) {
@@ -542,7 +542,7 @@ async function downloadFileResilient(options) {
   }
 
   if (status === 429 || status === 503) {
-    const retryAfterMs = parseRetryAfterMs(res.headers && res.headers['retry-after'])
+    const retryAfterMs = parseRetryAfterMs(res.headers && res.headers['retry-after']) || (status===429 ? 5000 : 0)
     res.destroy()
     throw makeNetError('network', {httpStatus: status, retryAfterMs, isRateLimit: status === 429})
   }
@@ -592,7 +592,10 @@ async function downloadFileResilient(options) {
       }
       // The existing prefix stays on disk until the full replacement verifies.
       if (options.space) {
-        try { await options.space.check(signal, prefix) }
+        try {
+          const covered=options.restartCovered?.()
+          if (!covered) await options.space.check(signal, prefix)
+        }
         catch (error) { res.destroy(); throw error }
       }
       useTempFull = true
@@ -776,7 +779,7 @@ function connectCoordinator(job, controller) {
         pending.delete(id)
         signal.removeEventListener('abort', abort)
         if (!response) reject(makeNetError('provider', {fatalLocal:true}))
-        else if (response.error) reject(makeNetError(response.error, {fatalLocal:true}))
+        else if (response.error) reject(makeNetError(response.error, {fatalLocal:true,shortfall:response.shortfall}))
         else resolve(response)
       })
       signal.addEventListener('abort', abort, {once:true})
@@ -784,6 +787,11 @@ function connectCoordinator(job, controller) {
     })
   }
   return {ask, release, close, send}
+}
+
+// Coordinated installs keep room for metadata and allocation rounding.
+function spaceMargin(count) {
+  return 1024*1024 + count*4095
 }
 
 async function reserveSpace(session, root, bytes, signal) {
@@ -886,20 +894,31 @@ function openRecovery(file, job, manifestHash, maxAttempts, target=job) {
   if (fs.lstatSync(ledger,{throwIfNoEntry:false})) {
     if (!fs.lstatSync(ledger).isFile()) throw Error('path')
     const lines = fs.readFileSync(ledger,'utf8').split('\n')
-    state = JSON.parse(lines.shift())
-    if (state?.schema !== 1 || state.key !== key || state.manifestHash !== manifestHash) throw Error('files')
-    // Only a torn final append can precede fsync and hence cannot have dispatched a request.
-    if (lines.length && lines.at(-1) && !lines.at(-1).endsWith(']')) lines.pop()
-    for (const [k,n] of [...state.attempts,...lines.filter(Boolean).map(line=>JSON.parse(line))]) {
-      if (!/^[a-f0-9]{64}$/.test(k) || !Number.isSafeInteger(n) || n<1) throw Error('files')
-      attempts.set(k,Math.max(attempts.get(k)||0,n))
-    }
-    for (const [k,until] of state.waits) {
-      if (!Number.isFinite(until)) throw Error('files')
-      if (until>Date.now()) waits.set(k,until)
-    }
-    if (job.retryRun && state.runId===job.retryRun && state.status==='exhausted') {
-      for (const [k,n] of attempts) if (n>=maxAttempts) attempts.delete(k)
+    try {
+      state = JSON.parse(lines.shift())
+      if (state?.schema !== 1 || state.key !== key || state.manifestHash !== manifestHash) throw Error('files')
+      for (const [k,until] of state.waits) {
+        if (!Number.isSafeInteger(until)) throw Error('files')
+        if (until>Date.now()) waits.set(k,until)
+      }
+      if (lines.length && lines.at(-1) && !lines.at(-1).endsWith(']')) lines.pop()
+      for (const [k,n] of [...state.attempts,...lines.filter(Boolean).map(line=>JSON.parse(line))]) {
+        if (!/^[a-f0-9]{64}$/.test(k) || !Number.isSafeInteger(n) || n<1) throw Error('files')
+        attempts.set(k,Math.max(attempts.get(k)||0,n))
+      }
+      if (job.retryRun && state.runId===job.retryRun && state.status==='exhausted') {
+        for (const [k,n] of attempts) if (n>=maxAttempts) attempts.delete(k)
+      }
+    } catch (err) {
+      // Require an explicit retry of this ledger. Never silently reset on restart.
+      if (state?.schema!=null && state.schema!==1) throw Error('files')
+      const marker=ledger+'.repair'
+      if (!job.retryRun || !exists(marker) || fs.readFileSync(marker,'utf8')!==JSON.stringify(job.retryRun)) {
+        writeCriticalJson(marker,job.runId,5,true)
+        throw Object.assign(Error('recovery'),{exhausted:true})
+      }
+      fs.renameSync(ledger,ledger+'.damaged-'+crypto.randomBytes(8).toString('hex'))
+      fs.unlinkSync(marker)
     }
   }
   let lastSave = monotonicMs(), dirtyBytes = 0
@@ -1241,7 +1260,7 @@ async function runDownloadQueue(options) {
           })
           if (res.statusCode === 429 || res.statusCode === 503) {
             res.destroy()
-            const ra = parseRetryAfterMs(res.headers && res.headers['retry-after'])
+            const ra = parseRetryAfterMs(res.headers && res.headers['retry-after']) || (res.statusCode===429 ? 5000 : 0)
             if (ra > 0) {
               limited = {retryAfterMs:ra, isRateLimit:res.statusCode === 429}
               try { recovery?.block(limited.isRateLimit ? null : entry.host, ra) }
@@ -1381,6 +1400,7 @@ async function runDownloadQueue(options) {
           item.task.lastHost = hostEntry.host
           item.task.lastHostIndex = hostEntry.index
           // Production tasks can finish locally. Count only calls to the resource transport.
+          const beforeAttempts=item.task.totalAttempts
           const countRequest = () => {
             try { recovery?.reserve(item.task) } catch (error) {error.fatalLocal=true;throw error}
             item.roundAttempts++
@@ -1407,6 +1427,10 @@ async function runDownloadQueue(options) {
                 if (session.space?.needsCheck) await session.space.check(queueAbort.signal)
                 dlResult = await downloadTask(item.task, hostEntry.host, queueAbort.signal, request)
               } catch (error) {
+                if (error.httpStatus===429 && !error.retryAfterMs) {
+                  error.retryAfterMs=5000
+                  error.isRateLimit=true
+                }
                 failure = error
                 if (error.retryAfterMs > 0) recovery?.block(error.isRateLimit ? null : hostEntry.host, error.retryAfterMs)
                 throw error
@@ -1414,7 +1438,9 @@ async function runDownloadQueue(options) {
                 if (grant) channel.release(grant.id, failure)
               }
               if (queueAbort.signal.aborted) throw Error('paused')
-              const ok = await verifyTask(item.task)
+              let ok
+              try { ok = await verifyTask(item.task) }
+              catch (error) { error.fatalLocal=true; throw error }
               if (queueAbort.signal.aborted) throw Error('paused')
               if (!ok) {
                 if (exists(item.task.target)) fs.unlinkSync(item.task.target)
@@ -1431,6 +1457,8 @@ async function runDownloadQueue(options) {
               if (fatalError) {
                 return
               }
+              // A local failure before transport cannot consume the CDN retry budget.
+              if (item.task.totalAttempts===beforeAttempts && error.message!=='checksum') error.fatalLocal=true
               if (isFatalError(error)) {
                 if (!fatalError) {
                   fatalError = (signal && signal.aborted) ? Error('paused') : error
@@ -1624,7 +1652,7 @@ module.exports = {
   controlMessage,
   checkPause,
   connectCoordinator,
-  reserveSpace,
+  reserveSpace, spaceMargin,
   openRecovery,
   tempPath,
   prepareLocalFiles,

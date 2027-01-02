@@ -92,7 +92,7 @@ namespace YostarDesktop {
                             if(msg.bytes>available)error="space";
                             else{volume=msg.volume;reserved=msg.bytes;}
                         }
-                        Reply(msg.id,0,false,error);
+                        Reply(msg.id,0,false,error,error=="space"?Math.Max(0,msg.bytes-available):0);
                     }else if(msg.op=="reduce"){
                         if(msg.bytes>=0 && msg.bytes<=reserved)reserved=msg.bytes;
                     }else if(msg.op=="restore" && msg.retryAfterMs>0){
@@ -122,8 +122,8 @@ namespace YostarDesktop {
         }
     }
     // Called under Jobs. Never block the scheduler on a reader or on the UI thread.
-    void Reply(int id,long waitMs=0,bool service=false,string error=null){
-        string line=new JavaScriptSerializer().Serialize(new{id,waitMs,service,error});
+    void Reply(int id,long waitMs=0,bool service=false,string error=null,long shortfall=0){
+        string line=new JavaScriptSerializer().Serialize(new{id,waitMs,service,error,shortfall});
         writes=writes.ContinueWith(_=>{
             try{writer.WriteLine(line);}
             catch(Exception){pipe.Dispose();}

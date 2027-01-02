@@ -571,6 +571,7 @@ async function install(job,api,report,signal,session) {
       queue.push({name,item,target,size,received:curSaved})
     }
   }
+  if (job.protocol===1) required+=core.spaceMargin(changes.length)
   const budget=session.budget={requiredSpace:required,reuseBytes:verifiedBytes+partialBytes+
     pendingCopies.reduce((n,c)=>n+c.partialStat.size-c.task.received,0),movedBytes:0}
   budget.downloadSize=total-budget.reuseBytes
@@ -619,7 +620,11 @@ async function install(job,api,report,signal,session) {
           moved=true
         }
       } catch (error) {
-        if (!['ENOENT','EBUSY','EPERM','EACCES','EXDEV','ENOTSUP'].includes(error.code)) throw error
+        if (['EINVAL','ENOSYS','EOPNOTSUPP'].includes(error.code)) {
+          const current=fs.lstatSync(predownload.ensureSafePath(root,from),{bigint:true})
+          if (exists(safe(stage,'new/'+copy.name)) || !current.isFile() ||
+              stamp(current)!==stamp(copy.verifiedStat)) throw Error('cache_conflict')
+        } else if (!['ENOENT','EBUSY','EPERM','EACCES','EXDEV','ENOTSUP'].includes(error.code)) throw error
       }
       if (moved) {
         const after=fs.lstatSync(copy.to,{bigint:true})

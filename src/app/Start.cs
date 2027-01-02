@@ -1636,9 +1636,9 @@ namespace YostarDesktop {
                 if(result.reason=="version")g.Schedule.Full=true;
                 string message=Store.InstallError(result.reason);
                 if(result.reason=="space" && result.requiredSpace.HasValue){
-                    long free=Store.GetDriveAvailableSpace(folder)??0;
-                    message+="\n"+result.Budget+"\n"+L.F("当前可用 {0} · 至少还需 {1}","空き容量 {0} · 不足 {1}",
-                        "Available {0} · Short by at least {1}",Transfer.FormatBytes(free),Transfer.FormatBytes(Math.Max(0,result.requiredSpace.Value-free)));
+                    message+="\n"+result.Budget;
+                    if(result.shortfall>0)message+="\n"+L.F("计入其他任务后至少还需 {0}","他のタスクを含めて不足 {0}",
+                        "Additional space needed including other tasks: {0}",Transfer.FormatBytes(result.shortfall.Value));
                 }
                 installErrors[g]=Tuple.Create(folder,g.Current.game.game_latest_version,message);
                 noticeTimer.Start();
@@ -2116,7 +2116,8 @@ namespace YostarDesktop {
             glyph.Foreground=Brushes.White;
             SetPredownloadIcon("glyph");
             UpdatePredownloadArc(0,false,"#FFDD1F");
-            btn.ToolTip=PredownloadStore.ErrorMessage(rt.ErrorReason)+"\n"+L.T("点击重试","クリックでリトライ","Click to retry");
+            btn.ToolTip=PredownloadStore.ErrorMessage(rt.ErrorReason)+
+                (rt.ErrorReason=="space" && rt.Shortfall>0 ? L.F(" · 还需 {0}"," · 不足 {0}"," · Short by {0}",Transfer.FormatBytes(rt.Shortfall)):"")+"\n"+L.T("点击重试","クリックでリトライ","Click to retry");
             btn.IsEnabled=!closing;
         }else if(isProgress){
             bool isPaused=st=="paused";
@@ -2364,6 +2365,7 @@ namespace YostarDesktop {
             }else{
                 g.Predownload.Status="failed";
                 g.Predownload.ErrorReason=result.reason??"files";
+                g.Predownload.Shortfall=result.shortfall??0;
                 if(result.reason=="plan_changed"){
                     rec.approved=null;
                     if(active==g && !closing && windowActive && !g.Running() && predownloadDialogGame==null)

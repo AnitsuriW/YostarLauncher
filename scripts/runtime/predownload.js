@@ -394,7 +394,7 @@ async function computePlan(root, target, manifest, validFn, trustPartials = fals
   }
 }
 
-async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space, onNetwork) {
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space, onNetwork, restartCovered) {
   return await core.downloadFileResilient({
     url,
     target,
@@ -405,7 +405,7 @@ async function downloadFile(url, target, size, signal, limiter, requestFn, onPro
     fullOnly,
     space,
     verifyFile,
-    onNetwork,
+    onNetwork, restartCovered,
     onProgress,
     onReset
   })
@@ -487,7 +487,12 @@ async function execute(job, api, report, signal, limiter, session) {
     return String(await api.hash(file)) === String(item.hash)
   }
 
-  const plan = await computePlan(root, target, manifest, valid, trustPartials, isPartialTrusted)
+  const restarts=Object.assign(Object.create(null),trustPartials ? existingMeta.restarts : null)
+  const mustRestart=name=>restarts[name.toLowerCase()]===manifestHash
+  const plan = await computePlan(root,target,manifest,valid,trustPartials,
+    name=>isPartialTrusted(name) && !mustRestart(name))
+  if (job.protocol===1 && !plan.noDownloadRequired && !plan.complete)
+    plan.requiredSpace+=core.spaceMargin(plan.needDownload.filter(e=>!e.complete).length)
   if (signal.aborted) throw Error('paused')
   const verifyAll = async () => {
     for (const item of manifest.file) {
@@ -549,6 +554,11 @@ async function execute(job, api, report, signal, limiter, session) {
   if (existingMeta ? !exists(metaFile) || JSON.stringify(readJson(metaFile)) !== JSON.stringify(existingMeta)
                    : exists(cacheVersionDir)) throw Error('cache_conflict')
   if (signal.aborted) throw Error('paused')
+  for (const e of plan.needDownload) {
+    if (!e.cached) continue
+    const file=ensureSafePath(root,path.join(plan.cacheDir,e.name+'.tmp'))
+    if (fs.lstatSync(file,{throwIfNoEntry:false})?.size!==e.cached) throw Error('plan_changed')
+  }
   const nextTrustedPartials = Object.create(null)
   if (hasPerFileTrustMap) {
     for (const [k, v] of Object.entries(existingMeta.trustedPartials)) {
@@ -610,7 +620,7 @@ async function execute(job, api, report, signal, limiter, session) {
       version: target.version,
       basis: target.basis,
       manifestHash,
-      cleanupOnly, trustedPartials: nextTrustedPartials
+      cleanupOnly, restarts, trustedPartials: nextTrustedPartials
     })
   }
   const requestFn = api.requestFn || defaultRequest
@@ -618,7 +628,7 @@ async function execute(job, api, report, signal, limiter, session) {
   const queue = plan.needDownload.filter(entry => !entry.complete).map(entry => ({
     ...entry,
     target: ensureSafePath(root, path.join(plan.cacheDir, `${entry.name}.tmp`)),
-    received: entry.cached
+    fullOnly: mustRestart(entry.name), received: entry.cached
   }))
 
   await core.prepareLocalFiles(queue, task => valid(task.target, task.item), signal)
@@ -670,8 +680,14 @@ async function execute(job, api, report, signal, limiter, session) {
       return {hosts}
     },
     onStateChange: (state, retryAt) => emitProgress(state, true, retryAt),
-    onTaskReset: task => {space.written(-task.received); resetTask(task)},
+    onTaskReset: task => {
+      space.written(-task.received)
+      resetTask(task)
+      if (approved && task.cached) throw Object.assign(Error('plan_changed'),{fatalLocal:true})
+    },
     downloadTask: async (task, host, sig, request) => {
+      if (approved && task.cached && (fs.statSync(task.target,{throwIfNoEntry:false})?.size||0)<task.cached)
+        throw Object.assign(Error('plan_changed'),{fatalLocal:true})
       return await downloadFile(
         buildUrl(host, task.name),
         task.target,
@@ -691,7 +707,18 @@ async function execute(job, api, report, signal, limiter, session) {
         file => valid(file, task.item),
         task.fullOnly,
         space,
-        n => { session.networkBytes += n }
+        n => { session.networkBytes += n },
+        () => {
+          if (mustRestart(task.name)) return true
+          if (!approved || !task.cached) return false
+          // Remember only the restart requirement. Preserve the original prefix until verified.
+          const meta=readJson(ensureSafePath(root,metaFile))
+          if (meta.id!==job.id || meta.version!==target.version || meta.basis!==target.basis ||
+              meta.manifestHash!==manifestHash) throw Object.assign(Error('cache_conflict'),{fatalLocal:true})
+          restarts[task.name.toLowerCase()]=manifestHash
+          core.writeCriticalJson(metaFile,{...meta,restarts})
+          throw Object.assign(Error('plan_changed'),{fatalLocal:true})
+        }
       )
     },
     verifyTask: task => valid(task.target, task.item),
@@ -803,9 +830,12 @@ async function run(file, output, api) {
     report(lastState.state, lastState.percent, lastState.received, lastState.total, lastState.version, lastState.basis, true)
   }
 
-  let finalPayload = null
+  let finalPayload = null, transfer
   try {
-    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller, job, file)
+    const result = await core.withManifestReplan(session => {
+      transfer=session
+      return execute(job, api, report, controller.signal, limiter, session)
+    }, controller, job, file)
     finalPayload = Object.assign({}, result, {runId, seq: reporter.getSeq() + 1})
   } catch (error) {
     if (error.name === 'AbortError' || error.message === 'paused') {
@@ -834,6 +864,7 @@ async function run(file, output, api) {
     clearInterval(timer)
     reporter.stop()
   }
+  finalPayload.networkBytes = transfer?.networkBytes || 0
   finalPayload.protocol = job.protocol
   finalPayload.progressWarning = reporter.diagnostics()
   try {

@@ -18,7 +18,7 @@ namespace YostarDesktop {
     public string state,reason,version,basis,filePath,runId,detail,progressWarning;
     public int percent,appliedLimitKb,protocol;
     public long seq,appliedLimitSeq,retryAt;
-    public long? received,total,networkBytes,requiredSpace,reuseBytes,downloadSize,movedBytes,cleanedBytes,cleanupDeferred;
+    public long? received,total,networkBytes,shortfall,requiredSpace,reuseBytes,downloadSize,movedBytes,cleanedBytes,cleanupDeferred;
     public string Budget {
         get {
             if(!requiredSpace.HasValue)return "";
@@ -660,6 +660,7 @@ namespace YostarDesktop {
         if(!String.IsNullOrEmpty(reason) && reason.StartsWith("startup:",StringComparison.Ordinal))
             return L.F("下载组件启动或运行异常（{0}），请重试","ダウンロードコンポーネント異常（{0}）。再試行してください。","Download component error ({0}). Please retry.",reason.Substring(8));
         switch(reason){
+            case "recovery":return L.T("恢复记录损坏。再次点击重试将隔离损坏记录并重新校验文件。","復旧記録が破損しています。再試行で記録を隔離し、再検証します。","Recovery log damaged. Retry to isolate it and recheck files.");
             case "exhausted":return L.T("本轮重试次数已用完，断点已保留。再次点击重试可开启新一轮。","再試行回数の上限です。再試行で保存済みの位置から再開できます。","Retry limit reached. Retry to start a new round from saved progress.");
             case "receipt":return L.T("无法确认本次安装结果，请重新核验游戏文件。","インストール結果を確認できません。ファイルを再確認してください。","Installation result unknown. Verify the game files.");
             case "files":return L.T("游戏文件操作失败，请检查安装目录。","ゲームファイルの操作に失敗しました。","Game file operation failed. Check the installation folder.");
