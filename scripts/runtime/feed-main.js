@@ -81,10 +81,12 @@
     app.exit(0)
   }
   setTimeout(finish,18000)
-  const selected=process.env.YOSTAR_VERSION_ONLY ? {game:routes.game} : routes
+  const contentOnly=!!process.env.YOSTAR_CONTENT_ONLY
+  const selected=contentOnly ? {base:routes.base,news:routes.news,social:routes.social} :
+    process.env.YOSTAR_VERSION_ONLY ? {game:routes.game} : routes
   let preloadRaw=null
   let preloadFetchStatus='unavailable'
-  const preloadPromise=Axios.get(routes.game,{params:{version_type:1},timeout:14000,maxRedirects:0,maxContentLength:3000000})
+  const preloadPromise=contentOnly ? null : Axios.get(routes.game,{params:{version_type:1},timeout:14000,maxRedirects:0,maxContentLength:3000000})
     .then(reply=>{
       observeLimit(reply)
       if (reply?.code===200) {

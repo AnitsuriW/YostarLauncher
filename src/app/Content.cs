@@ -16,10 +16,27 @@ namespace YostarDesktop {
  internal sealed class VersionSchedule {
     internal long LastFormal=-1,LastPreload=-1,Retry,LimitedUntil;
     internal int FormalFailures,PreloadFailures;
-    internal bool Pending,Full,FullInFlight;
+    internal bool Pending,Full,FullInFlight,News;
+    VersionData fallback;
+    internal bool Accept(VersionData current,VersionData next,string local){
+        // A single high cached response must not permanently pin the launcher.
+        // Confirm rollback twice and never accept a version below the installation.
+        bool valid=new VersionData().Accepts(next,local);
+        bool accept=valid && (current==null || current.Accepts(next,local) ||
+            (fallback!=null && fallback.game_latest_version==next.game_latest_version &&
+             fallback.game_lowest_version==next.game_lowest_version &&
+             fallback.game_latest_file_path==next.game_latest_file_path));
+        fallback=valid && !accept?next:null;
+        return accept;
+    }
+    internal long Next(bool focus){
+        if(Full || News)return LimitedUntil;
+        if(Pending || FormalFailures>0 || PreloadFailures>0 || LastFormal<0 || LastPreload<0)
+            return Math.Max(Retry,LimitedUntil);
+        return Math.Max(Math.Max(Retry,LimitedUntil),Math.Min(LastFormal,LastPreload)+(focus?120:600));
+    }
     internal bool Due(long now,bool focus){
-        return now>=LimitedUntil && now>=Retry && (Pending || LastFormal<0 ||
-            now-LastFormal >= (focus?120:600) || LastPreload<0 || now-LastPreload >= (focus?120:600));
+        return now>=Next(focus);
     }
     internal void Complete(long now,bool game,bool preload,int retryAfter){
         if(game)LastFormal=now;
@@ -348,15 +365,17 @@ namespace YostarDesktop {
         start.EnvironmentVariables.Remove("NODE_OPTIONS");
         start.EnvironmentVariables.Remove("YOSTAR_INSTALL");
         start.EnvironmentVariables.Remove("YOSTAR_VERSION_ONLY");
+        start.EnvironmentVariables.Remove("YOSTAR_CONTENT_ONLY");
         start.EnvironmentVariables["YOSTAR_PUBLIC_RESULT"]=output;
         return start;
     }
-    public static async Task<Content> Fetch(Game g,bool versionsOnly) {
+    public static async Task<Content> Fetch(Game g,bool versionsOnly,bool contentOnly=false) {
         if(!g.HasProvider || !IsProviderUpToDate(g))return null;
         var profile=Path.Combine(Profile,"content",g.id);
         var output=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json");
         var start=Provider(g,profile,output);
         if(versionsOnly)start.EnvironmentVariables["YOSTAR_VERSION_ONLY"]="1";
+        if(contentOnly)start.EnvironmentVariables["YOSTAR_CONTENT_ONLY"]="1";
         return await Task.Run(()=>{
             try {
                 using(var proc=Process.Start(start)) {
@@ -368,18 +387,18 @@ namespace YostarDesktop {
             }
         });
     }
-    public static async Task Refresh(Game g,bool versionsOnly,Action versionChanged,bool light,Func<bool> current) {
-        Content value=await Fetch(g,versionsOnly);
+    public static async Task Refresh(Game g,bool versionsOnly,Action versionChanged,bool light,Func<bool> current,bool contentOnly) {
+        Content value=await Fetch(g,versionsOnly,contentOnly);
         if(!light && current() && value!=null && value.status!=null && value.status.ContainsKey("startup") && g.HasOfficialLauncher){
-            if(await PrepareProviderAsync(g,true))value=await Fetch(g,versionsOnly);
+            if(await PrepareProviderAsync(g,true))value=await Fetch(g,versionsOnly,contentOnly);
         }
         if(!current())return;
         g.RetryAfter=value==null?0:value.retryAfter;
         var installed=g.Inspect(g.Folder);
         var previous=g.Current.game;
         var oldTarget=g.Current.preload;
-        g.GameChecked=value!=null && (g.Current.game??new VersionData()).Accepts(value.game,installed==null?null:installed.version);
-        if(g.GameChecked==true){
+        if(!contentOnly)g.GameChecked=g.Schedule.Accept(g.Current.game,value==null?null:value.game,installed==null?null:installed.version);
+        if(!contentOnly && g.GameChecked==true){
             g.Current.game=value.game;
             string preloadStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
             if(versionsOnly && value.preload!=null && String.IsNullOrEmpty(value.preload.description_url) && g.Current.@base!=null)
@@ -407,8 +426,9 @@ namespace YostarDesktop {
                 : L.T("暂时无法获取官方内容 · 显示缓存","公式コンテンツを取得できません · キャッシュを表示","Official content unavailable · Showing cache");
             return;
         }
-        bool complete=value.status.Count>=4 && value.status.Where(kv=>kv.Key!="preload").All(kv=>kv.Value=="ok");
-        if(value.news!=null) value.updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
+        bool complete=value.status.Count>=(contentOnly?3:4) && value.status.Where(kv=>kv.Key!="preload").All(kv=>kv.Value=="ok");
+        bool gotNews=value.news!=null;
+        if(gotNews)value.updated=DateTime.Now.ToString("yyyy-MM-dd HH:mm");
         string pStatus=value.status!=null && value.status.ContainsKey("preload")?value.status["preload"]:null;
         if(value.game==null || pStatus!="none" && (pStatus!="ok" || value.preload==null))value.preload=g.Current.preload;
         value.MergeDefaults(g.Current);
@@ -420,6 +440,7 @@ namespace YostarDesktop {
         if(!current())return;
         Save(g.LocalFile,value);
         g.Current=value;
+        if(gotNews)g.Checked=DateTime.UtcNow;
         g.Status=complete && results.All(ok=>ok)
             ? L.T("已同步官方内容","公式コンテンツを同期しました","Official content synced")
             : L.T("部分内容使用缓存","一部のコンテンツはキャッシュを表示","Partially showing cached content");
