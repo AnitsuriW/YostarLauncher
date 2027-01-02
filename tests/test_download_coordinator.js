@@ -31,7 +31,7 @@ async function main() {
   const disk = require('fs').statfsSync(process.cwd())
   const amount = Math.floor(disk.bavail * disk.bsize * 0.7)
   await space(formal,amount)
-  await assert.rejects(space(pre,amount),/space/)
+  await assert.rejects(space(pre,amount),e=>e.message==='space' && e.shortfall>0 && e.shortfall<=amount)
   await space(formal,0)
   await space(pre,amount)
   await space(pre,0)

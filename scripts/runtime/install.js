@@ -511,7 +511,12 @@ async function install(job,api,report,signal,session) {
     savedTarget.version===version &&
     savedTarget.basis===basis &&
     savedTarget.manifestHash===manifestHash)
-  const prior=new Map((savedTarget?.owned||[]).map(e=>[relative(e.name).toLowerCase(),e]))
+  // A previous identity cannot authorize a prefix after an interrupted replan.
+  if (!targetMatches && exists(targetFile)) fs.unlinkSync(targetFile)
+  const inventory=safe(stage,'staged.json')
+  const tracked=exists(inventory)?read(inventory):null
+  if (tracked && tracked.id!==job.id) throw Error('path')
+  const prior=new Map((tracked?.owned||[]).map(e=>[relative(e.name).toLowerCase(),e]))
   const surplus=new Map(prior)
   let preserved
   const preserveStale=file=>{
@@ -731,7 +736,7 @@ async function install(job,api,report,signal,session) {
         if (signal.aborted || !['ENOENT','EBUSY','EPERM','EACCES'].includes(error.code)) throw error
       }
     }
-    if (ok) space.written(copy.size)
+    if (ok) { space.written(copy.size); copy.writtenToken=core.fileToken(copy.to) }
     if (!ok) {
       // Source changed mid-copy: candidate temp was discarded without overwriting any valid partial prefix.
       verifiedBytes=Math.max(0,verifiedBytes-copy.size)
@@ -766,15 +771,14 @@ async function install(job,api,report,signal,session) {
   budget.reuseBytes=verifiedBytes+partialBytes
   budget.downloadSize=total-budget.reuseBytes
   // Write target identity only after stale partials are removed, disk check passed, and cache imports finished.
-  const targetInfo={id:job.id,version,basis,manifestHash,runId:job.runId||'',owned:[...surplus.values()]}
-  write(targetFile,targetInfo)
-  // Only register files actually written by this run, never unknown leftovers.
+  write(targetFile,{id:job.id,version,basis,manifestHash,runId:job.runId||''})
+  // Keep deletion evidence independent of resumable download identity.
   session.saveStaged=()=>{
-    for (const task of queue) {
-      if (task.writtenToken && task.writtenToken===core.fileToken(task.target))
-        targetInfo.owned.push({name:task.name,token:task.writtenToken})
+    for (const task of [...queue,...pendingCompleteCopies]) {
+      if (task.writtenToken && task.writtenToken===core.fileToken(task.target||task.to))
+        prior.set(task.name.toLowerCase(),{name:task.name,token:task.writtenToken})
     }
-    write(targetFile,targetInfo)
+    if (prior.size) write(inventory,{id:job.id,owned:[...prior.values()]})
   }
   let received=verifiedBytes+partialBytes
   const buildUrl=(host,name)=>{
@@ -908,12 +912,13 @@ async function install(job,api,report,signal,session) {
   retireMovedPaths(root,job.id,intents.filter(f=>f.imported))
   commit(root,stage,changes,proof,expected,unchanged)
   session.saveStaged=null
-  for (const entry of surplus.values()) {
-    try {
+  try {
+    for (const entry of surplus.values()) {
       const file=safe(stage,'new/'+entry.name)
       if (entry.token && core.fileToken(file)===entry.token) fs.unlinkSync(file)
-    } catch (_) { /* Never turn successful commit into failure. */ }
-  }
+    }
+    if (exists(inventory)) fs.unlinkSync(inventory)
+  } catch (_) { /* Keep the inventory for another attempt. */ }
   if (intents.length) try { fs.unlinkSync(imports) } catch (_) {}
   // Post-commit cleanup is best-effort; never turn a committed install into a failure.
   try {
