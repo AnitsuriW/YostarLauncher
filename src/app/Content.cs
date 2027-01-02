@@ -103,16 +103,7 @@ namespace YostarDesktop {
     public bool HasActivePredownload {get{return Predownload!=null && Predownload.Active;}}
     public bool HasActiveWriter {get{return Installing || LingeringInstall || HasActivePredownload;}}
     public bool Installing {get{return Transfer!=null;}}
-    public bool Pending {
-        get {
-            string stage=Path.Combine(Folder,".yostar-install");
-            if(File.Exists(Path.Combine(stage,"journal.json")) || File.Exists(Path.Combine(stage,"imports.json")))
-                return true;
-            if(File.Exists(Path.Combine(stage,"committed.json")) || File.Exists(Path.Combine(stage,"pending-cleanup.json")))
-                return false;
-            return File.Exists(Path.Combine(stage,"owner.json"));
-        }
-    }
+    public bool Pending {get{return Store.InstallPending(this,Folder);}}
     public string LauncherFolder {get{return Path.Combine(Directory.GetParent(Store.Root).FullName,id+"_Gamelauncher");}}
     public string LauncherExe {get{return Path.Combine(LauncherFolder,id+"_Gamelauncher.exe");}}
     public string LauncherAsar {get{return Path.Combine(LauncherFolder,"resources","app.asar");}}

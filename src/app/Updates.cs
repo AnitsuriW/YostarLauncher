@@ -376,6 +376,35 @@ namespace YostarDesktop {
             }catch(Exception){}
         }
     }
+    internal static bool HasCleanupMarkers(string stage){
+        return File.Exists(Path.Combine(stage,"imports.json")) || File.Exists(Path.Combine(stage,"committed.json")) ||
+            File.Exists(Path.Combine(stage,"pending-cleanup.json"));
+    }
+    // Only a receipt for this install can turn a leftover import into cleanup-only work.
+    internal static string CommittedRun(Game g,string folder){
+        string stage=Path.Combine(folder,".yostar-install");
+        if(File.Exists(Path.Combine(stage,"journal.json")) || !File.Exists(Path.Combine(folder,"manifest.json")))return null;
+        var local=g.Inspect(folder);
+        if(local==null || VersionNumber(local.version)==null)return null;
+        bool committing=File.Exists(Path.Combine(stage,"committed.json"));
+        var rec=Read<InstallReceipt>(Path.Combine(stage,committing?"committed.json":"last-receipt.json"),64*1024*1024);
+        if(rec==null || rec.id!=g.id || rec.version!=local.version || String.IsNullOrEmpty(rec.runId) ||
+           String.IsNullOrEmpty(rec.basis) || String.IsNullOrEmpty(rec.manifestHash) || (!committing && rec.state!="done"))return null;
+        foreach(string name in new[]{"imports.json","pending-cleanup.json"}){
+            string path=Path.Combine(stage,name);
+            if(!File.Exists(path))continue;
+            var marker=Read<InstallReceipt>(path,64*1024*1024);
+            if(marker==null || marker.id!=rec.id || marker.runId!=rec.runId || marker.version!=rec.version ||
+               (name=="imports.json" && (marker.basis!=rec.basis || marker.manifestHash!=rec.manifestHash)))return null;
+        }
+        return rec.runId;
+    }
+    internal static bool InstallPending(Game g,string folder){
+        string stage=Path.Combine(folder,".yostar-install");
+        if(File.Exists(Path.Combine(stage,"journal.json")))return true;
+        if(HasCleanupMarkers(stage))return CommittedRun(g,folder)==null;
+        return File.Exists(Path.Combine(stage,"owner.json"));
+    }
     static string VerifyCommittedAfterLostReceipt(Game g,string expectedRunId){
         if(String.IsNullOrEmpty(expectedRunId))return null;
         try{
@@ -396,7 +425,7 @@ namespace YostarDesktop {
         if(String.IsNullOrEmpty(expectedRunId))return;
         try{
             string stage=Path.Combine(g.Folder,".yostar-install");
-            if(File.Exists(Path.Combine(stage,"imports.json")))return;
+            if(HasCleanupMarkers(stage))return;
             string recPath=Path.Combine(stage,"last-receipt.json");
             if(!File.Exists(recPath))return;
             var rec=Read<InstallReceipt>(recPath);
