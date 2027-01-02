@@ -18,7 +18,14 @@ namespace YostarDesktop {
     public string state,reason,version,basis,filePath,runId,detail,progressWarning;
     public int percent,appliedLimitKb,protocol;
     public long seq,appliedLimitSeq,retryAt;
-    public long? received,total,networkBytes;
+    public long? received,total,networkBytes,shortfall,requiredSpace,reuseBytes,downloadSize,movedBytes,cleanedBytes,cleanupDeferred;
+    public string Budget {
+        get {
+            if(!requiredSpace.HasValue)return "";
+            return L.F("预计下载 {0} · 可复用 {1} · 额外空间 {2}","ダウンロード {0} · 再利用 {1} · 追加容量 {2}",
+                "Download {0} · Reuse {1} · Extra space {2}",FormatBytes(downloadSize??0),FormatBytes(reuseBytes??0),FormatBytes(requiredSpace.Value));
+        }
+    }
     public Dictionary<string,string> status;
     public bool IsLauncherInstaller;
     public bool exhausted;
@@ -60,6 +67,7 @@ namespace YostarDesktop {
                         return L.F("将在 {0} 重试","{0} に再試行","Retry at {0}",local);
                     }
                     return L.T("等待网络恢复","ネットワーク回復待ち","Waiting for Network");
+                case "importing":return L.T("导入预下载资源","事前ダウンロードを適用中","Importing pre-download");
                 case "checking":return L.T("校验文件中","ファイル確認中","Checking Files");
                 case "installing":return L.T("正在安装","インストール中","Installing");
                 case "pausing":return L.T("正在暂停","一時停止中","Pausing");
@@ -102,6 +110,7 @@ namespace YostarDesktop {
     public string Label {
         get {
             switch(state){
+                case "importing":return L.T("导入预下载资源","事前ダウンロードを適用中","Importing pre-download");
                 case "checking":return L.F("检查文件 {0}%","ファイル確認中 {0}%","Checking {0}%",percent);
                 case "verifying":return L.T("校验文件中","検証中","Verifying");
                 case "downloading":return L.F("下载中 {0}%","ダウンロード中 {0}%","Downloading {0}%",percent);
@@ -315,13 +324,14 @@ namespace YostarDesktop {
         }
     }
     sealed class InstallReceipt {
-        public string id,version,runId,state,basis,manifestHash;
+        public string id,version,runId,state,basis,manifestHash,manifestDigest,root;
     }
     static void LogTransferResult(string kind,string gameId,string runId,Transfer result,int exitCode){
         if(!String.IsNullOrEmpty(result.progressWarning))
             DownloadDiagnostics.Write(kind,gameId,runId,"warn","progress_write_failed",result.progressWarning);
         DownloadDiagnostics.Write(kind,gameId,runId,result.state??"error",result.reason,
-            "exit="+exitCode+(String.IsNullOrEmpty(result.detail)?"":" "+result.detail));
+            "exit="+exitCode+" network="+result.networkBytes+" reuse="+result.reuseBytes+" moved="+result.movedBytes+" extra="+result.requiredSpace+
+            " cleaned="+result.cleanedBytes+" deferred="+result.cleanupDeferred+(String.IsNullOrEmpty(result.detail)?"":" "+result.detail));
     }
     static bool IsTerminalState(string state){
         return state=="done" || state=="paused" || state=="error";
@@ -366,6 +376,48 @@ namespace YostarDesktop {
             }catch(Exception){}
         }
     }
+    internal static bool HasCleanupMarkers(string stage){
+        return (File.Exists(Path.Combine(stage,"owner.json")) && File.Exists(Path.Combine(stage,"last-receipt.json"))) ||
+            File.Exists(Path.Combine(stage,"imports.json")) || File.Exists(Path.Combine(stage,"committed.json")) ||
+            File.Exists(Path.Combine(stage,"pending-cleanup.json"));
+    }
+    static bool MatchesInstalled(Game g,string folder,InstallReceipt rec){
+        if(rec==null || rec.id!=g.id || String.IsNullOrEmpty(rec.runId) || String.IsNullOrEmpty(rec.basis) ||
+           String.IsNullOrEmpty(rec.manifestHash) || VersionNumber(rec.version)==null)return false;
+        return PredownloadStore.MatchesManifest(g,folder,rec.version,rec.basis,rec.manifestDigest);
+    }
+    // Only a receipt for this install can turn a leftover import into cleanup-only work.
+    internal static string CommittedRun(Game g,string folder,string expectedRun=null){
+        string stage=Path.Combine(folder,".yostar-install");
+        if(File.Exists(Path.Combine(stage,"journal.json")) || !File.Exists(Path.Combine(folder,"manifest.json")))return null;
+        var local=g.Inspect(folder);
+        if(local==null || VersionNumber(local.version)==null)return null;
+        bool committing=File.Exists(Path.Combine(stage,"committed.json"));
+        var rec=Read<InstallReceipt>(Path.Combine(stage,committing?"committed.json":"last-receipt.json"),64*1024*1024);
+        if(rec==null || rec.version!=local.version || (expectedRun!=null && rec.runId!=expectedRun) ||
+           (!committing && rec.state!="done") || !MatchesInstalled(g,folder,rec))return null;
+        string target=Path.Combine(stage,"target.json");
+        if(!committing && File.Exists(Path.Combine(stage,"owner.json")) && File.Exists(target)){
+            var plan=Read<InstallReceipt>(target);
+            if(plan==null || plan.id!=rec.id || plan.version!=rec.version || plan.basis!=rec.basis ||
+               plan.manifestHash!=rec.manifestHash || plan.runId!=rec.runId)return null;
+        }
+        foreach(string name in new[]{"imports.json","pending-cleanup.json"}){
+            string path=Path.Combine(stage,name);
+            if(!File.Exists(path))continue;
+            var marker=Read<InstallReceipt>(path,64*1024*1024);
+            if(marker==null || marker.id!=rec.id || marker.runId!=rec.runId || marker.version!=rec.version ||
+               (name=="imports.json" && (marker.basis!=rec.basis || marker.manifestHash!=rec.manifestHash ||
+                   !String.Equals(marker.root,Path.GetFullPath(folder).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase))))return null;
+        }
+        return rec.runId;
+    }
+    internal static bool InstallPending(Game g,string folder){
+        string stage=Path.Combine(folder,".yostar-install");
+        if(File.Exists(Path.Combine(stage,"journal.json")))return true;
+        if(HasCleanupMarkers(stage))return CommittedRun(g,folder)==null;
+        return File.Exists(Path.Combine(stage,"owner.json"));
+    }
     static string VerifyCommittedAfterLostReceipt(Game g,string expectedRunId){
         if(String.IsNullOrEmpty(expectedRunId))return null;
         try{
@@ -373,19 +425,36 @@ namespace YostarDesktop {
             if(File.Exists(Path.Combine(stage,"journal.json")) || !File.Exists(Path.Combine(g.Folder,"manifest.json")))return null;
             var installed=g.Inspect(g.Folder);
             if(installed==null || String.IsNullOrEmpty(installed.version))return null;
-            foreach(string name in new[]{"last-receipt.json","committed.json"}){
-                var rec=Read<InstallReceipt>(Path.Combine(stage,name),64*1024*1024);
-                if(rec!=null && rec.runId==expectedRunId && rec.id==g.id && rec.version==installed.version &&
-                   !String.IsNullOrEmpty(rec.basis) && !String.IsNullOrEmpty(rec.manifestHash) &&
-                   (name=="committed.json" || rec.state=="done"))return rec.version;
-            }
+            if(CommittedRun(g,g.Folder,expectedRunId)!=null)return installed.version;
         }catch(Exception){}
         return null;
+    }
+    internal static bool FinishInstalled(Game g,string folder,string version){
+        string run=CommittedRun(g,folder);
+        if(run==null || !IsProviderUpToDate(g))return false;
+        string profile=Path.Combine(Profile,"install",g.id);
+        string request=Path.Combine(profile,Guid.NewGuid().ToString("N")+".json"),result=request+".result";
+        var start=Provider(g,profile,result);
+        start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
+        Save(request,new{mode="finish",g.id,folder,version,commitRun=run,runId=run,
+            protocol=DownloadCoordinator.Protocol,parent=Process.GetCurrentProcess().Id});
+        try{
+            using(var proc=Process.Start(start)){
+                if(!proc.WaitForExit(60000)){
+                    try{proc.Kill();}catch(Exception){}
+                    WaitUntilProcessExited(proc,proc.Id,"cleanup",g.id,run);
+                    return false;
+                }
+                var receipt=ReadFinalResult(result,run);
+                return proc.ExitCode==0 && receipt!=null && receipt.state=="done" && receipt.version==version;
+            }
+        }finally{CleanupTransferFiles(result,request,result+".new",result+".final");}
     }
     static void AcknowledgeInstallReceipt(Game g,string expectedRunId){
         if(String.IsNullOrEmpty(expectedRunId))return;
         try{
             string stage=Path.Combine(g.Folder,".yostar-install");
+            if(HasCleanupMarkers(stage))return;
             string recPath=Path.Combine(stage,"last-receipt.json");
             if(!File.Exists(recPath))return;
             var rec=Read<InstallReceipt>(recPath);
@@ -422,7 +491,8 @@ namespace YostarDesktop {
     }
     public static Version VersionNumber(string value) {
         Version v;
-        if(!Version.TryParse(value,out v))return null;
+        if(value==null || !System.Text.RegularExpressions.Regex.IsMatch(value,@"\A[0-9]+(\.[0-9]+){1,3}\z") ||
+           !Version.TryParse(value,out v))return null;
         return new Version(v.Major,v.Minor,Math.Max(0,v.Build),Math.Max(0,v.Revision));
     }
     public static bool Newer(string latest,string local) {
@@ -590,6 +660,7 @@ namespace YostarDesktop {
         if(!String.IsNullOrEmpty(reason) && reason.StartsWith("startup:",StringComparison.Ordinal))
             return L.F("下载组件启动或运行异常（{0}），请重试","ダウンロードコンポーネント異常（{0}）。再試行してください。","Download component error ({0}). Please retry.",reason.Substring(8));
         switch(reason){
+            case "recovery":return L.T("恢复记录损坏。再次点击重试将隔离损坏记录并重新校验文件。","復旧記録が破損しています。再試行で記録を隔離し、再検証します。","Recovery log damaged. Retry to isolate it and recheck files.");
             case "exhausted":return L.T("本轮重试次数已用完，断点已保留。再次点击重试可开启新一轮。","再試行回数の上限です。再試行で保存済みの位置から再開できます。","Retry limit reached. Retry to start a new round from saved progress.");
             case "receipt":return L.T("无法确认本次安装结果，请重新核验游戏文件。","インストール結果を確認できません。ファイルを再確認してください。","Installation result unknown. Verify the game files.");
             case "files":return L.T("游戏文件操作失败，请检查安装目录。","ゲームファイルの操作に失敗しました。","Game file operation failed. Check the installation folder.");
@@ -610,6 +681,7 @@ namespace YostarDesktop {
         }
     }
     public static async Task<Transfer> InstallGame(Game g,Action changed,Action onLingeringExited=null) {
+        if(g.LauncherRunning() || g.MaintenanceBusy)return new Transfer{state="error",reason="locked"};
         var dirLock=AcquireDirectoryLock(g.Folder);
         if(dirLock==null){
             DownloadDiagnostics.Write("formal",g.id,"","error","locked","directory lock busy");
@@ -628,6 +700,8 @@ namespace YostarDesktop {
             start.EnvironmentVariables["YOSTAR_INSTALL"]=request;
             coordinator=new DownloadCoordinator(runId,false,g.Folder);
             Save(request,new {g.id,g.exe,g.args,g.process,folder=g.Folder,runId,protocol=DownloadCoordinator.Protocol,
+                expectedVersion=g.Current.game.game_latest_version,expectedBasis=g.Current.game.game_latest_file_path,
+                moveCache=Environment.GetEnvironmentVariable("YOSTAR_COPY_CACHE_ONLY")!="1",
                 retryRun=g.ExhaustedInstallRun,parent=Process.GetCurrentProcess().Id});
             g.Transfer=new Transfer{PauseFile=pause,runId=runId};
             var watch=Stopwatch.StartNew();
@@ -667,7 +741,8 @@ namespace YostarDesktop {
             }
             if(finalResult.state=="done"){
                 var installed=g.Inspect(g.Folder);
-                if(installed==null || installed.version!=finalResult.version)
+                if(installed==null || installed.version!=finalResult.version ||
+                   await Task.Run(()=>CommittedRun(g,g.Folder,runId))==null)
                     finalResult=new Transfer{state="error",reason="receipt"};
             }
             LogTransferResult("formal",g.id,runId,finalResult,proc.ExitCode);
@@ -800,7 +875,8 @@ namespace YostarDesktop {
             CleanupTransferFiles(result,request,result+".new",result+".final");
         }
     }
-    public static async Task<Transfer> RunPredownloadAsync(Game g,PreloadData target,int speedLimitKb,Action changed,Action onLingeringExited=null,Action onStarted=null){
+    public static async Task<Transfer> RunPredownloadAsync(Game g,PreloadData target,PredownloadPlan approved,int speedLimitKb,Action changed,Action onLingeringExited=null,Action onStarted=null){
+        if(g.LauncherRunning() || g.MaintenanceBusy)return new Transfer{state="error",reason="locked"};
         var dirLock=AcquireDirectoryLock(g.Folder);
         if(dirLock==null){
             DownloadDiagnostics.Write("predownload",g.id,"","error","locked","directory lock busy");
@@ -819,7 +895,7 @@ namespace YostarDesktop {
             start.EnvironmentVariables["YOSTAR_PREDOWNLOAD"]=request;
             coordinator=new DownloadCoordinator(runId,true,g.Folder);
             Save(request,new{
-                mode="download",
+                mode="download",approved,
                 retryRun=g.Predownload.ExhaustedRun,
                 protocol=DownloadCoordinator.Protocol,
                 g.id,

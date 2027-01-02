@@ -16,6 +16,16 @@ function writeJson(file, data) {
   core.writeCriticalJson(file, data)
 }
 
+function validVersion(v) {
+  return typeof v === 'string' && /^[0-9]+(?:\.[0-9]+){1,3}$/.test(v) &&
+    v.split('.').every(n => Number(n) <= 2147483647)
+}
+function validFormal(game) {
+  const min = game?.game_lowest_version
+  return validVersion(game?.game_latest_version) &&
+    (min == null || min === '' || validVersion(min) && versionCompare(min, game.game_latest_version) <= 0)
+}
+
 function versionCompare(v1 = '', v2 = '') {
   const a = String(v1 || '').split('.')
   const b = String(v2 || '').split('.')
@@ -50,7 +60,7 @@ function parsePredownloadTarget(value, formalVersion, descriptionUrl = '') {
   }
   const version = typeof value.game_latest_version === 'string' ? value.game_latest_version.trim() : ''
   const basis = typeof value.game_latest_file_path === 'string' ? value.game_latest_file_path.trim() : ''
-  if (!version || !basis) return null
+  if (!validVersion(version) || !basis) return null
   if (formalVersion && versionCompare(version, formalVersion) <= 0) return null
   const decompressionSize = value.decompression_size == null ? null : parseCapacity(value.decompression_size)
   const size = parseCapacity(value.size == null ? 0 : value.size)
@@ -272,7 +282,27 @@ function hasSymlinkDeep(dir) {
   return false
 }
 
-function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGameId = null) {
+// Index directories once. Extra caches are read-only sources, never resumable prefixes.
+function releaseCaches(root, id, version, exact) {
+  const base = ensureSafePath(root, path.join(root, PREDOWNLOAD_DIRECTORY))
+  if (!exists(base)) return []
+  const result = []
+  for (const entry of fs.readdirSync(base, {withFileTypes:true})) {
+    if (!entry.isDirectory() || !/^v-[0-9.]+-[a-f0-9]{16}$/.test(entry.name)) continue
+    try {
+      const dir = path.join(base, entry.name)
+      const data = ensureSafePath(root, path.join(dir, 'data'))
+      if (data.toLowerCase() === exact.toLowerCase()) continue
+      const meta = readJson(ensureSafePath(root, path.join(dir, 'meta.json')))
+      if (meta?.id !== id || !validVersion(meta.version) || versionCompare(meta.version,version)>0 ||
+          typeof meta.basis !== 'string' || !meta.basis || getCacheDirectory(root,meta) !== data) continue
+      result.push({data, version:meta.version})
+    } catch (_) { /* Unrelated or unreadable directory. */ }
+  }
+  return result.sort((a,b)=>versionCompare(b.version,a.version) || a.data.localeCompare(b.data)).map(x=>x.data)
+}
+
+function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGameId = null, stats = {bytes:0, deferred:0}) {
   if (!expectedGameId) return 0
   if (!/^\d+(?:\.\d+)*$/.test(String(installedVersion || ''))) return 0
   const resolvedRoot = path.resolve(gamePath)
@@ -291,16 +321,20 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
     if (!exists(metaFile)) continue
     try {
       const meta = readJson(metaFile)
-      if (!meta || !meta.version || meta.version !== match[1]) continue
+      if (!meta || !validVersion(meta.version) || !meta.basis || meta.version !== match[1]) continue
       if (expectedGameId && meta.id !== expectedGameId) continue
       const expectedDir = path.dirname(getCacheDirectory(resolvedRoot, {version: meta.version, basis: meta.basis || ''}))
       if (path.resolve(expectedDir).toLowerCase() !== path.resolve(dir).toLowerCase()) continue
-      const trusted = meta.trustedPartials || {}
+      const trusted = {...meta.cleanupOnly, ...meta.trustedPartials}
       const data = path.join(dir,'data')
       for (const [key, hash] of Object.entries(trusted)) {
         if (!meta.manifestHash || hash !== meta.manifestHash) continue
         const file = ensureSafePath(dir, path.join(data, normalizeManifestPath(key) + '.tmp'))
-        if (fs.lstatSync(file, {throwIfNoEntry:false})?.isFile()) fs.unlinkSync(file)
+        const stat = fs.lstatSync(file, {throwIfNoEntry:false})
+        if (stat?.isFile()) {
+          fs.unlinkSync(file)
+          stats.bytes += stat.size
+        }
         for (let p=path.dirname(file); p!==data && exists(p) && !fs.readdirSync(p).length; p=path.dirname(p)) fs.rmdirSync(p)
       }
       if (exists(data) && !fs.readdirSync(data).length) fs.rmdirSync(data)
@@ -309,6 +343,7 @@ function clearObsoletePredownloadCaches(gamePath, installedVersion, expectedGame
       fs.unlinkSync(metaFile)
       fs.rmdirSync(dir)
     } catch (_) {
+      stats.deferred++
       continue
     }
     removed++
@@ -359,7 +394,7 @@ async function computePlan(root, target, manifest, validFn, trustPartials = fals
   }
 }
 
-async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space, onNetwork) {
+async function downloadFile(url, target, size, signal, limiter, requestFn, onProgress, onReset, verifyFile, fullOnly, space, onNetwork, restartCovered) {
   return await core.downloadFileResilient({
     url,
     target,
@@ -370,7 +405,7 @@ async function downloadFile(url, target, size, signal, limiter, requestFn, onPro
     fullOnly,
     space,
     verifyFile,
-    onNetwork,
+    onNetwork, restartCovered,
     onProgress,
     onReset
   })
@@ -381,24 +416,32 @@ async function execute(job, api, report, signal, limiter, session) {
   if (!exists(root) || fs.lstatSync(root).isSymbolicLink()) throw Error('path')
   const configFile = ensureSafePath(root, path.join(root, CONFIG_NAME))
   if (!exists(configFile)) throw Error('path')
+  const unchanged = core.installGuard(root)
   const localConfig = readJson(configFile)
   if (!job.id || localConfig?.tag !== job.id) throw Error('path')
   const localVersion = String(localConfig?.version || '').trim()
-  if (!localVersion) throw Error('path')
+  if (!validVersion(localVersion)) throw Error('version')
+  const stage=ensureSafePath(root,path.join(root,STAGE_DIRECTORY))
+  if (['journal','owner','imports','committed'].some(name=>exists(path.join(stage,name+'.json'))))
+    throw Error('cache_conflict')
 
   report('checking', 0)
-  const formal = await core.retryMetadata(sig => api.game(sig), signal)
-  if (!formal || !formal.game_latest_version) throw Error('network')
-  if (formal.game_lowest_version && versionCompare(localVersion, formal.game_lowest_version) < 0) {
-    throw Error('unavailable')
+  const readTarget = async signal => {
+    const formal = await core.retryMetadata(sig => api.game(sig), signal)
+    if (!validFormal(formal)) throw Error('network')
+    if (formal.game_lowest_version && versionCompare(localVersion, formal.game_lowest_version) < 0) {
+      throw Error('unavailable')
+    }
+    const preloadRaw = await core.retryMetadata(sig => api.preload(sig), signal)
+    const target = parsePredownloadTarget(preloadRaw, formal.game_latest_version, job.descriptionUrl || '')
+    if (!target || versionCompare(target.version, localVersion) <= 0) {
+      throw Error('unavailable')
+    }
+    if (job.version && target.version !== job.version) throw Error('unavailable')
+    if (job.basis && target.basis !== job.basis) throw Error('unavailable')
+    return target
   }
-  const preloadRaw = await core.retryMetadata(sig => api.preload(sig), signal)
-  const target = parsePredownloadTarget(preloadRaw, formal.game_latest_version, job.descriptionUrl || '')
-  if (!target || versionCompare(target.version, localVersion) <= 0) {
-    throw Error('unavailable')
-  }
-  if (job.version && target.version !== job.version) throw Error('unavailable')
-  if (job.basis && target.basis !== job.basis) throw Error('unavailable')
+  const target = await readTarget(signal)
 
   if (session.nextManifest && (session.version !== target.version || session.basis !== target.basis)) throw Error('unavailable')
   Object.assign(session, {version:target.version, basis:target.basis})
@@ -434,7 +477,7 @@ async function execute(job, api, report, signal, limiter, session) {
     if (hasPerFileTrustMap) {
       return existingMeta.trustedPartials[name.toLowerCase()] === manifestHash
     }
-    return true
+    return false
   }
 
   const valid = async (file, item) => {
@@ -444,7 +487,12 @@ async function execute(job, api, report, signal, limiter, session) {
     return String(await api.hash(file)) === String(item.hash)
   }
 
-  const plan = await computePlan(root, target, manifest, valid, trustPartials, isPartialTrusted)
+  const restarts=Object.assign(Object.create(null),trustPartials ? existingMeta.restarts : null)
+  const mustRestart=name=>restarts[name.toLowerCase()]===manifestHash
+  const plan = await computePlan(root,target,manifest,valid,trustPartials,
+    name=>isPartialTrusted(name) && !mustRestart(name))
+  if (job.protocol===1 && !plan.noDownloadRequired && !plan.complete)
+    plan.requiredSpace+=core.spaceMargin(plan.needDownload.filter(e=>!e.complete).length)
   if (signal.aborted) throw Error('paused')
   const verifyAll = async () => {
     for (const item of manifest.file) {
@@ -458,8 +506,12 @@ async function execute(job, api, report, signal, limiter, session) {
 
     if (signal.aborted) throw Error('paused')
   }
+  unchanged()
+  const remainingDownloadSize = plan.downloadSize - plan.cachedBytes
   if (job.mode === 'plan') {
     return {
+      manifestHash, cachedBytes:plan.cachedBytes, remainingDownloadSize,
+      volume:String(fs.statSync(root,{bigint:true}).dev),
       state: 'plan',
       version: target.version,
       basis: target.basis,
@@ -471,6 +523,13 @@ async function execute(job, api, report, signal, limiter, session) {
     }
   }
 
+  // Recheck consent before reserving space, creating cache files or contacting a CDN.
+  const approved = job.approved
+  if ((approved || job.protocol != null) && (!approved || approved.manifestHash !== manifestHash ||
+      !Number.isSafeInteger(approved.remainingDownloadSize) || remainingDownloadSize > approved.remainingDownloadSize ||
+      !Number.isSafeInteger(approved.requiredSpace) || plan.requiredSpace > approved.requiredSpace)) {
+    throw Error('plan_changed')
+  }
   if (plan.noDownloadRequired || plan.complete) {
     await verifyAll()
     return {
@@ -490,11 +549,17 @@ async function execute(job, api, report, signal, limiter, session) {
   let hosts = [...new Set([domains?.primary_cdn, domains?.back_up_cdn].filter(Boolean))]
   if (needsNetwork && !hosts.length) throw Error('manifest')
 
+  unchanged()
   // A directory can appear or change ownership during hashing or network waits.
   ensureSafePath(root, metaFile)
   if (existingMeta ? !exists(metaFile) || JSON.stringify(readJson(metaFile)) !== JSON.stringify(existingMeta)
                    : exists(cacheVersionDir)) throw Error('cache_conflict')
   if (signal.aborted) throw Error('paused')
+  for (const e of plan.needDownload) {
+    if (!e.cached) continue
+    const file=ensureSafePath(root,path.join(plan.cacheDir,e.name+'.tmp'))
+    if (fs.lstatSync(file,{throwIfNoEntry:false})?.size!==e.cached) throw Error('plan_changed')
+  }
   const nextTrustedPartials = Object.create(null)
   if (hasPerFileTrustMap) {
     for (const [k, v] of Object.entries(existingMeta.trustedPartials)) {
@@ -545,13 +610,18 @@ async function execute(job, api, report, signal, limiter, session) {
         }
       }
     }
+    // A change of manifest must not turn a deletion receipt into a resumable prefix.
+    const cleanupOnly = Object.create(null)
+    for (const [key, hash] of Object.entries({...existingMeta.cleanupOnly, ...existingMeta.trustedPartials})) {
+      if (hash && hash === existingMeta.manifestHash && !nextTrustedPartials[key]) cleanupOnly[key] = manifestHash
+    }
     // Record per-file manifest ownership so skipped files' old .tmp partials can never inherit new manifestHash.
     core.writeCriticalJson(metaFile, {
       id: job.id || '',
       version: target.version,
       basis: target.basis,
       manifestHash,
-      trustedPartials: nextTrustedPartials
+      cleanupOnly, restarts, trustedPartials: nextTrustedPartials
     })
   }
   const requestFn = api.requestFn || defaultRequest
@@ -559,7 +629,7 @@ async function execute(job, api, report, signal, limiter, session) {
   const queue = plan.needDownload.filter(entry => !entry.complete).map(entry => ({
     ...entry,
     target: ensureSafePath(root, path.join(plan.cacheDir, `${entry.name}.tmp`)),
-    received: entry.cached
+    fullOnly: mustRestart(entry.name), received: entry.cached
   }))
 
   await core.prepareLocalFiles(queue, task => valid(task.target, task.item), signal)
@@ -593,6 +663,12 @@ async function execute(job, api, report, signal, limiter, session) {
     probeUrlBuilder: (host, i) => buildUrl(host, queue[i % queue.length].name),
     onAuthOrMissingRefresh: async (_err, refreshSignal) => {
       const sig = refreshSignal || signal
+      let latest
+      try { latest = await readTarget(sig) }
+      catch (error) { error.fatalLocal = true; throw error }
+      if (latest.version !== target.version || latest.basis !== target.basis)
+        throw Object.assign(Error('unavailable'), {fatalLocal:true})
+      unchanged()
       const refreshedDomains = await core.retryMetadata(() => api.domains(), sig)
       const refreshedHosts = [...new Set([refreshedDomains?.primary_cdn, refreshedDomains?.back_up_cdn].filter(Boolean))]
       const rawNext = await fetchManifest(sig)
@@ -605,8 +681,14 @@ async function execute(job, api, report, signal, limiter, session) {
       return {hosts}
     },
     onStateChange: (state, retryAt) => emitProgress(state, true, retryAt),
-    onTaskReset: task => {space.written(-task.received); resetTask(task)},
+    onTaskReset: task => {
+      space.written(-task.received)
+      resetTask(task)
+      if (approved && task.cached) throw Object.assign(Error('plan_changed'),{fatalLocal:true})
+    },
     downloadTask: async (task, host, sig, request) => {
+      if (approved && task.cached && (fs.statSync(task.target,{throwIfNoEntry:false})?.size||0)<task.cached)
+        throw Object.assign(Error('plan_changed'),{fatalLocal:true})
       return await downloadFile(
         buildUrl(host, task.name),
         task.target,
@@ -626,7 +708,18 @@ async function execute(job, api, report, signal, limiter, session) {
         file => valid(file, task.item),
         task.fullOnly,
         space,
-        n => { session.networkBytes += n }
+        n => { session.networkBytes += n },
+        () => {
+          if (mustRestart(task.name)) return true
+          if (!approved || !task.cached) return false
+          // Remember only the restart requirement. Preserve the original prefix until verified.
+          const meta=readJson(ensureSafePath(root,metaFile))
+          if (meta.id!==job.id || meta.version!==target.version || meta.basis!==target.basis ||
+              meta.manifestHash!==manifestHash) throw Object.assign(Error('cache_conflict'),{fatalLocal:true})
+          restarts[task.name.toLowerCase()]=manifestHash
+          core.writeCriticalJson(metaFile,{...meta,restarts})
+          throw Object.assign(Error('plan_changed'),{fatalLocal:true})
+        }
       )
     },
     verifyTask: task => valid(task.target, task.item),
@@ -641,6 +734,7 @@ async function execute(job, api, report, signal, limiter, session) {
   emitProgress('checking', true)
   // Re-verify every file in the manifest before reporting completion.
   await verifyAll()
+  unchanged()
   return {
     state: 'done',
     version: target.version,
@@ -737,9 +831,12 @@ async function run(file, output, api) {
     report(lastState.state, lastState.percent, lastState.received, lastState.total, lastState.version, lastState.basis, true)
   }
 
-  let finalPayload = null
+  let finalPayload = null, transfer
   try {
-    const result = await core.withManifestReplan(session => execute(job, api, report, controller.signal, limiter, session), controller, job, file)
+    const result = await core.withManifestReplan(session => {
+      transfer=session
+      return execute(job, api, report, controller.signal, limiter, session)
+    }, controller, job, file)
     finalPayload = Object.assign({}, result, {runId, seq: reporter.getSeq() + 1})
   } catch (error) {
     if (error.name === 'AbortError' || error.message === 'paused') {
@@ -768,6 +865,7 @@ async function run(file, output, api) {
     clearInterval(timer)
     reporter.stop()
   }
+  finalPayload.networkBytes = transfer?.networkBytes || 0
   finalPayload.protocol = job.protocol
   finalPayload.progressWarning = reporter.diagnostics()
   try {
@@ -779,6 +877,8 @@ async function run(file, output, api) {
 
 module.exports = run
 module.exports.PREDOWNLOAD_DIRECTORY = PREDOWNLOAD_DIRECTORY
+module.exports.validVersion = validVersion
+module.exports.validFormal = validFormal
 module.exports.versionCompare = versionCompare
 module.exports.parseCapacity = parseCapacity
 module.exports.parsePredownloadTarget = parsePredownloadTarget
@@ -787,5 +887,6 @@ module.exports.normalizeManifestPath = normalizeManifestPath
 module.exports.validateManifest = validateManifest
 module.exports.ensureSafePath = ensureSafePath
 module.exports.reuseCachedFiles = reuseCachedFiles
+module.exports.releaseCaches = releaseCaches
 module.exports.clearObsoletePredownloadCaches = clearObsoletePredownloadCaches
 module.exports.TokenBucketLimiter = TokenBucketLimiter

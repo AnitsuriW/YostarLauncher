@@ -27,6 +27,57 @@ def run_node(script, env=None):
 
 
 class PredownloadRuntimeTest(unittest.TestCase):
+    def test_content_refresh_does_not_requery_game_versions(self):
+        run_node("""
+const assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+const calls=[];
+const Axios={get:async url=>{calls.push(url);return {code:200,data:{}};}};
+vm.runInNewContext(fs.readFileSync('scripts/runtime/feed-main.js','utf8'),{
+  Axios,process:{env:{YOSTAR_CONTENT_ONLY:'1',YOSTAR_PUBLIC_RESULT:'result'}},setTimeout:()=>{},
+  require:name=>name==='fs'?{writeFileSync:()=>{},renameSync:()=>{}}:
+    name==='electron'?{app:{exit:()=>{}}}:require('./scripts/runtime/predownload')
+});
+assert.equal(calls.length,3);
+assert(!calls.includes('/api/launcher/game/config'));
+""")
+
+    def test_light_refresh_uses_two_routes_and_distinguishes_withdrawal(self):
+        run_node("""
+const assert=require('node:assert/strict'), fs=require('fs'), vm=require('vm');
+const src=fs.readFileSync('scripts/runtime/feed-main.js','utf8');
+const pre=require('./scripts/runtime/predownload');
+async function poll(data){
+  const calls=[];
+  const result=await new Promise(resolve=>{
+    const Axios={get:async(url,options)=>{
+      assert.equal(url,'/api/launcher/game/config');
+      calls.push(options.params?.version_type||0);
+      if(options.params){
+        if(data==='limited')throw {response:{status:429,headers:{'retry-after':'240'}}};
+        return {code:200,data};
+      }
+      return {code:200,data:{game_latest_version:'1.6.4',game_latest_file_path:'final'}};
+    }};
+    vm.runInNewContext(src,{Axios,process:{env:{YOSTAR_VERSION_ONLY:'1',YOSTAR_PUBLIC_RESULT:'result'}},
+      setTimeout:()=>{}, require:name=>name==='fs'?{writeFileSync:(_,body)=>resolve(JSON.parse(body)),renameSync:()=>{}}:
+        name==='electron'?{app:{exit:()=>{}}}:pre});
+  });
+  assert.deepEqual(calls.sort(),[0,1]);
+  assert.equal(result.game.game_latest_file_path,'final');
+  return result;
+}
+(async()=>{
+  assert.equal((await poll(null)).status.preload,'none');
+  assert.equal((await poll({game_latest_version:'1.6.2',game_latest_file_path:'pre'})).status.preload,'none');
+  assert.equal((await poll({game_latest_version:'1.7.0',game_latest_file_path:'pre'})).status.preload,'ok');
+  for(const v of ['-1.0','1..2','1.7-beta','2147483648.0'])
+    assert.equal((await poll({game_latest_version:v,game_latest_file_path:'x'})).status.preload,'invalid');
+  const limited=await poll('limited');
+  assert.equal(limited.status.preload,'unavailable');
+  assert.equal(limited.retryAfter,240);
+})().catch(err=>{console.error(err);process.exitCode=1});
+""")
+
     def test_cache_directory_matches_official_format(self):
         version = '1.1.0'
         basis = 'prod/AZUPRO_JP/1.1.0'
@@ -136,6 +187,13 @@ class PredownloadRuntimeTest(unittest.TestCase):
                   const planOut = path.join({json.dumps(tmp)}, 'plan.out.json');
                   fs.writeFileSync(planJob, JSON.stringify({{mode: 'plan', id: 'AZUPRO_JP', folder: root, parent: process.pid}}));
                   await pd(planJob, planOut, apiBase);
+                  const legacy = JSON.parse(fs.readFileSync(planOut, 'utf8'));
+                  if (legacy.requiredSpace!==218) throw Error('unproven partial must not resume');
+                  const metaFile = path.join(path.dirname(cacheDir), 'meta.json');
+                  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+                  meta.trustedPartials = {{'data/patch.pak':meta.manifestHash}};
+                  fs.writeFileSync(metaFile, JSON.stringify(meta));
+                  await pd(planJob, planOut, apiBase);
                   const plan = JSON.parse(fs.readFileSync(planOut, 'utf8'));
 
                   // 2. Reject path traversal
@@ -210,6 +268,8 @@ class PredownloadRuntimeTest(unittest.TestCase):
             self.assertEqual(data['plan']['state'], 'plan')
             self.assertEqual(data['plan']['downloadSize'], 200 + 18)
             self.assertEqual(data['plan']['requiredSpace'], 150 + 18)
+            self.assertEqual(data['plan']['cachedBytes'], 50)
+            self.assertEqual(data['plan']['remainingDownloadSize'], 168)
             self.assertFalse(data['plan']['noDownloadRequired'])
             self.assertFalse(data['plan']['complete'])
             self.assertTrue(data['traversalBlocked'])

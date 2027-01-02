@@ -209,6 +209,65 @@ namespace YostarDesktop {
     }
 
     static void CheckPredownloadStateAndCache(){
+        var schedule=new VersionSchedule();
+        schedule.Complete(0,true,true,0);
+        if(schedule.Due(119,true) || !schedule.Due(120,true) || schedule.Due(599,false) || !schedule.Due(600,false))
+            throw new Exception("Version detection deadline mismatch");
+        schedule.Complete(600,true,false,0);
+        if(schedule.Next(false)!=660 || schedule.Due(659,true))throw new Exception("Single route retry deadline");
+        schedule.Complete(660,true,false,200);
+        if(schedule.Due(859,true) || !schedule.Due(860,false) || schedule.FormalFailures!=0)
+            throw new Exception("Version backoff mismatch");
+        schedule=new VersionSchedule();
+        schedule.BeginRefresh(false,true);
+        schedule.RequestFull();
+        if(!schedule.Full)throw new Exception("F5 lost during news-only refresh");
+        schedule.BeginRefresh(false,false);
+        schedule.RequestFull();
+        if(schedule.Full)throw new Exception("Duplicate full refresh");
+        schedule.Complete(10,true,false,240);
+        if(schedule.CanRestore(300))throw new Exception("Restored using stale preload");
+        schedule.Complete(20,true,true,0);
+        if(schedule.CanRestore(249) || !schedule.CanRestore(250))throw new Exception("Restore ignored server deadline");
+        foreach(bool complete in new[]{true,false}){
+            var runtime=new PredownloadRuntime{Status="failed",ErrorReason="plan_changed"};
+            var record=new PredownloadGameRecord{paused=true};
+            var target=new PreloadData{version="2.0",basis="p"};
+            var ready=new PredownloadPlan{state="plan",version="2.0",basis="p",complete=complete,noDownloadRequired=!complete};
+            if(!runtime.ApplyReadyPlan(ready,target,"folder",record) || runtime.Status!="completed" ||
+               runtime.ErrorReason!=null || record.paused || !record.completionNotified || record.completedBasis!="p")
+                throw new Exception("Ready plan left stale failure or pause state");
+            ready.basis="changed";
+            if(runtime.ApplyReadyPlan(ready,target,"folder",record))throw new Exception("Wrong plan identity");
+        }
+        schedule=new VersionSchedule();
+        schedule.Complete(0,true,true,0);
+        int polls=0;
+        for(int now=15;now<=8*3600;now+=15)
+            if(schedule.Due(now,false)){polls++;schedule.Complete(now,true,true,0);}
+        if(polls!=48)throw new Exception("Unexpected eight-hour polling budget");
+        var release=new VersionData{game_latest_version="1.10",game_lowest_version="1.9"};
+        var busyGame=new Game();
+        busyGame.Predownload.DialogPlans=1;
+        if(!busyGame.MaintenanceBusy)throw new Exception("Pending plan must block maintenance");
+        busyGame.Predownload.DialogPlans=0;
+        busyGame.Predownload.PlanCalculating=true;
+        if(!busyGame.MaintenanceBusy)throw new Exception("Restore plan not guarded");
+        busyGame.Predownload.PlanCalculating=false;
+        if(busyGame.MaintenanceBusy || release.Accepts(release,"3-beta.0") || !release.Required("invalid"))
+            throw new Exception("Invalid installation accepted");
+        var stale=new VersionData{game_latest_version="9.0"};
+        if(schedule.Accept(stale,release,"1.9") || !schedule.Accept(stale,release,"1.9") ||
+           schedule.Accept(stale,release,"2.0") || schedule.Accept(stale,release,"2.0"))
+            throw new Exception("Rollback must be confirmed and respect local version");
+        if(!Store.Newer("1.10","1.9") || Store.Newer("1.1.0","1.1") ||
+           release.Accepts(new VersionData{game_latest_version="1.9"},"1.9") ||
+           release.Accepts(new VersionData{game_latest_version="1.11",game_lowest_version="1.12"},"1.9") ||
+           release.Required("1.9") || !release.Required("1.8") ||
+           release.Offers(new PreloadData{version="1.10.0"},"1.9") ||
+           !release.Offers(new PreloadData{version="1.11"},"1.9") ||
+           release.Offers(new PreloadData{version="1.11"},"1.8"))
+            throw new Exception("Formal release and preload state mismatch");
         string dirName=PredownloadStore.CacheDirName("1.1.0","prod/AZUPRO_JP/1.1.0");
         string expectedHex;
         using(var sha=System.Security.Cryptography.SHA256.Create()){
@@ -271,12 +330,14 @@ namespace YostarDesktop {
             // Unowned cache without meta.json must be preserved.
             string oldBasisDir=PredownloadStore.CacheVersionDir(gameDir,"1.1.0","basis-a");
             Directory.CreateDirectory(oldBasisDir);
-            if(PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || !Directory.Exists(oldBasisDir))
-                throw new Exception("CleanupSupersededCache must preserve cache without meta.json");
-            // Same-version different-basis owned cache cleanup should delete old basis dir.
-            File.WriteAllText(Path.Combine(oldBasisDir,"meta.json"),"{\"id\":\"AZUPRO_JP\",\"version\":\"1.1.0\",\"basis\":\"basis-a\"}");
-            if(!PredownloadStore.CleanupSupersededCache(gameDir,"1.1.0","basis-a","1.1.0","basis-b","1.0.2","AZUPRO_JP") || Directory.Exists(oldBasisDir))
-                throw new Exception("CleanupSupersededCache failed to delete old basis cache");
+            rec.gameFolder=gameDir;
+            rec.completedVersion="1.6.2";
+            rec.paused=true;
+            rec.pausedVersion="1.7.0";
+            if(rec.ConsumeInstalled(gameDir,"1.5.12") || rec.ConsumeInstalled(tmpRoot,"1.6.4") ||
+               !rec.ConsumeInstalled(gameDir,"1.6.4") || !rec.paused || rec.completedVersion!=null ||
+               !Directory.Exists(oldBasisDir))
+                throw new Exception("Release handoff lost future state or cache");
             // Ownership mismatch in meta.json must block deletion.
             string foreignDir=PredownloadStore.CacheVersionDir(gameDir,"1.2.0","basis-x");
             Directory.CreateDirectory(foreignDir);
@@ -289,12 +350,59 @@ namespace YostarDesktop {
             Directory.CreateDirectory(Path.Combine(cacheDir,"data"));
             Store.Save(Path.Combine(cacheDir,"meta.json"),new{id="AZUPRO_JP",version="1.1.0",basis="prod/1.1.0",
                 manifestHash="abc",trustedPartials=new Dictionary<string,string>{{"owned.bin","abc"}}});
+            var measured=new CleanupResult();
             string owned=Path.Combine(cacheDir,"data","owned.bin.tmp"), unknown=Path.Combine(cacheDir,"data","notes.tmp");
             File.WriteAllText(owned,"owned");
             File.WriteAllText(unknown,"keep");
+            if(!PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0","AZUPRO_JP",measured,true) ||
+               measured.Bytes!=5 || !File.Exists(owned))throw new Exception("Cache preview changed files");
             if(PredownloadStore.DeleteCacheVersionSafe(gameDir,"1.1.0","prod/1.1.0","AZUPRO_JP") ||
                File.Exists(owned) || File.ReadAllText(unknown)!="keep")
                 throw new Exception("Mixed cache cleanup must preserve unregistered files");
+            // A changed config alone is insufficient evidence of an external install.
+            var external=new Game{id="AZUPRO_JP",exe="FakeHandoffTester.exe",args=new string[0]};
+            File.WriteAllText(Path.Combine(gameDir,external.exe),"test");
+            Store.Save(Path.Combine(gameDir,"game-launcher-config.json"),new{tag=external.id,name=external.exe,version="1.2.0"});
+            Store.Save(Path.Combine(gameDir,"manifest.json"),new{name=external.id,version="1.0.0",files=new[]{new{path=external.exe}}});
+            File.WriteAllText(owned,"again");
+            var early=PredownloadStore.Sweep(external,gameDir,"1.2.0");
+            if(!early.Retry || !File.Exists(owned))throw new Exception("Changed config alone authorized cache removal");
+            Store.Save(Path.Combine(gameDir,"manifest.json"),new{name=external.id,version="1.2.0",basis="prod",files=new[]{new{path=external.exe}}});
+            string stage=Path.Combine(gameDir,".yostar-install");
+            Directory.CreateDirectory(stage);
+            var proof=new{id=external.id,root=gameDir,version="1.2.0",basis="prod",runId="commit",manifestHash=new string('a',64),state="done"};
+            Store.Save(Path.Combine(stage,"imports.json"),proof);
+            if(!Store.InstallPending(external,gameDir))throw new Exception("Uncommitted import ignored");
+            Store.Save(Path.Combine(stage,"last-receipt.json"),proof);
+            if(Store.InstallPending(external,gameDir))throw new Exception("Cleanup must not block play");
+            File.Delete(Path.Combine(stage,"imports.json"));
+            Store.Save(Path.Combine(stage,"owner.json"),external.id);
+            if(Store.InstallPending(external,gameDir))throw new Exception("Committed owner stranded");
+            Store.Save(Path.Combine(stage,"target.json"),new{id=external.id,runId="new",version="1.2.0",basis="prod",manifestHash=proof.manifestHash});
+            if(!Store.InstallPending(external,gameDir))throw new Exception("Old receipt unlocked a new run");
+            File.Delete(Path.Combine(stage,"target.json"));
+            string manifestPath=Path.Combine(gameDir,"manifest.json"),originalManifest=File.ReadAllText(manifestPath);
+            Store.Save(manifestPath,new{name="OTHER",version="1.2.0",files=new[]{new{path=external.exe}}});
+            if(!Store.InstallPending(external,gameDir))throw new Exception("Accepted wrong manifest owner");
+            File.WriteAllText(manifestPath,originalManifest);
+            File.Delete(Path.Combine(stage,"owner.json"));
+            Store.Save(Path.Combine(stage,"journal.json"),new{});
+            if(!Store.InstallPending(external,gameDir))throw new Exception("Journal must block play");
+            foreach(string name in new[]{"journal.json","last-receipt.json","imports.json"})File.Delete(Path.Combine(stage,name));
+            var choices=PredownloadStore.ReviewCaches(gameDir,external.id);
+            if(choices.Count!=1 || choices[0].Bytes!=5 || choices[0].Basis!="prod/1.1.0" || !File.Exists(unknown))
+                throw new Exception("Manual preview included unowned bytes");
+            using(var locked=File.Open(Path.Combine(cacheDir,"meta.json"),FileMode.Open,FileAccess.Read,FileShare.None)){
+                if(!PredownloadStore.Sweep(external,gameDir,"1.2.0").Retry || !File.Exists(owned))
+                    throw new Exception("Busy cache metadata not deferred");
+            }
+            using(var locked=File.Open(owned,FileMode.Open,FileAccess.Read,FileShare.None)){
+                if(!PredownloadStore.Sweep(external,gameDir,"1.2.0").Retry)throw new Exception("Locked file not deferred");
+            }
+            var sweep=PredownloadStore.Sweep(external,gameDir,"1.2.0");
+            if(sweep.Bytes!=5 || File.Exists(owned) || !File.Exists(unknown) ||
+               PredownloadStore.Sweep(external,gameDir,"1.2.0").Bytes!=0)
+                throw new Exception("External update cleanup not idempotent");
             // Diagnostic sanitization redacts user profile path and query strings.
             string home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string sanitized=DownloadDiagnostics.Sanitize("err at "+home+"\\secret https://cdn.example.com/a.bin?token=xyz123&sig=abc");

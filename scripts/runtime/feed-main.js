@@ -35,6 +35,13 @@
   }
   const predownload = require('./predownload')
   const result = {status:{}}
+  function observeLimit(reply) {
+    const response=reply?.response || reply
+    const retry=response?.headers?.['retry-after']
+    if (!retry && response?.status!==429 && response?.code!==429) return
+    const seconds=Number(retry) || Math.ceil((Date.parse(retry)-Date.now())/1000) || 60
+    result.retryAfter=Math.max(result.retryAfter||0,Math.min(2147483647,Math.ceil(seconds)))
+  }
   const routes = {
     base: '/api/launcher/base/config',
     news: '/api/launcher/operations/resource',
@@ -44,6 +51,7 @@
   function project(name, data) {
     if (name === 'base') return {launcher_background_img:data.launcher_background_img || '',preload_desc:data.preload_desc || ''}
     if (name === 'game') return {
+      game_latest_file_path:data.game_latest_file_path || '',
       game_latest_version:data.game_latest_version || '',
       game_lowest_version:data.game_lowest_version || '',
       decompression_size:data.decompression_size || ''
@@ -73,11 +81,14 @@
     app.exit(0)
   }
   setTimeout(finish,18000)
-  const selected=process.env.YOSTAR_VERSION_ONLY ? {game:routes.game} : routes
+  const contentOnly=!!process.env.YOSTAR_CONTENT_ONLY
+  const selected=contentOnly ? {base:routes.base,news:routes.news,social:routes.social} :
+    process.env.YOSTAR_VERSION_ONLY ? {game:routes.game} : routes
   let preloadRaw=null
   let preloadFetchStatus='unavailable'
-  const preloadPromise=Axios.get(routes.game,{params:{version_type:1},timeout:14000,maxRedirects:0,maxContentLength:3000000})
+  const preloadPromise=contentOnly ? null : Axios.get(routes.game,{params:{version_type:1},timeout:14000,maxRedirects:0,maxContentLength:3000000})
     .then(reply=>{
+      observeLimit(reply)
       if (reply?.code===200) {
         if (reply.data) {
           preloadRaw=reply.data
@@ -89,18 +100,24 @@
         preloadFetchStatus='unavailable'
       }
     })
-    .catch(()=>{ preloadFetchStatus='unavailable' })
+    .catch(error=>{ observeLimit(error); preloadFetchStatus='unavailable' })
   Promise.all([
     ...Object.entries(selected).map(async ([name,route])=>{
       try {
         const reply=await Axios.get(route,{timeout:14000,maxRedirects:0,maxContentLength:3000000})
+        observeLimit(reply)
         if (reply?.code!==200 || !reply.data) {
           result.status[name]='service'
+          return
+        }
+        if (name==='game' && !predownload.validFormal(reply.data)) {
+          result.status.game='invalid'
           return
         }
         result[name]=project(name,reply.data)
         result.status[name]='ok'
       } catch(error) {
+        observeLimit(error)
         const code=String(error.code||'')
         result.status[name]=/^[A-Z_]{2,30}$/.test(code)?code:'unavailable'
       }
@@ -120,7 +137,7 @@
         } else {
           const disabled=[preloadRaw.is_online,preloadRaw.is_effective,preloadRaw.is_preload].some(v=>v===0 || v===false)
           const version=preloadRaw.game_latest_version
-          const released=typeof version==='string' && /^\d+(\.\d+){1,3}$/.test(version) &&
+          const released=predownload.validVersion(version) &&
             predownload.versionCompare(version,result.game.game_latest_version)<=0
           result.status.preload=disabled || released ? 'none' : 'invalid'
         }
